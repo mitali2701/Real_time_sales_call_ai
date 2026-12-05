@@ -1,3 +1,4 @@
+import os
 import streamlit as st
 from stt.whisper_stt import transcribe
 from utils.mic_recorder import mic_recorder
@@ -5,6 +6,7 @@ from utils.audio_utils import save_uploaded_audio
 from nlp.ollama_sales_engine import analyze_customer
 
 st.set_page_config("AI Sales Assistant", layout="wide")
+os.makedirs("audio", exist_ok=True)
 
 st.markdown("""
 <style>

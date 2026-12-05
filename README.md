@@ -48,12 +48,12 @@ The table below reflects the **verified audit of the repository** (`main` @ `7cc
 
 | Capability | Classification | Actual Repository State |
 |---|---|---|
-| Streamlit UI layout & chat session state | **Broken (Import Error)** | [`codebase/app.py`](codebase/app.py) fails on import (`stt`, `utils`, `nlp` packages do not exist; files are flat in `codebase/`). |
-| Audio file upload (`WAV`/`MP3`) | **Partially Implemented / Broken** | [`codebase/audio_utils.py`](codebase/audio_utils.py) writes to `audio/<filename>` without creating `audio/` or sanitizing filenames. |
-| Audio recording | **Partially Implemented (Server Mic)** | [`codebase/mic_recorder.py`](codebase/mic_recorder.py) records 5s via `sounddevice` (server host mic, not browser audio) and requires `audio/`. |
-| Speech-to-Text (Whisper) | **Partially Implemented** | [`codebase/whisper_stt.py`](codebase/whisper_stt.py) loads `openai-whisper` `"base"` at import time; no timestamps or VAD. |
-| Ollama LLM sales analysis & prompt | **Broken (Import Error)** | [`codebase/ollama_sales_engine.py`](codebase/ollama_sales_engine.py) imports missing `ai_reasoning.prompt_templates`, hardcodes a local Windows `ollama.exe` path, has no timeout, and uses bare `except:`. |
-| Conversation summary & text report | **Partially Implemented (Unused)** | [`codebase/report_generator.py`](codebase/report_generator.py) and [`codebase/report_utils.py`](codebase/report_utils.py) are never imported by `app.py` and have mismatched JSON keys. |
+| Streamlit UI layout & chat session state | **Runnable (Baseline UI)** | [`codebase/app.py`](codebase/app.py) resolves internal imports (`stt`, `utils`, `nlp`) and creates `audio/` at runtime; still has 8 `unsafe_allow_html=True` sinks (`F4`) and rerun re-transcription (`F9`). |
+| Audio file upload (`WAV`/`MP3`) | **Partially Implemented** | [`codebase/utils/audio_utils.py`](codebase/utils/audio_utils.py) creates `audio/` automatically before saving `audio/<filename>`; lacks filename sanitization and content validation (`F3`). |
+| Audio recording | **Partially Implemented (Server Mic)** | [`codebase/utils/mic_recorder.py`](codebase/utils/mic_recorder.py) creates `audio/` if missing and records 5s via `sounddevice` (server host mic, not browser audio). |
+| Speech-to-Text (Whisper) | **Partially Implemented** | [`codebase/stt/whisper_stt.py`](codebase/stt/whisper_stt.py) resolves `openai-whisper` `"base"` at import time; no timestamps or VAD. |
+| Ollama LLM sales analysis & prompt | **Partially Implemented (Local Windows Path)** | [`codebase/nlp/ollama_sales_engine.py`](codebase/nlp/ollama_sales_engine.py) resolves [`codebase/ai_reasoning/prompt_templates.py`](codebase/ai_reasoning/prompt_templates.py), still hardcodes a local Windows `ollama.exe` path (`F6`), has no timeout, and uses bare `except:` (`F7`). |
+| Conversation summary & text report | **Partially Implemented (Unused)** | [`codebase/report_generator.py`](codebase/report_generator.py) and [`codebase/utils/report_utils.py`](codebase/utils/report_utils.py) are never imported by `app.py` and have mismatched JSON keys (`F11`). |
 | Speaker diarization, Vosk STT, PDF/CSV export | **Planned / Not Implemented** | Mentioned in legacy README/Agile spreadsheets; absent from source code. |
 | Multi-tenant auth, RBAC, PostgreSQL + pgvector | **Planned / Not Implemented** | Scheduled in Milestones M0–M1. |
 | Industry templates, onboarding, Knowledge RAG | **Planned / Not Implemented** | Scheduled in Milestone M2. |
@@ -119,15 +119,26 @@ CONVORA_AI/
 │   ├── Defect_Tracker Template_v0.1.xlsx
 │   └── Unit_Test_Plan_v0.1.xlsx
 ├── codebase/
+│   ├── ai_reasoning/
+│   │   ├── __init__.py
+│   │   └── prompt_templates.py
+│   ├── nlp/
+│   │   ├── __init__.py
+│   │   └── ollama_sales_engine.py
+│   ├── stt/
+│   │   ├── __init__.py
+│   │   └── whisper_stt.py
+│   ├── tests/
+│   │   ├── __init__.py
+│   │   └── test_smoke_imports.py
+│   ├── utils/
+│   │   ├── __init__.py
+│   │   ├── audio_utils.py
+│   │   ├── mic_recorder.py
+│   │   └── report_utils.py
 │   ├── app.py
-│   ├── audio_utils.py
-│   ├── mic_recorder.py
-│   ├── ollama_sales_engine.py
-│   ├── prompt_templates.py
 │   ├── report_generator.py
-│   ├── report_utils.py
-│   ├── requirements.txt
-│   └── whisper_stt.py
+│   └── requirements.txt
 ├── docs/
 │   ├── audit/
 │   │   └── baseline.md
@@ -144,6 +155,7 @@ CONVORA_AI/
 │   └── ROADMAP.md
 ├── scripts/
 │   └── update_project_status.py
+├── .gitignore
 ├── AGENTS.md
 ├── LICENSE
 ├── README.md
@@ -152,11 +164,14 @@ CONVORA_AI/
 
 ---
 
-## Installation & Local Setup (Windows 11)
+## Installation & Local Setup
 
-Full verified instructions and troubleshooting: [`docs/DEVELOPMENT_SETUP.md`](docs/DEVELOPMENT_SETUP.md)
+Full setup notes and troubleshooting: [`docs/DEVELOPMENT_SETUP.md`](docs/DEVELOPMENT_SETUP.md)
 
-### Quick Start
+### Supported Python Version
+- **Python 3.11 – 3.13** (aligned with `streamlit`, `torch`, and `openai-whisper` wheels; Python 3.13 verified locally).
+
+### Quick Start (Windows PowerShell)
 
 ```powershell
 # 1. Clone the existing repository
@@ -167,32 +182,52 @@ cd C:\Users\ASUS\Documents\GitHub\CONVORA_AI
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 
-# 3. Install baseline dependencies
-pip install -r requirements.txt
+# 3. Install prototype dependencies
+pip install -r codebase/requirements.txt
+```
+
+### Quick Start (macOS / Linux)
+
+```bash
+git clone https://github.com/mitali2701/Real_time_sales_call_ai.git
+cd Real_time_sales_call_ai
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r codebase/requirements.txt
 ```
 
 ### Environment & `.env` Configuration
 - No `.env` or `.env.example` exists in the baseline repository yet (planned in M0).
+- `.gitignore` excludes `.venv/`, `venv/`, `__pycache__/`, `.env` (allowing `.env.example`), runtime `audio/`, and report outputs.
 - Do **not** commit `.env` files, API keys, or real customer audio/transcripts.
-- Local inference currently expects Ollama installed with `phi3:mini` pulled (`ollama pull phi3:mini`).
+- Local LLM inference expects Ollama installed with `phi3:mini` pulled (`ollama pull phi3:mini`). Note: `codebase/nlp/ollama_sales_engine.py` still hardcodes a Windows `ollama.exe` path (`F6`, deferred to `CNV-004`/`CNV-023`).
 
 ### Local Startup Commands
 
+Run from the repository root (`CONVORA_AI/`):
+
 ```powershell
-# Intended prototype command (currently blocked by CNV-003 unresolved imports in codebase/app.py)
+# Start the legacy Streamlit prototype (creates runtime audio/ automatically)
 streamlit run codebase/app.py
 
 # Refresh PROJECT_STATUS.md from live GitHub issues and milestones
 python scripts/update_project_status.py
 ```
 
+- **Stopping Streamlit:** Press `Ctrl+C` in the terminal running `streamlit run codebase/app.py`.
+- **Runtime `audio/` directory:** Created automatically on app startup (`codebase/app.py`) and before upload/recording writes (`codebase/utils/audio_utils.py`, `codebase/utils/mic_recorder.py`); ignored by Git.
+
 ### Testing Commands
 
-- **Application unit/integration tests:** Not yet implemented (`CNV-004` will introduce the `pytest` characterization suite).
-- **Tracking script syntax check:**
-  ```powershell
-  python -m py_compile scripts/update_project_status.py
-  ```
+```powershell
+# Smoke import & runtime audio/ directory test (mocks Whisper/sounddevice)
+python -m unittest discover -s codebase/tests
+
+# Syntax compilation check across prototype and tracking scripts
+python -m py_compile codebase/app.py codebase/report_generator.py codebase/stt/whisper_stt.py codebase/utils/audio_utils.py codebase/utils/mic_recorder.py codebase/utils/report_utils.py codebase/nlp/ollama_sales_engine.py codebase/ai_reasoning/prompt_templates.py scripts/update_project_status.py
+```
+
+Full `pytest` characterization tests (`F3`–`F11` coverage) are scheduled in `CNV-004`.
 
 ---
 
@@ -227,20 +262,21 @@ python scripts/update_project_status.py
 ## Security & Privacy Considerations
 
 Audited baseline risks (tracked for remediation in M0–M5):
-- **HTML Injection (`codebase/app.py`):** 8 `unsafe_allow_html=True` calls render unescaped transcript/LLM text.
-- **Prompt Injection (`codebase/prompt_templates.py`):** Customer speech is interpolated directly into prompts without delimiting or output validators.
-- **Unsanitized File Paths (`codebase/audio_utils.py`):** Client filenames are joined directly into `audio/` without sanitization or content-type validation.
-- **Hardcoded Local Executable & Missing Timeout (`codebase/ollama_sales_engine.py`):** Hardcoded `C:\Users\ASUS\...\ollama.exe` path with no subprocess timeout and bare `except:`.
-- **Missing Consent & Retention Controls:** No consent gate, retention policy, or access control exists in the baseline prototype.
+- **HTML Injection (`codebase/app.py`):** 8 `unsafe_allow_html=True` calls render unescaped transcript/LLM text (`F4`).
+- **Prompt Injection (`codebase/ai_reasoning/prompt_templates.py`):** Customer speech is interpolated directly into prompts without delimiting or output validators (`F5`).
+- **Unsanitized File Paths (`codebase/utils/audio_utils.py`):** Client filenames are joined directly into `audio/` without sanitization or content-type validation (`F3`).
+- **Hardcoded Local Executable & Missing Timeout (`codebase/nlp/ollama_sales_engine.py`):** Hardcoded `C:\Users\ASUS\...\ollama.exe` path with no subprocess timeout and bare `except:` (`F6`, `F7`).
+- **Missing Consent & Retention Controls:** No consent gate, retention policy, or access control exists in the baseline prototype (`F15`).
 
 ---
 
 ## Known Limitations
 
-1. `codebase/app.py` cannot start on a clean clone until `CNV-003` resolves internal package imports and creates `audio/`.
-2. Live microphone capture uses server-side `sounddevice` rather than browser audio.
-3. No database persistence, authentication, multi-tenancy, or automated tests exist yet.
-4. No security certification or regulatory compliance is claimed for this pre-implementation baseline.
+1. External prerequisites: `ffmpeg` is required by `openai-whisper` to decode `.mp3` files (`F13`), and local LLM calls require Ollama (`phi3:mini`) at the hardcoded Windows path in `codebase/nlp/ollama_sales_engine.py` (`F6`).
+2. Live microphone capture uses server-side `sounddevice` (`F10`) rather than browser audio.
+3. Deferred baseline defects (`F3`–`F15`) remain intentionally untouched in `CNV-003` and are tracked for `CNV-004` onward.
+4. No database persistence, authentication, multi-tenancy, or automated end-to-end AI tests exist yet.
+5. No security certification or regulatory compliance is claimed for this pre-implementation baseline.
 
 ---
 

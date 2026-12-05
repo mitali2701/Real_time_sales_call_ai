@@ -1,0 +1,30 @@
+# Virtual environments
+.venv/
+.venv*/
+venv/
+env/
+ENV/
+
+# Python bytecode & caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local environment files (allow .env.example)
+.env
+.env.*
+!.env.example
+
+# Runtime generated audio & report artifacts
+audio/
+reports/
+call_report.txt
+*.wav
+*.mp3
+
+# OS / IDE metadata
+.DS_Store
+Thumbs.db
