@@ -1,104 +1,227 @@
-# 🎧Real time  Sales Call AI 
+# CONVORA AI
 
-AI-powered Sales Call Assistant that transcribes customer & salesperson audio,
-performs **speaker diarization**, **intent detection**, **sentiment analysis**,
-**entity extraction**, and gives **real-time AI sales suggestions** like:
-- Next questions to ask
-- Objection handling
-- Product recommendations
-- Auto-replies
+**Every Conversation. Smarter Decisions.**
 
-Built using Streamlit, NLP, and Ollama (Local LLM) to assist sales agents with real-time AI-driven conversation intelligence.
-
+> **Repository:** [`mitali2701/Real_time_sales_call_ai`](https://github.com/mitali2701/Real_time_sales_call_ai)  
+> **Project Status:** Pre-implementation Foundation & Tracking Setup (Baseline Prototype Audit Complete)  
+> **License:** [MIT License](LICENSE) (Copyright (c) 2025 mitali2701)
 
 ---
 
-## 🚀 Features
+## Overview
 
-- 🎙️ Audio Upload (WAV / MP3)
-- 🎤 Live Browser Audio Recording
-- 🧠 Speaker Diarization (Customer vs Salesperson)
-- 📝 Speech-to-Text (STT)
-- 📊 Intent, Sentiment & Entity Extraction
-- 🤖 AI Suggestions:
-  - Next Question (3 options)
-  - Objection Handling
-  - Product Recommendation
-  - Auto Reply
-- 📄 Downloadable Call Summary Report
-- 🖥️ Clean, App-like Frontend UI
+**CONVORA AI** is the evolution of `Real_time_sales_call_ai` from a single-user Streamlit sales-call prototype into a multi-industry, multi-tenant AI platform for customer conversations, sales intelligence, customer support, light CRM, analytics, and human-approved workflow automation.
+
+> **Honest Baseline Notice:** This repository currently contains the early Python/Streamlit prototype in [`codebase/`](codebase) and Agile planning spreadsheets in [`Agile documentations/`](Agile%20documentations). Multi-tenancy, PostgreSQL persistence, FastAPI, React UI, RAG knowledge base, and automated CI are **planned across Milestones M0–M6** and are **not yet implemented**.
 
 ---
 
-## 🧠 Tech Stack
+## Problem Statement
 
-- Python
-- Streamlit
-- Ollama (Local LLM)
-- NLP (Rule + LLM based)
-- Speech Recognition
-- Speaker Diarization
-- Whisper / Vosk (STT)
+Sales and customer-facing teams lose deal context, miss customer objections, and give inconsistent answers across calls because:
+1. Live or recorded customer calls are rarely transcribed, structured, and linked to CRM records in real time.
+2. Generic LLM responses without product catalogue or policy grounding risk hallucinating prices, availability, or terms.
+3. Single-user prototypes lack tenant isolation, consent enforcement, audit logs, and role-based access control required for real business teams.
 
 ---
 
+## Project Objectives
 
+1. **Preserve & Stabilize the Existing Sales-Call Prototype:** Fix baseline import/runtime issues (`CNV-003`), capture characterization tests (`CNV-004`), and retain the sales-call workflow during strangler migration.
+2. **Multi-Tenant, Security-First Foundation:** Introduce FastAPI, PostgreSQL 16+ with `pgvector` and Row-Level Security (RLS), Argon2id authentication, server-side sessions, RBAC, consent gates, and append-only audit logs.
+3. **Grounded Local-First AI:** Route inference through a local-first `LLMAdapter` (Ollama primary, secondary model, deterministic fallback) grounded strictly in database catalogues and hybrid RAG retrieval.
+4. **Configuration-Driven Multi-Industry Platform:** Support multiple industries through data-driven templates rather than code forks.
 
-## ⚙️ Setup & Run
+---
 
-### 1️⃣ Clone Repository
-```bash
-git clone https://github.com/mitali2701/Real_time_sales_call_ai.git
-cd sales_call_ai
+## Target Industries
 
-2️⃣ Create Virtual Environment
-python -m venv venv
-venv\Scripts\activate
+Planned configuration-driven templates (Milestone M2 / M5):
+- **Primary Full Templates (v0.1.0):** General Sales & Customer Support, Automotive & Car Showrooms, Mobile & Electronics Retail
+- **Seeded Templates:** E-commerce, Education & Institutes, Real Estate, Healthcare Administration *(requires compliance review before real data)*, Travel & Hospitality, Banking & Financial Customer Support *(requires compliance review before real data)*, B2B Services
 
-3️⃣ Install Dependencies
+---
+
+## Existing Features vs. Planned Features
+
+The table below reflects the **verified audit of the repository** (`main` @ `7ccfd13`):
+
+| Capability | Classification | Actual Repository State |
+|---|---|---|
+| Streamlit UI layout & chat session state | **Broken (Import Error)** | [`codebase/app.py`](codebase/app.py) fails on import (`stt`, `utils`, `nlp` packages do not exist; files are flat in `codebase/`). |
+| Audio file upload (`WAV`/`MP3`) | **Partially Implemented / Broken** | [`codebase/audio_utils.py`](codebase/audio_utils.py) writes to `audio/<filename>` without creating `audio/` or sanitizing filenames. |
+| Audio recording | **Partially Implemented (Server Mic)** | [`codebase/mic_recorder.py`](codebase/mic_recorder.py) records 5s via `sounddevice` (server host mic, not browser audio) and requires `audio/`. |
+| Speech-to-Text (Whisper) | **Partially Implemented** | [`codebase/whisper_stt.py`](codebase/whisper_stt.py) loads `openai-whisper` `"base"` at import time; no timestamps or VAD. |
+| Ollama LLM sales analysis & prompt | **Broken (Import Error)** | [`codebase/ollama_sales_engine.py`](codebase/ollama_sales_engine.py) imports missing `ai_reasoning.prompt_templates`, hardcodes a local Windows `ollama.exe` path, has no timeout, and uses bare `except:`. |
+| Conversation summary & text report | **Partially Implemented (Unused)** | [`codebase/report_generator.py`](codebase/report_generator.py) and [`codebase/report_utils.py`](codebase/report_utils.py) are never imported by `app.py` and have mismatched JSON keys. |
+| Speaker diarization, Vosk STT, PDF/CSV export | **Planned / Not Implemented** | Mentioned in legacy README/Agile spreadsheets; absent from source code. |
+| Multi-tenant auth, RBAC, PostgreSQL + pgvector | **Planned / Not Implemented** | Scheduled in Milestones M0–M1. |
+| Industry templates, onboarding, Knowledge RAG | **Planned / Not Implemented** | Scheduled in Milestone M2. |
+| Browser recording, Sales Copilot, CRM, Support, Analytics | **Planned / Not Implemented** | Scheduled in Milestones M3–M5. |
+
+See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full audit and target design.
+
+---
+
+## System Architecture Overview
+
+- **Current State:** Single-process Streamlit script (`codebase/app.py`) calling local `openai-whisper` and local `ollama.exe` via `subprocess.run`, storing chat only in `st.session_state`.
+- **Planned Target State:** Modular monolith (`apps/api` FastAPI + `apps/web` React/TypeScript/Vite + Postgres-backed worker + PostgreSQL 16 with `pgvector` and Row-Level Security + Ollama HTTP adapter), migrating via the strangler pattern while keeping the legacy prototype under `legacy/streamlit_prototype/`.
+
+Detailed breakdown: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
+
+---
+
+## Technology Stack
+
+### Verified Current Stack (`requirements.txt`)
+- **Language:** Python (3.13 verified locally)
+- **UI:** `streamlit`
+- **Speech-to-Text:** `openai-whisper`, `torch`
+- **Audio Capture / I/O:** `sounddevice`, `scipy`, `numpy`
+- **Local LLM Runtime:** Ollama CLI subprocess (`phi3:mini` configured in `codebase/ollama_sales_engine.py`)
+
+### Planned Target Stack (M0–M6)
+- **Backend & Worker:** FastAPI, Pydantic v2, SQLAlchemy 2 (async), Alembic, `faster-whisper`, `argon2-cffi`, `pyotp`
+- **Database & Vectors:** PostgreSQL 16+ with `pgvector` (0.8.0+) and Row-Level Security
+- **Frontend:** React, TypeScript, Vite, Tailwind CSS, TanStack Query, React Hook Form, Zod, Recharts
+
+---
+
+## Repository Structure
+
+Current repository layout:
+
+```text
+CONVORA_AI/
+├── .github/
+│   ├── CODEOWNERS
+│   ├── CONTRIBUTING.md
+│   ├── PULL_REQUEST_TEMPLATE.md
+│   └── ISSUE_TEMPLATE/
+│       ├── bug_report.md
+│       ├── feature_request.md
+│       └── task.md
+├── Agile documentations/
+│   ├── Agile_Template_v0.1.xlsx
+│   ├── Defect_Tracker Template_v0.1.xlsx
+│   └── Unit_Test_Plan_v0.1.xlsx
+├── codebase/
+│   ├── app.py
+│   ├── audio_utils.py
+│   ├── mic_recorder.py
+│   ├── ollama_sales_engine.py
+│   ├── prompt_templates.py
+│   ├── report_generator.py
+│   ├── report_utils.py
+│   ├── requirements.txt
+│   └── whisper_stt.py
+├── docs/
+│   ├── ARCHITECTURE.md
+│   ├── BACKLOG.md
+│   ├── DEVELOPMENT_SETUP.md
+│   ├── PROJECT_STATUS.md
+│   └── ROADMAP.md
+├── scripts/
+│   └── update_project_status.py
+├── LICENSE
+├── README.md
+└── requirements.txt
+```
+
+---
+
+## Installation & Local Setup (Windows 11)
+
+Full verified instructions and troubleshooting: [`docs/DEVELOPMENT_SETUP.md`](docs/DEVELOPMENT_SETUP.md)
+
+### Quick Start
+
+```powershell
+# 1. Clone the existing repository
+gh repo clone mitali2701/Real_time_sales_call_ai C:\Users\ASUS\Documents\GitHub\CONVORA_AI
+cd C:\Users\ASUS\Documents\GitHub\CONVORA_AI
+
+# 2. Create and activate a virtual environment
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+
+# 3. Install baseline dependencies
 pip install -r requirements.txt
+```
 
-4️⃣ Install & Run Ollama
+### Environment & `.env` Configuration
+- No `.env` or `.env.example` exists in the baseline repository yet (planned in M0).
+- Do **not** commit `.env` files, API keys, or real customer audio/transcripts.
+- Local inference currently expects Ollama installed with `phi3:mini` pulled (`ollama pull phi3:mini`).
 
-Download Ollama from: https://ollama.com
+### Local Startup Commands
 
-Verify installation:
+```powershell
+# Intended prototype command (currently blocked by CNV-003 unresolved imports in codebase/app.py)
+streamlit run codebase/app.py
 
-ollama --version
+# Refresh PROJECT_STATUS.md from live GitHub issues and milestones
+python scripts/update_project_status.py
+```
 
+### Testing Commands
 
-Pull model:
+- **Application unit/integration tests:** Not yet implemented (`CNV-004` will introduce the `pytest` characterization suite).
+- **Tracking script syntax check:**
+  ```powershell
+  python -m py_compile scripts/update_project_status.py
+  ```
 
-ollama pull phi3:mini
+---
 
-5️⃣ Run Application
-streamlit run app.py
+## GitHub Workflow & Contributions
 
-## 🧪 Example Workflow
+- Issue-first development: every change maps to a tracked GitHub Issue (`CNV-001` through `CNV-048`).
+- Branch naming: `feature/CNV-XXX-description`, `fix/CNV-XXX-description`, `docs/CNV-XXX-description`.
+- Never push directly to `main`; open a Pull Request using [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md).
+- See [`.github/CONTRIBUTING.md`](.github/CONTRIBUTING.md) for commit conventions, review expectations, and merge rules.
 
-- Upload or record audio
-- Generate transcript with speaker separation
-- Customer dialogue analyzed using Ollama
-- AI suggests:
-  - Next questions
-  - Objection handling
-  - Product recommendations
-- Continue conversation
+---
 
+## Project Roadmap, Milestones & Status
 
-📌 Use Cases
+- **Roadmap:** [`docs/ROADMAP.md`](docs/ROADMAP.md)
+- **Complete Backlog (CNV-001 – CNV-048):** [`docs/BACKLOG.md`](docs/BACKLOG.md)
+- **Live Project Status:** [`docs/PROJECT_STATUS.md`](docs/PROJECT_STATUS.md)
 
-Sales call analysis
+| Milestone | Focus |
+|---|---|
+| **M0 Foundation** | Baseline audit, governance, runnable legacy prototype, characterization tests, restructure, CI, DB core |
+| **M1 Identity and Tenancy** | Auth, sessions, rate limits, RBAC, PostgreSQL RLS tenant isolation, audit logs, web auth shell |
+| **M2 Configuration and Knowledge** | Industry templates, onboarding wizard, products/offers, document ingestion, pgvector hybrid RAG |
+| **M3 AI and Speech** | Ollama HTTP adapter, model router & deterministic fallback, prompt guards, speech pipeline, consent, copilot |
+| **M4 UI and CRM** | Browser recording & transcript UI, Sales Copilot panel, CRM (customers/leads/tasks), real dashboard, E2E |
+| **M5 Workflows and Security** | Support tickets & handoff, AI Customer Assistant, industry workflows, security suite, regression R-01..R-15 |
+| **M6 Release 0.1.0** | Demo deployment, staging CI/CD, accessibility & bug burn-down, verified docs, `v0.1.0` tag |
 
-Customer support automation
+---
 
-Call center training
+## Security & Privacy Considerations
 
-AI sales coaching
+Audited baseline risks (tracked for remediation in M0–M5):
+- **HTML Injection (`codebase/app.py`):** 8 `unsafe_allow_html=True` calls render unescaped transcript/LLM text.
+- **Prompt Injection (`codebase/prompt_templates.py`):** Customer speech is interpolated directly into prompts without delimiting or output validators.
+- **Unsanitized File Paths (`codebase/audio_utils.py`):** Client filenames are joined directly into `audio/` without sanitization or content-type validation.
+- **Hardcoded Local Executable & Missing Timeout (`codebase/ollama_sales_engine.py`):** Hardcoded `C:\Users\ASUS\...\ollama.exe` path with no subprocess timeout and bare `except:`.
+- **Missing Consent & Retention Controls:** No consent gate, retention policy, or access control exists in the baseline prototype.
 
-📜 License
+---
 
-This project is licensed under the MIT License.
-You are free to use, modify, and distribute it.
+## Known Limitations
 
+1. `codebase/app.py` cannot start on a clean clone until `CNV-003` resolves internal package imports and creates `audio/`.
+2. Live microphone capture uses server-side `sounddevice` rather than browser audio.
+3. No database persistence, authentication, multi-tenancy, or automated tests exist yet.
+4. No security certification or regulatory compliance is claimed for this pre-implementation baseline.
 
+---
+
+## License
+
+Verified in [`LICENSE`](LICENSE): **MIT License**, Copyright (c) 2025 `mitali2701`.
