@@ -1,0 +1,15 @@
+flowchart TB
+  subgraph Dev
+    direction LR
+    F["feature/* branch"] --> PR["PR to dev"] --> CI["CI: lint, types, tests, build, pip-audit, gitleaks, CodeQL"]
+  end
+  subgraph Release
+    direction LR
+    REV["Review + required checks"] --> MD["Merge to dev"] --> STG["Auto-deploy staging + alembic upgrade"] --> SMK["Smoke + E2E"]
+  end
+  subgraph Prod
+    direction LR
+    RP["PR dev to main"] --> PROD["Deploy (manual approval)"] --> HC["Health check, rollback on fail"]
+  end
+  CI --> REV
+  SMK --> RP

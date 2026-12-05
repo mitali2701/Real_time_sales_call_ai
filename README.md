@@ -72,6 +72,18 @@ Detailed breakdown: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 
 ---
 
+## Architecture & Blueprint Reference
+
+The authoritative planning and architecture reference for **CONVORA AI** lives under `docs/blueprint/`:
+
+- **Implementation Rules & Section Map:** [`docs/blueprint/IMPLEMENTATION_REFERENCE.md`](docs/blueprint/IMPLEMENTATION_REFERENCE.md)
+- **Full Technical Blueprint:** [`docs/blueprint/CONVORA_AI_Blueprint.md`](docs/blueprint/CONVORA_AI_Blueprint.md) (also available as [`CONVORA_AI_Blueprint.pdf`](docs/blueprint/CONVORA_AI_Blueprint.pdf))
+- **Architecture & Workflow Diagrams:** [`docs/blueprint/diagrams/`](docs/blueprint/diagrams/) (`d01`–`d17`, Mermaid `.mmd` sources and `.png` renders)
+
+Before implementing any `CNV-XXX` issue, consult the blueprint sections and diagrams mapped in [`docs/blueprint/IMPLEMENTATION_REFERENCE.md`](docs/blueprint/IMPLEMENTATION_REFERENCE.md) and follow [`AGENTS.md`](AGENTS.md).
+
+---
+
 ## Technology Stack
 
 ### Verified Current Stack (`requirements.txt`)
@@ -117,6 +129,12 @@ CONVORA_AI/
 │   ├── requirements.txt
 │   └── whisper_stt.py
 ├── docs/
+│   ├── blueprint/
+│   │   ├── diagrams/
+│   │   ├── CONVORA_AI_Blueprint.md
+│   │   ├── CONVORA_AI_Blueprint.pdf
+│   │   ├── IMPLEMENTATION_REFERENCE.md
+│   │   └── issues.json
 │   ├── ARCHITECTURE.md
 │   ├── BACKLOG.md
 │   ├── DEVELOPMENT_SETUP.md
@@ -124,6 +142,7 @@ CONVORA_AI/
 │   └── ROADMAP.md
 ├── scripts/
 │   └── update_project_status.py
+├── AGENTS.md
 ├── LICENSE
 ├── README.md
 └── requirements.txt

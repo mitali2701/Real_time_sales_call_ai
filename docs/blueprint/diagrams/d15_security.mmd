@@ -1,0 +1,9 @@
+flowchart TB
+  NET["Edge: TLS, WAF/CDN, rate limits"] --> APP["App: session auth, CSRF,<br/>input validation (Pydantic)"]
+  APP --> AUTHZ["AuthZ: RBAC + resource checks"]
+  AUTHZ --> TEN["Tenant isolation: RLS + scoped repos"]
+  TEN --> AIG["AI guardrails: untrusted-content tagging,<br/>typed tools, output validation, no raw SQL"]
+  AIG --> DATA["Data: encryption at rest,<br/>retention jobs, signed URLs"]
+  APP --> AUD["Audit log (append-only)"]
+  APP --> MON["Monitoring: auth anomalies,<br/>quota, suspicious uploads"]
+  SUP["Supply chain: pinned deps,<br/>pip-audit, secret scan, SBOM"] -.-> APP

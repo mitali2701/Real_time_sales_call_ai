@@ -1,0 +1,14 @@
+%%{init: {"er": {"layoutDirection": "TB", "minEntityWidth": 120, "entityPadding": 12}}}%%
+erDiagram
+  ORGANIZATIONS ||--o{ CUSTOMERS : serves
+  CUSTOMERS ||--o{ LEADS : generates
+  CUSTOMERS ||--o{ CONVERSATIONS : participates
+  CONVERSATIONS ||--o{ CONVERSATION_SEGMENTS : contains
+  CONVERSATIONS ||--o| CONVERSATION_ANALYSIS : analysed_by
+  CONVERSATIONS ||--o{ CONSENT_RECORDS : covered_by
+  LEADS ||--o{ FOLLOW_UP_TASKS : triggers
+  CUSTOMERS ||--o{ SUPPORT_TICKETS : raises
+  ORGANIZATIONS ||--o{ WORKFLOWS : defines
+  WORKFLOWS ||--o{ WORKFLOW_EXECUTIONS : runs
+  ORGANIZATIONS ||--o{ MODEL_CONFIGS : selects
+  ORGANIZATIONS ||--o{ RETENTION_POLICIES : sets

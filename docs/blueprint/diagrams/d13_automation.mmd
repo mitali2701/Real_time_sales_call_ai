@@ -1,0 +1,11 @@
+flowchart TB
+  EV["Domain event (lead.created, ticket.escalated ...)"] --> MATCH["Match enabled workflows for org_id"] --> IDEM("Idempotency key seen?")
+  IDEM -->|yes| SKIP["Skip, log"]
+  IDEM -->|no| COND("Conditions true?")
+  COND -->|no| N["Record: not applicable"]
+  COND -->|yes| SENS("Sensitive action?")
+  SENS -->|yes| APP["Approval task: human decides"] --> RUN
+  SENS -->|no| RUN["Execute via service layer"]
+  RUN --> OK("Success?")
+  OK -->|no| RET["Retry with backoff, max N"] --> FAIL["Failed state + alert"]
+  OK -->|yes| LOG["workflow_executions + audit_logs"]

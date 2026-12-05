@@ -1,0 +1,14 @@
+%%{init: {"er": {"layoutDirection": "TB", "minEntityWidth": 120, "entityPadding": 12}}}%%
+erDiagram
+  ORGANIZATIONS ||--o{ ORGANIZATION_MEMBERSHIPS : has
+  USERS ||--o{ ORGANIZATION_MEMBERSHIPS : joins
+  ROLES ||--o{ ORGANIZATION_MEMBERSHIPS : grants
+  ROLES ||--o{ ROLE_PERMISSIONS : has
+  PERMISSIONS ||--o{ ROLE_PERMISSIONS : in
+  ORGANIZATIONS ||--|| ORGANIZATION_SETTINGS : configures
+  ORGANIZATIONS ||--o{ BRANCHES : has
+  ORGANIZATIONS ||--o{ PRODUCTS : sells
+  ORGANIZATIONS ||--o{ KNOWLEDGE_DOCUMENTS : owns
+  KNOWLEDGE_DOCUMENTS ||--o{ DOCUMENT_CHUNKS : split_into
+  ORGANIZATIONS ||--o{ AUDIT_LOGS : records
+  USERS ||--o{ SESSIONS : opens

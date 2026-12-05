@@ -1,0 +1,16 @@
+flowchart TD
+  L["POST /auth/login"] --> RL{"Rate limit OK?"}
+  RL -->|no| R429["429 + lockout backoff"]
+  RL -->|yes| V{"Argon2id verify"}
+  V -->|fail| F["Record failure + generic error"]
+  V -->|ok| M{"MFA enabled?"}
+  M -->|yes| T["TOTP challenge"] --> S
+  M -->|no| S["Create server-side session row"]
+  S --> C["Set HttpOnly Secure SameSite cookie<br/>+ CSRF token"]
+  C --> A["Audit: login.success"]
+  X["Every request"] --> CK{"Session valid,<br/>not revoked/expired?"}
+  CK -->|no| U401["401"]
+  CK -->|yes| TN["Resolve tenant from membership<br/>(never from client body)"]
+  TN --> PM{"Permission check"}
+  PM -->|deny| U403["403 + audit"]
+  PM -->|allow| H["Handler"]

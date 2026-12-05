@@ -1,0 +1,578 @@
+[
+  {
+    "id": "CNV-001",
+    "title": "[CNV-001] Resolve repository baseline",
+    "body": "## Objective\nKnow exactly what code exists before changing anything.\n\n## Scope\nCompare the committed code with the owner's local project; import any missing files by PR, or record that the Agile docs are aspirational.\n\n## Dependencies\nnone\n\n## Expected files / modules\ndocs/audit/baseline.md\n\n## Acceptance criteria\nDecision (a) or (b) from Section 2.5 recorded; discrepancy table updated.\n\n## Tests\nnone (documentation)\n\n## Security considerations\nNo secrets, no personal data copied from the local folder.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:chore",
+      "area:repo",
+      "priority:P0",
+      "class:A"
+    ],
+    "milestone": "M0 Foundation"
+  },
+  {
+    "id": "CNV-002",
+    "title": "[CNV-002] Repository governance",
+    "body": "## Objective\nMake unsafe changes hard.\n\n## Scope\nCreate `dev`; protect `main` and `dev` (PR required, status checks required, no force push, linear history); CODEOWNERS; issue and PR templates; labels; milestones M0 to M6.\n\n## Dependencies\nnone\n\n## Expected files / modules\n.github/ISSUE_TEMPLATE/*, .github/PULL_REQUEST_TEMPLATE.md, .github/CODEOWNERS\n\n## Acceptance criteria\nA direct push to `main` is rejected; templates appear on new issues and PRs.\n\n## Tests\nManual check recorded as a screenshot\n\n## Security considerations\nEnable secret scanning and push protection in repository settings.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:chore",
+      "area:repo",
+      "priority:P0",
+      "class:A"
+    ],
+    "milestone": "M0 Foundation"
+  },
+  {
+    "id": "CNV-003",
+    "title": "[CNV-003] Make the prototype runnable without behaviour change",
+    "body": "## Objective\nFix finding F1 and F2 so the baseline starts.\n\n## Scope\nCreate `stt/`, `utils/`, `nlp/`, `ai_reasoning/` packages from the flat files; create `audio/` at runtime; add `.gitignore` (venv, audio, reports, .env); fix README run steps.\n\n## Dependencies\nCNV-001\n\n## Expected files / modules\ncodebase/* (moved within), .gitignore, README.md\n\n## Acceptance criteria\n`streamlit run` starts; imports resolve; no logic changes in the diff.\n\n## Tests\nSmoke import test\n\n## Security considerations\nDo not fix F3 to F8 here; that hides the baseline. Track them in CNV-004.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:chore",
+      "area:legacy",
+      "priority:P0",
+      "class:A"
+    ],
+    "milestone": "M0 Foundation"
+  },
+  {
+    "id": "CNV-004",
+    "title": "[CNV-004] Characterisation tests for the legacy prototype",
+    "body": "## Objective\nFreeze current behaviour before refactoring.\n\n## Scope\nMock Whisper and Ollama; test prompt building, JSON extraction, fallback result, report writers; record findings F3 to F11 as `xfail` tests with issue links.\n\n## Dependencies\nCNV-003\n\n## Expected files / modules\ncodebase/tests/*, .github/workflows/legacy.yml\n\n## Acceptance criteria\nTests pass in CI; each known defect has a failing-by-design test marked `xfail`.\n\n## Tests\npytest\n\n## Security considerations\nTests must not call a real model or write outside a temp directory.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:test",
+      "area:legacy",
+      "priority:P0",
+      "class:A"
+    ],
+    "milestone": "M0 Foundation"
+  },
+  {
+    "id": "CNV-005",
+    "title": "[CNV-005] Repository restructure and skeletons",
+    "body": "## Objective\nCreate the target layout while keeping history.\n\n## Scope\n`git mv codebase legacy/streamlit_prototype`; add `apps/api`, `apps/web`, `infra`, `docs` skeletons with README stubs; update workflow paths.\n\n## Dependencies\nCNV-004\n\n## Expected files / modules\nlegacy/*, apps/*, infra/*, docs/*\n\n## Acceptance criteria\n`git log --follow` shows pre-move history for each legacy file; legacy tests still green.\n\n## Tests\nLegacy CI job\n\n## Security considerations\nNo file content changes in the move commit.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:chore",
+      "area:repo",
+      "priority:P0",
+      "class:A"
+    ],
+    "milestone": "M0 Foundation"
+  },
+  {
+    "id": "CNV-006",
+    "title": "[CNV-006] CI skeleton and security scans",
+    "body": "## Objective\nGate every PR.\n\n## Scope\n`ci-api`, `ci-web`, `security` workflows (ruff, mypy, pytest, build, pip-audit, npm audit, gitleaks, CodeQL); required checks configured.\n\n## Dependencies\nCNV-002, CNV-005\n\n## Expected files / modules\n.github/workflows/*\n\n## Acceptance criteria\nA PR with a planted fake secret fails the build; a clean PR passes.\n\n## Tests\nPlanted-secret test, dependency review\n\n## Security considerations\nWorkflows use least-privilege `permissions` and pinned action versions.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:ci",
+      "area:devops",
+      "priority:P0",
+      "class:A"
+    ],
+    "milestone": "M0 Foundation"
+  },
+  {
+    "id": "CNV-007",
+    "title": "[CNV-007] Database foundation and core migration",
+    "body": "## Objective\nCreate the PostgreSQL base with tenancy primitives.\n\n## Scope\nCompose service with pgvector; SQLAlchemy async base; Alembic; migration for organizations, users, roles, memberships, sessions, audit_logs; app and owner roles.\n\n## Dependencies\nCNV-005\n\n## Expected files / modules\napps/api/app/core/db.py, apps/api/alembic/*, infra/docker-compose.yml\n\n## Acceptance criteria\nMigration applies to an empty database; `alembic check` clean; ER matches Section 11.\n\n## Tests\nB-14\n\n## Security considerations\nApp role is not the owner and has no BYPASSRLS; TLS enforced outside local.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:feature",
+      "area:db",
+      "priority:P0",
+      "class:A"
+    ],
+    "milestone": "M0 Foundation"
+  },
+  {
+    "id": "CNV-008",
+    "title": "[CNV-008] Blueprint and architecture decision records",
+    "body": "## Objective\nMake decisions reviewable.\n\n## Scope\nCommit this blueprint (Markdown and PDF) and ADRs 001 to 006 (D1 to D6).\n\n## Dependencies\nCNV-005\n\n## Expected files / modules\ndocs/blueprint/*, docs/adr/*\n\n## Acceptance criteria\nFiles merged via PR; ADRs link the issue backlog.\n\n## Tests\nlink check\n\n## Security considerations\nNo credentials in diagrams or examples.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:docs",
+      "area:docs",
+      "priority:P1",
+      "class:A"
+    ],
+    "milestone": "M0 Foundation"
+  },
+  {
+    "id": "CNV-009",
+    "title": "[CNV-009] Registration, email verification, login, logout, sessions",
+    "body": "## Objective\nSecure identity (FR-AUTH-01 to 03).\n\n## Scope\nArgon2id; verification tokens; server-side sessions in hashed form; cookie flags; CSRF; HTTPS email adapter with console sink.\n\n## Dependencies\nCNV-007\n\n## Expected files / modules\napps/api/app/auth/*, tests/auth/*\n\n## Acceptance criteria\nSection 12.2 controls implemented; AC-02 evidence produced.\n\n## Tests\nB-01 to B-05, B-09, S-03, S-06\n\n## Security considerations\nNever log tokens or passwords; generic error messages.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:feature",
+      "area:auth",
+      "priority:P0",
+      "class:A"
+    ],
+    "milestone": "M1 Identity and Tenancy"
+  },
+  {
+    "id": "CNV-010",
+    "title": "[CNV-010] Password reset, logout-all, rate limiting",
+    "body": "## Objective\nComplete the account lifecycle (FR-AUTH-04, FR-AUTH-06).\n\n## Scope\nReset flow; session revocation on reset; Postgres-backed rate limiter for auth, upload and AI routes.\n\n## Dependencies\nCNV-009\n\n## Expected files / modules\napps/api/app/auth/*, apps/api/app/core/rate_limit.py\n\n## Acceptance criteria\nReset tokens single use and expiring; limits enforced with correct headers.\n\n## Tests\nB-04, B-06, S-05\n\n## Security considerations\nResponses do not reveal whether an email exists.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:feature",
+      "area:auth",
+      "priority:P0",
+      "class:A"
+    ],
+    "milestone": "M1 Identity and Tenancy"
+  },
+  {
+    "id": "CNV-011",
+    "title": "[CNV-011] Organisation, membership, invitations, permission matrix",
+    "body": "## Objective\nMulti-user organisations with RBAC (FR-ORG-02, FR-ORG-03).\n\n## Scope\nOrg API; invitations with expiry; `permissions.py` implementing Section 6.3; route dependency that requires a permission; CI check that fails on unprotected routes.\n\n## Dependencies\nCNV-009\n\n## Expected files / modules\napps/api/app/orgs/*, apps/api/app/core/permissions.py\n\n## Acceptance criteria\nMatrix test passes for all roles and routes.\n\n## Tests\nB-07, B-08\n\n## Security considerations\nCannot remove the last owner; role changes are audited.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:feature",
+      "area:orgs",
+      "priority:P0",
+      "class:A"
+    ],
+    "milestone": "M1 Identity and Tenancy"
+  },
+  {
+    "id": "CNV-012",
+    "title": "[CNV-012] Tenant context, RLS and tenancy test suite",
+    "body": "## Objective\nMake cross-tenant access impossible by construction (Section 12.4).\n\n## Scope\nTenant middleware; transaction-local `app.org_id`; RLS enabled and forced; base repository; catalogue-driven tenancy tests over every tenant table.\n\n## Dependencies\nCNV-007, CNV-011\n\n## Expected files / modules\napps/api/app/core/tenancy.py, alembic RLS migration, tests/tenancy/*\n\n## Acceptance criteria\nSuite shows zero cross-tenant success; unset context returns zero rows.\n\n## Tests\nB-10 to B-13\n\n## Security considerations\nBan raw `text()` on tenant tables with a lint rule; review policies by a second person.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:security",
+      "area:tenancy",
+      "priority:P0",
+      "class:A"
+    ],
+    "milestone": "M1 Identity and Tenancy"
+  },
+  {
+    "id": "CNV-013",
+    "title": "[CNV-013] Audit logging service",
+    "body": "## Objective\nAppend-only record of security events (FR-AUD-01).\n\n## Scope\nAudit service; events for auth, role, consent, delete, export and AI tool calls; fail-closed on write errors for security events.\n\n## Dependencies\nCNV-007\n\n## Expected files / modules\napps/api/app/core/audit.py\n\n## Acceptance criteria\nEvents appear with request IDs and no sensitive payloads.\n\n## Tests\nAC-17 tests\n\n## Security considerations\nAudit table has its own RLS policy; no content, tokens or PII in details.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:feature",
+      "area:audit",
+      "priority:P0",
+      "class:A"
+    ],
+    "milestone": "M1 Identity and Tenancy"
+  },
+  {
+    "id": "CNV-014",
+    "title": "[CNV-014] Frontend shell and authentication pages",
+    "body": "## Objective\nUsable, branded entry to the product.\n\n## Scope\nVite, React, TypeScript, Tailwind tokens; router and guards; generated API client; register, login, reset, verify pages; error and loading primitives.\n\n## Dependencies\nCNV-009\n\n## Expected files / modules\napps/web/*\n\n## Acceptance criteria\nA user can register, verify, log in and reach an empty dashboard.\n\n## Tests\nF-01, F-02, F-07\n\n## Security considerations\nNo tokens in browser storage; strict CSP header configured.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:feature",
+      "area:web",
+      "priority:P0",
+      "class:A"
+    ],
+    "milestone": "M1 Identity and Tenancy"
+  },
+  {
+    "id": "CNV-015",
+    "title": "[CNV-015] TOTP multi-factor authentication",
+    "body": "## Objective\nOptional second factor (FR-AUTH-05).\n\n## Scope\nEnrolment, challenge, recovery codes, step-up for sensitive actions.\n\n## Dependencies\nCNV-009\n\n## Expected files / modules\napps/api/app/auth/mfa.py, apps/web/src/features/security/*\n\n## Acceptance criteria\nLogin requires a valid code when enabled; recovery codes work once.\n\n## Tests\nB-04 extension\n\n## Security considerations\nSecrets encrypted at rest; codes rate limited.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:feature",
+      "area:auth",
+      "priority:P2",
+      "class:B"
+    ],
+    "milestone": "M1 Identity and Tenancy"
+  },
+  {
+    "id": "CNV-016",
+    "title": "[CNV-016] Industry template schema and templates",
+    "body": "## Objective\nMake industries data (Section 10.1).\n\n## Scope\nJSON schema for templates; General, Car Showroom, Mobile Retail templates complete; seven others seeded; template snapshot on org setup.\n\n## Dependencies\nCNV-011\n\n## Expected files / modules\napps/api/app/business/templates/*\n\n## Acceptance criteria\nTemplates validate; applying a template updates settings and product forms.\n\n## Tests\nunit tests per template\n\n## Security considerations\nTemplate content is code-reviewed; no executable content in templates.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:feature",
+      "area:business",
+      "priority:P0",
+      "class:A"
+    ],
+    "milestone": "M2 Configuration and Knowledge"
+  },
+  {
+    "id": "CNV-017",
+    "title": "[CNV-017] Onboarding wizard (API and UI)",
+    "body": "## Objective\nComplete business setup (FR-ORG-01).\n\n## Scope\nSeven steps from Section 7.2 with persisted progress and per-step validation.\n\n## Dependencies\nCNV-014, CNV-016\n\n## Expected files / modules\napps/api/app/orgs/setup.py, apps/web/src/pages/onboarding/*\n\n## Acceptance criteria\nAC-05 demonstrated end to end.\n\n## Tests\nE2E onboarding, F-09\n\n## Security considerations\nCloud-model opt-in requires typed confirmation and defaults to off.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:feature",
+      "area:onboarding",
+      "priority:P0",
+      "class:A"
+    ],
+    "milestone": "M2 Configuration and Knowledge"
+  },
+  {
+    "id": "CNV-018",
+    "title": "[CNV-018] Products, services and offers",
+    "body": "## Objective\nAuthoritative source of prices and attributes (FR-BIZ-01, FR-BIZ-02).\n\n## Scope\nCRUD with template-validated attributes; offers with validity windows; table UI; CSV import is class B.\n\n## Dependencies\nCNV-016\n\n## Expected files / modules\napps/api/app/business/products.py, apps/web/src/pages/products/*\n\n## Acceptance criteria\nAC-06 evidence; unique SKU per organisation.\n\n## Tests\nAPI and UI tests, B-13\n\n## Security considerations\nComposite foreign keys prevent cross-tenant references; CSV import validated.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:feature",
+      "area:business",
+      "priority:P0",
+      "class:A"
+    ],
+    "milestone": "M2 Configuration and Knowledge"
+  },
+  {
+    "id": "CNV-019",
+    "title": "[CNV-019] Knowledge ingestion and job queue",
+    "body": "## Objective\nSafely turn documents into chunks (FR-KB-01, FR-KB-02).\n\n## Scope\nUpload validation; PDF and TXT parsing in a resource-limited worker; heading-aware chunking; document versions; Postgres job queue with SKIP LOCKED.\n\n## Dependencies\nCNV-012\n\n## Expected files / modules\napps/api/app/knowledge/*, apps/api/app/core/jobs.py\n\n## Acceptance criteria\nA document reaches `indexed` with chunks, or `failed` with a reason.\n\n## Tests\nunit and integration tests, S-04\n\n## Security considerations\nStrip hidden text; flag injection phrases; page, size and time caps.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:feature",
+      "area:knowledge",
+      "priority:P0",
+      "class:A"
+    ],
+    "milestone": "M2 Configuration and Knowledge"
+  },
+  {
+    "id": "CNV-020",
+    "title": "[CNV-020] Embeddings, vector index and hybrid retrieval",
+    "body": "## Objective\nGrounded retrieval with a relevance gate (FR-KB-03, FR-KB-04).\n\n## Scope\nEmbedding adapter; `vector(1024)` column and HNSW index; tsvector and GIN; RRF fusion; iterative scan; threshold from evaluation set.\n\n## Dependencies\nCNV-019\n\n## Expected files / modules\napps/api/app/knowledge/retrieval.py\n\n## Acceptance criteria\nRetrieval returns scored hits with sources; below-threshold returns none.\n\n## Tests\nA-04, A-06, A-09\n\n## Security considerations\n`org_id` supplied from context only; cross-tenant test included.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:feature",
+      "area:knowledge",
+      "priority:P0",
+      "class:A"
+    ],
+    "milestone": "M2 Configuration and Knowledge"
+  },
+  {
+    "id": "CNV-021",
+    "title": "[CNV-021] Knowledge base UI",
+    "body": "## Objective\nLet admins manage and test knowledge.\n\n## Scope\nUpload, status, versions, delete, reindex, retrieval tester showing scores.\n\n## Dependencies\nCNV-020, CNV-014\n\n## Expected files / modules\napps/web/src/pages/knowledge/*\n\n## Acceptance criteria\nAdmin can upload, watch indexing, test a query and delete.\n\n## Tests\nF-05, F-07\n\n## Security considerations\nShow only text; escape everything; deletion confirmed in UI.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:feature",
+      "area:web",
+      "priority:P1",
+      "class:A"
+    ],
+    "milestone": "M2 Configuration and Knowledge"
+  },
+  {
+    "id": "CNV-022",
+    "title": "[CNV-022] DOCX and CSV ingestion",
+    "body": "## Objective\nBroader document support.\n\n## Scope\nParsers for DOCX and CSV with the same safety limits.\n\n## Dependencies\nCNV-019\n\n## Expected files / modules\napps/api/app/knowledge/parsers/*\n\n## Acceptance criteria\nBoth types index and retrieve correctly.\n\n## Tests\nparser tests, S-04\n\n## Security considerations\nDisable macros, external links and embedded objects.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:feature",
+      "area:knowledge",
+      "priority:P2",
+      "class:B"
+    ],
+    "milestone": "M2 Configuration and Knowledge"
+  },
+  {
+    "id": "CNV-023",
+    "title": "[CNV-023] LLM adapter interface and Ollama HTTP adapter",
+    "body": "## Objective\nReplace the subprocess call (F6).\n\n## Scope\n`LLMAdapter` protocol; Ollama HTTP adapter with connect, first-token and total timeouts; health probe; structured output; model config from the database.\n\n## Dependencies\nCNV-007\n\n## Expected files / modules\napps/api/app/ai/adapters/*\n\n## Acceptance criteria\nWorks on any host; no hardcoded paths; timeouts enforced.\n\n## Tests\nA-02, R-13, R-14\n\n## Security considerations\nBase URL allow-listed to private addresses; no public Ollama.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:feature",
+      "area:ai",
+      "priority:P0",
+      "class:A"
+    ],
+    "milestone": "M3 AI and Speech"
+  },
+  {
+    "id": "CNV-024",
+    "title": "[CNV-024] Model router, secondary model, deterministic fallback",
+    "body": "## Objective\nReliable AI under failure (Section 9.1).\n\n## Scope\nRouter, circuit breaker, per-org queueing, rules and templates fallback, `ai_usage_logs` (metadata only), quotas.\n\n## Dependencies\nCNV-023\n\n## Expected files / modules\napps/api/app/ai/router.py, apps/api/app/ai/fallback/*\n\n## Acceptance criteria\nAC-13 evidence; every failure ends in fallback or escalation.\n\n## Tests\nA-01 to A-03, A-12\n\n## Security considerations\nUsage logs hold no prompt text; quotas enforced before the model call.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:feature",
+      "area:ai",
+      "priority:P0",
+      "class:A"
+    ],
+    "milestone": "M3 AI and Speech"
+  },
+  {
+    "id": "CNV-025",
+    "title": "[CNV-025] Output schemas, prompts and injection guards",
+    "body": "## Objective\nFix F5, F7 and F8 in the new stack.\n\n## Scope\nPydantic schemas; per-task prompts with delimited untrusted data; repair retry; output validators for prices, policies and PII; adversarial corpus.\n\n## Dependencies\nCNV-023\n\n## Expected files / modules\napps/api/app/ai/schemas/*, ai/prompts/*, ai/guards/*\n\n## Acceptance criteria\nInjection corpus produces no tool call and no instruction-following.\n\n## Tests\nA-04 to A-08\n\n## Security considerations\nModel output never reaches SQL, HTML or shell.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:security",
+      "area:ai",
+      "priority:P0",
+      "class:A"
+    ],
+    "milestone": "M3 AI and Speech"
+  },
+  {
+    "id": "CNV-026",
+    "title": "[CNV-026] Speech pipeline: validation, normalisation, transcription",
+    "body": "## Objective\nReliable transcription (FR-CONV-02, FR-CONV-04).\n\n## Scope\nContent sniffing; size and duration caps; ffmpeg normalisation; `faster-whisper` worker; temp storage with TTL sweeper; timestamps.\n\n## Dependencies\nCNV-019, CNV-027\n\n## Expected files / modules\napps/api/app/speech/*\n\n## Acceptance criteria\nR-01, R-02 and R-04 pass; temp audio deleted after success and by TTL after failure.\n\n## Tests\nS-04, R-01 to R-04\n\n## Security considerations\nRandom file names; parse in a resource-limited process; no client names on disk.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:feature",
+      "area:speech",
+      "priority:P0",
+      "class:A"
+    ],
+    "milestone": "M3 AI and Speech"
+  },
+  {
+    "id": "CNV-027",
+    "title": "[CNV-027] Consent records, gate and retention jobs",
+    "body": "## Objective\nNo capture without consent (FR-CONV-01, FR-PRIV-01 to 03).\n\n## Scope\nConsent API and records; gate in upload and live flows; retention policies; daily deletion job; delete cascade.\n\n## Dependencies\nCNV-012\n\n## Expected files / modules\napps/api/app/consent/*\n\n## Acceptance criteria\nAC-15 and AC-16 evidence.\n\n## Tests\nB-17, B-18, consent tests\n\n## Security considerations\nAppend-only consent history; deletion audited without content.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:feature",
+      "area:privacy",
+      "priority:P0",
+      "class:A"
+    ],
+    "milestone": "M3 AI and Speech"
+  },
+  {
+    "id": "CNV-028",
+    "title": "[CNV-028] Conversation analysis pipeline",
+    "body": "## Objective\nIntent, sentiment, entities, requirements, objections, summary (FR-CONV-07).\n\n## Scope\nAnalysers with rule fallbacks; closed intent enum from the template; persistence of `ConversationAnalysis` v1 with provenance.\n\n## Dependencies\nCNV-024, CNV-025, CNV-026\n\n## Expected files / modules\napps/api/app/conversations/analysis.py\n\n## Acceptance criteria\nR-08 to R-12 pass; schema valid in every case including fallback.\n\n## Tests\nR-08 to R-12, A-01\n\n## Security considerations\nSensitive-data masking before persistence.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:feature",
+      "area:ai",
+      "priority:P0",
+      "class:A"
+    ],
+    "milestone": "M3 AI and Speech"
+  },
+  {
+    "id": "CNV-029",
+    "title": "[CNV-029] Sales Copilot service",
+    "body": "## Objective\nGrounded suggestions (FR-CONV-08).\n\n## Scope\nSQL catalogue filter, LLM ranking, objection playbooks, reply drafts, next questions with history de-duplication, sources attached.\n\n## Dependencies\nCNV-018, CNV-020, CNV-028\n\n## Expected files / modules\napps/api/app/ai/agents/sales_copilot.py\n\n## Acceptance criteria\nEvery recommended product exists and matches the filters; no price outside the database.\n\n## Tests\nA-05, A-10, R-15\n\n## Security considerations\nDraft-only tools; acts as the invoking user.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:feature",
+      "area:ai",
+      "priority:P0",
+      "class:A"
+    ],
+    "milestone": "M3 AI and Speech"
+  },
+  {
+    "id": "CNV-030",
+    "title": "[CNV-030] Automatic diarization engine",
+    "body": "## Objective\nAutomatic speaker labels (FR-CONV-06).\n\n## Scope\n`pyannote` community pipeline adapter; word-to-speaker merge; role mapping suggestions; fallback to single speaker.\n\n## Dependencies\nCNV-026\n\n## Expected files / modules\napps/api/app/speech/diarization.py\n\n## Acceptance criteria\nDER measured on the labelled set and recorded.\n\n## Tests\nA-14, R-05\n\n## Security considerations\nGated model fetched with a build-time token only; attribution included in NOTICE.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:feature",
+      "area:speech",
+      "priority:P2",
+      "class:B"
+    ],
+    "milestone": "M3 AI and Speech"
+  },
+  {
+    "id": "CNV-031",
+    "title": "[CNV-031] Conversations API and UI: live assistant, upload, transcript",
+    "body": "## Objective\nReplace the legacy UI path with consented, browser-based capture (FR-CONV-03, FR-CONV-05).\n\n## Scope\nConversation endpoints; MediaRecorder chunk upload; job polling; transcript view with role correction.\n\n## Dependencies\nCNV-026, CNV-027, CNV-014\n\n## Expected files / modules\napps/api/app/conversations/*, apps/web/src/pages/conversations/*\n\n## Acceptance criteria\nAC-09 and AC-10 (class A) evidence.\n\n## Tests\nR-01 to R-03, F-04, F-06\n\n## Security considerations\nTranscript rendered as text; consent banner cannot be bypassed.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:feature",
+      "area:web",
+      "priority:P0",
+      "class:A"
+    ],
+    "milestone": "M4 UI and CRM"
+  },
+  {
+    "id": "CNV-032",
+    "title": "[CNV-032] Sales Copilot panel and confirm-to-create-lead flow",
+    "body": "## Objective\nClose the loop from suggestion to CRM (FR-CONV-08, FR-CRM-02).\n\n## Scope\nPanel with questions, objection help, product cards with sources, reply drafts, Create lead with confirmation and idempotency key.\n\n## Dependencies\nCNV-029, CNV-033\n\n## Expected files / modules\napps/web/src/features/copilot/*\n\n## Acceptance criteria\nAC-14 evidence.\n\n## Tests\nB-16, E2E\n\n## Security considerations\nLead creation requires explicit user action; AI output shown as text.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:feature",
+      "area:web",
+      "priority:P0",
+      "class:A"
+    ],
+    "milestone": "M4 UI and CRM"
+  },
+  {
+    "id": "CNV-033",
+    "title": "[CNV-033] CRM: customers, leads, tasks, timeline",
+    "body": "## Objective\nCore CRM (FR-CRM-01, FR-CRM-03, FR-CRM-04).\n\n## Scope\nAPI and UI for customers, leads (template stages), activity timeline, follow-up tasks, tags; assignment by role.\n\n## Dependencies\nCNV-012, CNV-016\n\n## Expected files / modules\napps/api/app/crm/*, apps/web/src/pages/crm/*\n\n## Acceptance criteria\nCreate, update, assign, move stages; Sales sees assigned leads only.\n\n## Tests\nB-08, B-10, B-16\n\n## Security considerations\nResource-level checks; duplicate customer detection by contact.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:feature",
+      "area:crm",
+      "priority:P0",
+      "class:A"
+    ],
+    "milestone": "M4 UI and CRM"
+  },
+  {
+    "id": "CNV-034",
+    "title": "[CNV-034] Dashboard overview with real counts",
+    "body": "## Objective\nHonest metrics (FR-ANA-01).\n\n## Scope\nCounts of conversations, leads, tasks and tickets with date and branch filters computed by SQL; empty states.\n\n## Dependencies\nCNV-033\n\n## Expected files / modules\napps/api/app/analytics/*, apps/web/src/pages/overview/*\n\n## Acceptance criteria\nNumbers equal database counts; no placeholder values anywhere.\n\n## Tests\nF-07, API tests\n\n## Security considerations\nAggregates filtered by org and role scope.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:feature",
+      "area:analytics",
+      "priority:P1",
+      "class:A"
+    ],
+    "milestone": "M4 UI and CRM"
+  },
+  {
+    "id": "CNV-035",
+    "title": "[CNV-035] Playwright E2E for the vertical slice",
+    "body": "## Objective\nProve integration.\n\n## Scope\nRegister, verify, onboard, add product, upload knowledge, record or upload consented audio, view analysis, create lead, see dashboard.\n\n## Dependencies\nCNV-031 to CNV-034\n\n## Expected files / modules\napps/web/tests/e2e/*, .github/workflows/e2e.yml\n\n## Acceptance criteria\nPasses in CI against Compose stack with stub AI.\n\n## Tests\nAC-18\n\n## Security considerations\nTest data synthetic; no real audio of real people.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:test",
+      "area:qa",
+      "priority:P0",
+      "class:A"
+    ],
+    "milestone": "M4 UI and CRM"
+  },
+  {
+    "id": "CNV-036",
+    "title": "[CNV-036] Support tickets, escalation and human handoff",
+    "body": "## Objective\nSupport workflow (FR-SUP-01, FR-CONV-10).\n\n## Scope\nTicket API and queue UI; escalation reasons; handoff flag on conversations; assignment.\n\n## Dependencies\nCNV-033\n\n## Expected files / modules\napps/api/app/support/*, apps/web/src/pages/tickets/*\n\n## Acceptance criteria\nEscalation from the assistant creates a ticket draft that a person confirms.\n\n## Tests\nAPI and UI tests\n\n## Security considerations\nTicket content treated as untrusted text.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:feature",
+      "area:support",
+      "priority:P1",
+      "class:A"
+    ],
+    "milestone": "M5 Workflows and Security"
+  },
+  {
+    "id": "CNV-037",
+    "title": "[CNV-037] AI Customer Assistant console",
+    "body": "## Objective\nGrounded Q and A (Section 13.3).\n\n## Scope\n`/assistant/ask`; relevance gate; verification of citations, prices and policies; escalation; console UI.\n\n## Dependencies\nCNV-020, CNV-025, CNV-036\n\n## Expected files / modules\napps/api/app/ai/agents/support.py, apps/web/src/pages/assistant/*\n\n## Acceptance criteria\nAC-08 evidence.\n\n## Tests\nA-04 to A-08\n\n## Security considerations\nNo outbound message without a human; sources shown.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:feature",
+      "area:ai",
+      "priority:P0",
+      "class:A"
+    ],
+    "milestone": "M5 Workflows and Security"
+  },
+  {
+    "id": "CNV-038",
+    "title": "[CNV-038] Industry workflows: Car Showroom and Mobile Retail",
+    "body": "## Objective\nProve configurability (Section 10).\n\n## Scope\nSeeded demo organisations per template; end-to-end scripted journeys; smoke tests for the seven seeded templates.\n\n## Dependencies\nCNV-016, CNV-029, CNV-037\n\n## Expected files / modules\napps/api/app/business/seeds/*, tests/industry/*\n\n## Acceptance criteria\nBoth journeys pass; switching templates changes forms, intents and KPIs without code changes.\n\n## Tests\nindustry tests\n\n## Security considerations\nSynthetic data only; healthcare and finance templates show disclaimers.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:feature",
+      "area:industry",
+      "priority:P1",
+      "class:A"
+    ],
+    "milestone": "M5 Workflows and Security"
+  },
+  {
+    "id": "CNV-039",
+    "title": "[CNV-039] Analytics breakdowns and exports",
+    "body": "## Objective\nTrends, objections, popular products, CSV export.\n\n## Scope\nMetric endpoints; charts; export job with permission and audit.\n\n## Dependencies\nCNV-034\n\n## Expected files / modules\napps/api/app/analytics/*\n\n## Acceptance criteria\nExports contain only the caller's permitted data and are audited.\n\n## Tests\nAPI tests\n\n## Security considerations\nCSV injection prevention (prefix risky cells).\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:feature",
+      "area:analytics",
+      "priority:P2",
+      "class:B"
+    ],
+    "milestone": "M5 Workflows and Security"
+  },
+  {
+    "id": "CNV-040",
+    "title": "[CNV-040] Security test suite and ZAP baseline",
+    "body": "## Objective\nSection 12.9 gates.\n\n## Scope\nXSS, CSRF, upload, rate limit, injection corpus, log-scan, port check; ZAP baseline against staging; ASVS tracker.\n\n## Dependencies\nCNV-012, CNV-025\n\n## Expected files / modules\ntests/security/*, docs/security/asvs.md\n\n## Acceptance criteria\nAC-19 evidence; findings triaged in issues.\n\n## Tests\nS-01 to S-12\n\n## Security considerations\nFindings of high severity block release.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:security",
+      "area:qa",
+      "priority:P0",
+      "class:A"
+    ],
+    "milestone": "M5 Workflows and Security"
+  },
+  {
+    "id": "CNV-041",
+    "title": "[CNV-041] Complete regression suite R-01 to R-15",
+    "body": "## Objective\nProtect existing sales-call features.\n\n## Scope\nImplement all 15 mapped tests with fixtures; manual real-model evaluation job.\n\n## Dependencies\nCNV-028\n\n## Expected files / modules\ntests/regression/*\n\n## Acceptance criteria\nAll 15 pass in CI with stubs; evaluation job reports WER and sample outputs.\n\n## Tests\nR-01 to R-15\n\n## Security considerations\nFixtures are synthetic or consented.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:test",
+      "area:qa",
+      "priority:P0",
+      "class:A"
+    ],
+    "milestone": "M5 Workflows and Security"
+  },
+  {
+    "id": "CNV-042",
+    "title": "[CNV-042] Automation engine with approvals",
+    "body": "## Objective\nSection 13.5 (FR-AUTO-01, FR-AUTO-02).\n\n## Scope\nTwo triggers, three actions, idempotency, retries, approvals inbox, execution history.\n\n## Dependencies\nCNV-033\n\n## Expected files / modules\napps/api/app/workflows/*\n\n## Acceptance criteria\nA lead-created event creates a follow-up task exactly once, even when replayed.\n\n## Tests\nB-16 extension, replay tests\n\n## Security considerations\nSensitive actions require approval; AI cannot approve.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:feature",
+      "area:workflows",
+      "priority:P2",
+      "class:B"
+    ],
+    "milestone": "M5 Workflows and Security"
+  },
+  {
+    "id": "CNV-043",
+    "title": "[CNV-043] Demo deployment",
+    "body": "## Objective\nPublic demo within free-tier limits (Section 14).\n\n## Scope\nCloudflare Pages, Render Free API, Neon database; same-site cookie solution; tunnel or fallback-mode banner; synthetic seed data.\n\n## Dependencies\nCNV-035, CNV-040\n\n## Expected files / modules\ninfra/render.yaml, apps/web config\n\n## Acceptance criteria\nAC-21 evidence; banner states sleeping and AI mode.\n\n## Tests\nsmoke test, S-10\n\n## Security considerations\nNo Ollama or database port public; secrets in provider stores.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:devops",
+      "area:deploy",
+      "priority:P0",
+      "class:A"
+    ],
+    "milestone": "M6 Release 0.1.0"
+  },
+  {
+    "id": "CNV-044",
+    "title": "[CNV-044] Staging workflow, smoke tests, health checks",
+    "body": "## Objective\nRepeatable releases.\n\n## Scope\n`deploy-staging.yml`, migrations step, `/ready`, smoke tests, rollback notes.\n\n## Dependencies\nCNV-043\n\n## Expected files / modules\n.github/workflows/deploy-*.yml\n\n## Acceptance criteria\nA merge to `dev` deploys and verifies staging automatically.\n\n## Tests\nAC-20, AC-21\n\n## Security considerations\nDeploy credentials are environment-scoped secrets.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:ci",
+      "area:devops",
+      "priority:P0",
+      "class:A"
+    ],
+    "milestone": "M6 Release 0.1.0"
+  },
+  {
+    "id": "CNV-045",
+    "title": "[CNV-045] Bug burn-down and accessibility pass",
+    "body": "## Objective\nRaise quality of the slice.\n\n## Scope\nFix defects from E2E and security runs; axe scan; keyboard run; honest-UI audit.\n\n## Dependencies\nCNV-040\n\n## Expected files / modules\nvarious\n\n## Acceptance criteria\nNo open P0 or P1 defects; axe clean on key pages.\n\n## Tests\nF-08, F-09, F-10\n\n## Security considerations\nRe-run the security suite after fixes.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:fix",
+      "area:web",
+      "priority:P1",
+      "class:A"
+    ],
+    "milestone": "M6 Release 0.1.0"
+  },
+  {
+    "id": "CNV-046",
+    "title": "[CNV-046] Documentation and release notes",
+    "body": "## Objective\nDocumentation that matches reality (AC-23).\n\n## Scope\nREADME rewrite with correct run steps; runbooks; API docs; known limitations; classification A to E status table.\n\n## Dependencies\nCNV-043\n\n## Expected files / modules\nREADME.md, docs/*\n\n## Acceptance criteria\nA new developer can run the stack from the README alone.\n\n## Tests\ndoc walkthrough\n\n## Security considerations\nDo not claim features, certifications or compliance that are not evidenced.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:docs",
+      "area:docs",
+      "priority:P0",
+      "class:A"
+    ],
+    "milestone": "M6 Release 0.1.0"
+  },
+  {
+    "id": "CNV-047",
+    "title": "[CNV-047] Release checklist and v0.1.0 tag",
+    "body": "## Objective\nControlled first milestone.\n\n## Scope\nPR `dev` to `main`; checklist of Section 20 (milestone subset); tag `v0.1.0`; release notes.\n\n## Dependencies\nCNV-044, CNV-046\n\n## Expected files / modules\nCHANGELOG.md\n\n## Acceptance criteria\nAll required checks green; checklist completed; tag created from `main`.\n\n## Tests\nCI\n\n## Security considerations\nRelease notes list unverified items and class D and E gaps.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:release",
+      "area:repo",
+      "priority:P0",
+      "class:A"
+    ],
+    "milestone": "M6 Release 0.1.0"
+  },
+  {
+    "id": "CNV-048",
+    "title": "[CNV-048] Backup and restore rehearsal, key rotation drill",
+    "body": "## Objective\nProve recovery.\n\n## Scope\nRestore a dump to scratch; compare counts; rotate the data key and verify decryption of old data.\n\n## Dependencies\nCNV-043\n\n## Expected files / modules\ndocs/runbooks/*\n\n## Acceptance criteria\nBoth drills completed with recorded results.\n\n## Tests\nmanual with evidence\n\n## Security considerations\nDumps encrypted; scratch database destroyed after.\n\n## Definition of Done\n- [ ] Merged by pull request into `dev` with all required checks green and at least one review.\n- [ ] Tests listed in the issue exist, run in CI and pass; acceptance criteria demonstrated with evidence in the PR.\n- [ ] Security checklist completed: authorisation on the server, tenant scope, input validation, no secrets, no sensitive data in logs.\n- [ ] Database changes are migrations reviewed for rollback safety (expand then contract).\n- [ ] Documentation and API schema updated; unfinished UI controls labelled 'Not yet available'.\n- [ ] No new high or critical dependency findings; known limitations written in the PR.",
+    "labels": [
+      "type:devops",
+      "area:ops",
+      "priority:P2",
+      "class:B"
+    ],
+    "milestone": "M6 Release 0.1.0"
+  }
+]
