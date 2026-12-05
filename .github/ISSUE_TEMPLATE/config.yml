@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security Vulnerability Report (Private)
+    url: https://github.com/mitali2701/Real_time_sales_call_ai/security/advisories/new
+    about: Do not disclose unpatched security vulnerabilities in public issues; submit a private GitHub Security Advisory.
+  - name: Contribution & Governance Guide
+    url: https://github.com/mitali2701/Real_time_sales_call_ai/blob/main/.github/CONTRIBUTING.md
+    about: Review branching, labeling, milestone, and PR requirements before opening an issue.

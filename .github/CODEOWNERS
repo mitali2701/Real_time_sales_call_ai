@@ -1,2 +1,4 @@
 # Default repository owners
+# Sole active contributor (@mitali2701): require_code_owner_reviews remains false in
+# branch protection until a second reviewer/collaborator is added to avoid self-approval deadlock.
 * @mitali2701
