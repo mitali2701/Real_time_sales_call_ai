@@ -12,6 +12,14 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# Node / Frontend artifacts
+node_modules/
+apps/web/dist/
+coverage/
 
 # Local environment files (allow .env.example)
 .env

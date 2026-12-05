@@ -12,7 +12,7 @@
 
 **CONVORA AI** is the evolution of `Real_time_sales_call_ai` from a single-user Streamlit sales-call prototype into a multi-industry, multi-tenant AI platform for customer conversations, sales intelligence, customer support, light CRM, analytics, and human-approved workflow automation.
 
-> **Honest Baseline Notice:** This repository currently contains the early Python/Streamlit prototype in [`codebase/`](codebase) and Agile planning spreadsheets in [`Agile documentations/`](Agile%20documentations). Multi-tenancy, PostgreSQL persistence, FastAPI, React UI, RAG knowledge base, and automated CI are **planned across Milestones M0–M6** and are **not yet implemented**.
+> **Honest Baseline Notice:** The original single-user Python/Streamlit prototype has been moved with history preserved to [`legacy/streamlit_prototype/`](legacy/streamlit_prototype) (`CNV-005`), alongside M0 skeletons for [`apps/api/`](apps/api), [`apps/web/`](apps/web), [`infra/`](infra), and [`docs/`](docs). Database migrations (`CNV-007`), full CI/security gates (`CNV-006`), multi-tenancy, authentication, RAG knowledge base, and CRM workflows are **scheduled in subsequent PRs/milestones** and are **not yet implemented**.
 
 ---
 
@@ -48,12 +48,12 @@ The table below reflects the **verified audit of the repository** (`main` @ `7cc
 
 | Capability | Classification | Actual Repository State |
 |---|---|---|
-| Streamlit UI layout & chat session state | **Runnable (Baseline UI)** | [`codebase/app.py`](codebase/app.py) resolves internal imports (`stt`, `utils`, `nlp`) and creates `audio/` at runtime; still has 8 `unsafe_allow_html=True` sinks (`F4`) and rerun re-transcription (`F9`). |
-| Audio file upload (`WAV`/`MP3`) | **Partially Implemented** | [`codebase/utils/audio_utils.py`](codebase/utils/audio_utils.py) creates `audio/` automatically before saving `audio/<filename>`; lacks filename sanitization and content validation (`F3`). |
-| Audio recording | **Partially Implemented (Server Mic)** | [`codebase/utils/mic_recorder.py`](codebase/utils/mic_recorder.py) creates `audio/` if missing and records 5s via `sounddevice` (server host mic, not browser audio). |
-| Speech-to-Text (Whisper) | **Partially Implemented** | [`codebase/stt/whisper_stt.py`](codebase/stt/whisper_stt.py) resolves `openai-whisper` `"base"` at import time; no timestamps or VAD. |
-| Ollama LLM sales analysis & prompt | **Partially Implemented (Local Windows Path)** | [`codebase/nlp/ollama_sales_engine.py`](codebase/nlp/ollama_sales_engine.py) resolves [`codebase/ai_reasoning/prompt_templates.py`](codebase/ai_reasoning/prompt_templates.py), still hardcodes a local Windows `ollama.exe` path (`F6`), has no timeout, and uses bare `except:` (`F7`). |
-| Conversation summary & text report | **Partially Implemented (Unused)** | [`codebase/report_generator.py`](codebase/report_generator.py) and [`codebase/utils/report_utils.py`](codebase/utils/report_utils.py) are never imported by `app.py` and have mismatched JSON keys (`F11`). |
+| Streamlit UI layout & chat session state | **Runnable (Legacy Baseline UI)** | [`legacy/streamlit_prototype/app.py`](legacy/streamlit_prototype/app.py) resolves internal imports (`stt`, `utils`, `nlp`) and creates `audio/` at runtime; still has 8 `unsafe_allow_html=True` sinks (`F4`) and rerun re-transcription (`F9`). |
+| Audio file upload (`WAV`/`MP3`) | **Partially Implemented (Legacy)** | [`legacy/streamlit_prototype/utils/audio_utils.py`](legacy/streamlit_prototype/utils/audio_utils.py) creates `audio/` automatically before saving `audio/<filename>`; lacks filename sanitization and content validation (`F3`). |
+| Audio recording | **Partially Implemented (Legacy Server Mic)** | [`legacy/streamlit_prototype/utils/mic_recorder.py`](legacy/streamlit_prototype/utils/mic_recorder.py) creates `audio/` if missing and records 5s via `sounddevice` (server host mic, not browser audio). |
+| Speech-to-Text (Whisper) | **Partially Implemented (Legacy)** | [`legacy/streamlit_prototype/stt/whisper_stt.py`](legacy/streamlit_prototype/stt/whisper_stt.py) resolves `openai-whisper` `"base"` at import time; no timestamps or VAD. |
+| Ollama LLM sales analysis & prompt | **Partially Implemented (Legacy Windows Path)** | [`legacy/streamlit_prototype/nlp/ollama_sales_engine.py`](legacy/streamlit_prototype/nlp/ollama_sales_engine.py) resolves [`legacy/streamlit_prototype/ai_reasoning/prompt_templates.py`](legacy/streamlit_prototype/ai_reasoning/prompt_templates.py), still hardcodes a local Windows `ollama.exe` path (`F6`), has no timeout, and uses bare `except:` (`F7`). |
+| Conversation summary & text report | **Partially Implemented (Legacy Unused)** | [`legacy/streamlit_prototype/report_generator.py`](legacy/streamlit_prototype/report_generator.py) and [`legacy/streamlit_prototype/utils/report_utils.py`](legacy/streamlit_prototype/utils/report_utils.py) are never imported by `app.py` and have mismatched JSON keys (`F11`). |
 | Speaker diarization, Vosk STT, PDF/CSV export | **Planned / Not Implemented** | Mentioned in legacy README/Agile spreadsheets; absent from source code. |
 | Multi-tenant auth, RBAC, PostgreSQL + pgvector | **Planned / Not Implemented** | Scheduled in Milestones M0–M1. |
 | Industry templates, onboarding, Knowledge RAG | **Planned / Not Implemented** | Scheduled in Milestone M2. |
@@ -65,7 +65,7 @@ See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full audit and target
 
 ## System Architecture Overview
 
-- **Current State:** Single-process Streamlit script (`codebase/app.py`) calling local `openai-whisper` and local `ollama.exe` via `subprocess.run`, storing chat only in `st.session_state`.
+- **Current State:** Runnable legacy Streamlit script ([`legacy/streamlit_prototype/app.py`](legacy/streamlit_prototype/app.py)) alongside initial M0 skeletons for [`apps/api/`](apps/api) (`/health`, `/ready` stub) and [`apps/web/`](apps/web) (Vite/React/TS placeholder shell).
 - **Planned Target State:** Modular monolith (`apps/api` FastAPI + `apps/web` React/TypeScript/Vite + Postgres-backed worker + PostgreSQL 16 with `pgvector` and Row-Level Security + Ollama HTTP adapter), migrating via the strangler pattern while keeping the legacy prototype under `legacy/streamlit_prototype/`.
 
 Detailed breakdown: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
@@ -91,7 +91,7 @@ Before implementing any `CNV-XXX` issue, consult the blueprint sections and diag
 - **UI:** `streamlit`
 - **Speech-to-Text:** `openai-whisper`, `torch`
 - **Audio Capture / I/O:** `sounddevice`, `scipy`, `numpy`
-- **Local LLM Runtime:** Ollama CLI subprocess (`phi3:mini` configured in `codebase/ollama_sales_engine.py`)
+- **Local LLM Runtime (Legacy):** Ollama CLI subprocess (`phi3:mini` configured in `legacy/streamlit_prototype/nlp/ollama_sales_engine.py`)
 
 ### Planned Target Stack (M0–M6)
 - **Backend & Worker:** FastAPI, Pydantic v2, SQLAlchemy 2 (async), Alembic, `faster-whisper`, `argon2-cffi`, `pyotp`
@@ -120,32 +120,12 @@ CONVORA_AI/
 │   ├── Agile_Template_v0.1.xlsx
 │   ├── Defect_Tracker Template_v0.1.xlsx
 │   └── Unit_Test_Plan_v0.1.xlsx
-├── codebase/
-│   ├── ai_reasoning/
-│   │   ├── __init__.py
-│   │   └── prompt_templates.py
-│   ├── nlp/
-│   │   ├── __init__.py
-│   │   └── ollama_sales_engine.py
-│   ├── stt/
-│   │   ├── __init__.py
-│   │   └── whisper_stt.py
-│   ├── tests/
-│   │   ├── __init__.py
-│   │   ├── conftest.py
-│   │   ├── test_characterisation.py
-│   │   ├── test_known_defects_xfail.py
-│   │   └── test_smoke_imports.py
-│   ├── utils/
-│   │   ├── __init__.py
-│   │   ├── audio_utils.py
-│   │   ├── mic_recorder.py
-│   │   └── report_utils.py
-│   ├── app.py
-│   ├── report_generator.py
-│   ├── requirements-dev.txt
-│   └── requirements.txt
+├── apps/
+│   ├── api/                           (FastAPI M0 skeleton: /health, /ready stub, domain stubs)
+│   └── web/                           (React + TypeScript + Vite M0 shell)
 ├── docs/
+│   ├── adr/
+│   ├── api/
 │   ├── audit/
 │   │   └── baseline.md
 │   ├── blueprint/
@@ -154,13 +134,30 @@ CONVORA_AI/
 │   │   ├── CONVORA_AI_Blueprint.pdf
 │   │   ├── IMPLEMENTATION_REFERENCE.md
 │   │   └── issues.json
+│   ├── runbooks/
+│   ├── security/
 │   ├── ARCHITECTURE.md
 │   ├── BACKLOG.md
 │   ├── DEVELOPMENT_SETUP.md
 │   ├── PROJECT_STATUS.md
 │   └── ROADMAP.md
+├── infra/
+│   └── README.md
+├── legacy/
+│   ├── README.md
+│   └── streamlit_prototype/           (git mv from codebase/, history preserved)
+│       ├── ai_reasoning/
+│       ├── nlp/
+│       ├── stt/
+│       ├── tests/
+│       ├── utils/
+│       ├── app.py
+│       ├── report_generator.py
+│       ├── requirements-dev.txt
+│       └── requirements.txt
 ├── scripts/
 │   └── update_project_status.py
+├── .env.example
 ├── .gitignore
 ├── AGENTS.md
 ├── LICENSE
@@ -188,8 +185,8 @@ cd C:\Users\ASUS\Documents\GitHub\CONVORA_AI
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 
-# 3. Install prototype dependencies
-pip install -r codebase/requirements.txt
+# 3. Install legacy prototype dependencies
+pip install -r legacy/streamlit_prototype/requirements.txt
 ```
 
 ### Quick Start (macOS / Linux)
@@ -199,14 +196,14 @@ git clone https://github.com/mitali2701/Real_time_sales_call_ai.git
 cd Real_time_sales_call_ai
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r codebase/requirements.txt
+pip install -r legacy/streamlit_prototype/requirements.txt
 ```
 
 ### Environment & `.env` Configuration
-- No `.env` or `.env.example` exists in the baseline repository yet (planned in M0).
-- `.gitignore` excludes `.venv/`, `venv/`, `__pycache__/`, `.env` (allowing `.env.example`), runtime `audio/`, and report outputs.
+- [`.env.example`](.env.example) provides placeholder-only configuration variables for local development (`apps/api`).
+- `.gitignore` excludes `.venv/`, `venv/`, `node_modules/`, `apps/web/dist/`, `__pycache__/`, `.env` (allowing `.env.example`), runtime `audio/`, and report outputs.
 - Do **not** commit `.env` files, API keys, or real customer audio/transcripts.
-- Local LLM inference expects Ollama installed with `phi3:mini` pulled (`ollama pull phi3:mini`). Note: `codebase/nlp/ollama_sales_engine.py` still hardcodes a Windows `ollama.exe` path (`F6`, deferred to `CNV-004`/`CNV-023`).
+- Local LLM inference for the legacy prototype expects Ollama installed with `phi3:mini` pulled (`ollama pull phi3:mini`). Note: `legacy/streamlit_prototype/nlp/ollama_sales_engine.py` still hardcodes a Windows `ollama.exe` path (`F6`, remediated in `CNV-023`).
 
 ### Local Startup Commands
 
@@ -214,41 +211,55 @@ Run from the repository root (`CONVORA_AI/`):
 
 ```powershell
 # Start the legacy Streamlit prototype (creates runtime audio/ automatically)
-streamlit run codebase/app.py
+streamlit run legacy/streamlit_prototype/app.py
+
+# Start the FastAPI skeleton (/health and /ready stub)
+uvicorn app.main:app --app-dir apps/api --host 127.0.0.1 --port 8000
 
 # Refresh PROJECT_STATUS.md from live GitHub issues and milestones
 python scripts/update_project_status.py
 ```
 
-- **Stopping Streamlit:** Press `Ctrl+C` in the terminal running `streamlit run codebase/app.py`.
-- **Runtime `audio/` directory:** Created automatically on app startup (`codebase/app.py`) and before upload/recording writes (`codebase/utils/audio_utils.py`, `codebase/utils/mic_recorder.py`); ignored by Git.
+- **Stopping Streamlit:** Press `Ctrl+C` in the terminal running `streamlit run legacy/streamlit_prototype/app.py`.
+- **Runtime `audio/` directory:** Created automatically on app startup (`legacy/streamlit_prototype/app.py`) and before upload/recording writes (`legacy/streamlit_prototype/utils/audio_utils.py`, `legacy/streamlit_prototype/utils/mic_recorder.py`); ignored by Git.
 
 ### Testing Commands
 
-Install lightweight test dependencies (without pulling PyTorch/Whisper when running mocked tests):
+Install lightweight legacy test dependencies (without pulling PyTorch/Whisper when running mocked tests):
 
 ```powershell
-pip install -r codebase/requirements-dev.txt
+pip install -r legacy/streamlit_prototype/requirements-dev.txt
 ```
 
-Run the legacy characterisation suite and syntax checks:
+Run the legacy characterisation suite, API skeleton tests, web tests, and syntax checks:
 
 ```powershell
 # Legacy pytest characterisation suite (mocks Whisper, Ollama, and sounddevice)
-python -m pytest codebase/tests -v -rxX
+python -m pytest legacy/streamlit_prototype/tests -v -rxX
 
 # Standalone unittest smoke tests
-python -m unittest discover -s codebase/tests -v
+python -m unittest discover -s legacy/streamlit_prototype/tests -v
 
-# Syntax compilation check across prototype, tests, and tracking scripts
-python -m py_compile codebase/app.py codebase/report_generator.py codebase/stt/*.py codebase/utils/*.py codebase/nlp/*.py codebase/ai_reasoning/*.py codebase/tests/*.py scripts/update_project_status.py
+# Syntax compilation check across legacy prototype, tests, and tracking scripts
+python -m py_compile legacy/streamlit_prototype/app.py legacy/streamlit_prototype/report_generator.py legacy/streamlit_prototype/stt/*.py legacy/streamlit_prototype/utils/*.py legacy/streamlit_prototype/nlp/*.py legacy/streamlit_prototype/ai_reasoning/*.py legacy/streamlit_prototype/tests/*.py scripts/update_project_status.py
+
+# FastAPI skeleton checks (from apps/api/)
+ruff check .
+mypy app
+pytest --cov=app --cov-fail-under=80 -v
+
+# Web frontend skeleton checks (from apps/web/)
+npm run lint
+npm run typecheck
+npm test
+npm run build
 ```
 
 - **Test outcomes (`-rxX`):**
   - `PASS`: Normal characterisation and smoke tests verifying existing behaviour under deterministic mocks.
-  - `XFAIL`: Known baseline defects **F3–F11** marked `@pytest.mark.xfail(strict=True)` — deliberately tracked, not fixed in `CNV-004`.
+  - `XFAIL`: Known baseline defects **F3–F11** marked `@pytest.mark.xfail(strict=True)` — deliberately tracked, not fixed in `CNV-004`/`CNV-005`.
   - `XPASS`: Fails the suite because `strict=True` catches unintended behaviour changes before the targeted remediation issue.
-- **GitHub Actions CI:** [`.github/workflows/legacy.yml`](.github/workflows/legacy.yml) runs automatically on pull requests targeting `dev` and `main` using `codebase/requirements-dev.txt`, `py_compile`, and `python -m pytest codebase/tests -v -rxX`.
+- **GitHub Actions CI:** [`.github/workflows/legacy.yml`](.github/workflows/legacy.yml) runs automatically on pull requests touching `legacy/**` using `legacy/streamlit_prototype/requirements-dev.txt`, `py_compile`, and `python -m pytest legacy/streamlit_prototype/tests -v -rxX`.
 
 ---
 

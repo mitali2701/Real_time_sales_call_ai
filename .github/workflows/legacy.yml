@@ -2,9 +2,9 @@ name: legacy
 
 on:
   pull_request:
-    branches:
-      - dev
-      - main
+    paths:
+      - "legacy/**"
+      - ".github/workflows/legacy.yml"
 
 permissions:
   contents: read
@@ -24,10 +24,10 @@ jobs:
       - name: Install lightweight legacy test dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r codebase/requirements-dev.txt
+          pip install -r legacy/streamlit_prototype/requirements-dev.txt
 
       - name: Syntax check legacy prototype
-        run: python -m py_compile codebase/app.py codebase/report_generator.py codebase/stt/*.py codebase/utils/*.py codebase/nlp/*.py codebase/ai_reasoning/*.py codebase/tests/*.py
+        run: python -m py_compile legacy/streamlit_prototype/app.py legacy/streamlit_prototype/report_generator.py legacy/streamlit_prototype/stt/*.py legacy/streamlit_prototype/utils/*.py legacy/streamlit_prototype/nlp/*.py legacy/streamlit_prototype/ai_reasoning/*.py legacy/streamlit_prototype/tests/*.py
 
       - name: Run legacy characterisation tests
-        run: python -m pytest codebase/tests -v -rxX
+        run: python -m pytest legacy/streamlit_prototype/tests -v -rxX
