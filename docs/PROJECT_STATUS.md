@@ -9,17 +9,17 @@
 |---|---|
 | **Current Project Phase** | Phase 0 — Repository Audit, Foundation & Tracking Setup |
 | **Current Milestone** | M0 Foundation |
-| **Git Branch / Latest Commit** | `feature/CNV-002-repository-governance` (`e0a0ad0`) |
+| **Git Branch / Latest Commit** | `docs/convora-project-foundation` (`7ccfd13`) |
 | **Total Planned Tasks** | 48 |
-| **Completed Tasks** | 1 |
+| **Completed Tasks** | 0 |
 | **In-Progress Tasks** | 0 |
 | **Blocked Tasks** | 0 |
-| **Not-Started Tasks** | 47 |
-| **Completion Percentage** | 2.1% (1/48) |
-| **Latest Completed Task** | #1 — [CNV-001] Resolve repository baseline |
+| **Not-Started Tasks** | 48 |
+| **Completion Percentage** | 0.0% (0/48) |
+| **Latest Completed Task** | None yet (repository baseline & planning stage) |
 | **Current Blocker** | Baseline prototype import defect (`CNV-003` — `codebase/app.py` fails with `ModuleNotFoundError` on missing `stt`/`utils`/`nlp` packages); GitHub CLI token requires `project` scope (`gh auth refresh -s project,read:project`) for automated Project v2 Board API setup. |
-| **Next Recommended Task** | #2 — [CNV-002] Repository governance |
-| **Last Updated** | 2026-12-05 15:17 UTC |
+| **Next Recommended Task** | #1 — [CNV-001] Resolve repository baseline |
+| **Last Updated** | 2026-12-05 14:20 UTC |
 
 ---
 
@@ -27,7 +27,7 @@
 
 | Milestone | Total Issues | Closed | Open | Completion |
 |---|---:|---:|---:|---:|
-| M0 Foundation | 8 | 1 | 7 | 12.5% |
+| M0 Foundation | 8 | 0 | 8 | 0.0% |
 | M1 Identity and Tenancy | 7 | 0 | 7 | 0.0% |
 | M2 Configuration and Knowledge | 7 | 0 | 7 | 0.0% |
 | M3 AI and Speech | 8 | 0 | 8 | 0.0% |

@@ -85,3 +85,4 @@ Every Pull Request must use [`.github/PULL_REQUEST_TEMPLATE.md`](PULL_REQUEST_TE
 - Never push directly to `main` or `dev`, never force-push, and never merge with failing checks.
 - Never commit secrets, `.env` files, API keys, personal credentials, or real customer voice/text data.
 - Preserve existing sales-call AI behavior during migration (`CNV-003`–`CNV-005`), mock Whisper/Ollama in CI unit tests, and label unfinished UI controls *"Not yet available"*.
+- Refresh `docs/PROJECT_STATUS.md` via `python scripts/update_project_status.py` **after** a PR merges into `dev` (from the updated integration branch), rather than committing transient feature-branch snapshots inside feature PRs.
