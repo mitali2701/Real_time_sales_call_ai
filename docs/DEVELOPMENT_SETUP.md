@@ -3,7 +3,7 @@
 This guide documents the **exact verified setup** for the current CONVORA AI repository (`mitali2701/Real_time_sales_call_ai`) on Windows 11.
 
 > [!IMPORTANT]
-> The repository is currently in **Milestone M0**. The legacy prototype in `codebase/` is runnable (`CNV-003`) and covered by mocked characterisation tests (`CNV-004`). Do **not** assume the planned FastAPI/React stack (`apps/api`, `apps/web`) exists yet—it is scheduled in `CNV-005` onward.
+> The repository is currently in **Milestone M0**. The legacy prototype has been moved with history preserved to `legacy/streamlit_prototype/` (`CNV-005`) and remains covered by mocked characterisation tests (`CNV-004`), alongside M0 skeletons for `apps/api/`, `apps/web/`, `infra/`, and `docs/`. Database migrations (`CNV-007`), full CI/security workflows (`CNV-006`), ADRs (`CNV-008`), and application features are **scheduled in subsequent PRs/milestones**.
 
 ---
 
@@ -80,8 +80,8 @@ Current `requirements.txt` contents (6 unpinned packages):
 
 ## 4. Environment Variables
 
-- **Current baseline (`codebase/`):** Does **not** read environment variables or `.env` files yet. `codebase/ollama_sales_engine.py` hardcodes `OLLAMA_PATH = r"C:\Users\ASUS\AppData\Local\Programs\Ollama\ollama.exe"` and `MODEL = "phi3:mini"`.
-- **Planned configuration (`CNV-005` / `CNV-007`):** A `.env.example` template will be introduced when the `apps/api` service is scaffolded. Never commit `.env` files or credentials to Git.
+- **Legacy (`legacy/streamlit_prototype/`):** Does **not** read environment variables or `.env` files. `legacy/streamlit_prototype/nlp/ollama_sales_engine.py` still hardcodes `OLLAMA_PATH = r"C:\Users\ASUS\AppData\Local\Programs\Ollama\ollama.exe"` and `MODEL = "phi3:mini"`.
+- **Platform (`apps/api/`):** [`.env.example`](../.env.example) provides placeholder-only configuration variables. Copy `.env.example` to `.env` for local development; never commit `.env` or credentials to Git.
 
 ---
 
@@ -100,11 +100,21 @@ python scripts/update_project_status.py
 Run from the repository root (`CONVORA_AI/`):
 
 ```powershell
-streamlit run codebase/app.py
+streamlit run legacy/streamlit_prototype/app.py
 ```
 
 - Internal packages (`stt`, `utils`, `nlp`, `ai_reasoning`) resolve cleanly and `audio/` is created automatically at runtime (`CNV-003`).
-- External dependencies (`ollama` at the hardcoded Windows path in `codebase/nlp/ollama_sales_engine.py`, `ffmpeg` for `.mp3` decoding) and findings `F3`–`F15` remain tracked for remediation in later milestones.
+- External dependencies (`ollama` at the hardcoded Windows path in `legacy/streamlit_prototype/nlp/ollama_sales_engine.py`, `ffmpeg` for `.mp3` decoding) and findings `F3`–`F15` remain tracked for remediation in later milestones.
+
+### FastAPI & Web Skeletons (`apps/api`, `apps/web`)
+
+```powershell
+# Backend API skeleton (/health, /ready stub)
+uvicorn app.main:app --app-dir apps/api --host 127.0.0.1 --port 8000
+
+# Frontend Vite shell (from apps/web/)
+npm run dev
+```
 
 ---
 
@@ -113,13 +123,15 @@ streamlit run codebase/app.py
 Install the lightweight development test dependencies (`pytest` + `streamlit`, without pulling PyTorch/Whisper when running mocked tests):
 
 ```powershell
-pip install -r codebase/requirements-dev.txt
-python -m pytest codebase/tests -v -rxX
+pip install -r legacy/streamlit_prototype/requirements-dev.txt
+python -m pytest legacy/streamlit_prototype/tests -v -rxX
 ```
 
 - `PASS`: Smoke and characterisation tests verifying existing behaviour with Whisper, Ollama, and `sounddevice` mocked.
-- `XFAIL`: Known defects `F3`–`F11` marked `@pytest.mark.xfail(strict=True)` (deliberately tracked, not fixed in `CNV-004`; unexpected `XPASS` fails the suite).
-- Automated CI runs via `.github/workflows/legacy.yml` on pull requests targeting `dev` and `main`.
+- `XFAIL`: Known defects `F3`–`F11` marked `@pytest.mark.xfail(strict=True)` (deliberately tracked, not fixed in `CNV-004`/`CNV-005`; unexpected `XPASS` fails the suite).
+- Automated CI runs via `.github/workflows/legacy.yml` on pull requests touching `legacy/**`.
+- API skeleton checks (from `apps/api/`): `ruff check .`, `mypy app`, `pytest --cov=app --cov-fail-under=80 -v`.
+- Web skeleton checks (from `apps/web/`): `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`.
 - `Agile documentations/Unit_Test_Plan_v0.1.xlsx` remains as the historical 15-case manual test reference (`R-01`–`R-15` automation completes in `CNV-041`).
 
 ---
