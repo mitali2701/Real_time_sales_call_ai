@@ -107,6 +107,8 @@ Current repository layout:
 ```text
 CONVORA_AI/
 ├── .github/
+│   ├── workflows/
+│   │   └── legacy.yml
 │   ├── CODEOWNERS
 │   ├── CONTRIBUTING.md
 │   ├── PULL_REQUEST_TEMPLATE.md
@@ -130,6 +132,9 @@ CONVORA_AI/
 │   │   └── whisper_stt.py
 │   ├── tests/
 │   │   ├── __init__.py
+│   │   ├── conftest.py
+│   │   ├── test_characterisation.py
+│   │   ├── test_known_defects_xfail.py
 │   │   └── test_smoke_imports.py
 │   ├── utils/
 │   │   ├── __init__.py
@@ -138,6 +143,7 @@ CONVORA_AI/
 │   │   └── report_utils.py
 │   ├── app.py
 │   ├── report_generator.py
+│   ├── requirements-dev.txt
 │   └── requirements.txt
 ├── docs/
 │   ├── audit/
@@ -219,15 +225,30 @@ python scripts/update_project_status.py
 
 ### Testing Commands
 
-```powershell
-# Smoke import & runtime audio/ directory test (mocks Whisper/sounddevice)
-python -m unittest discover -s codebase/tests
+Install lightweight test dependencies (without pulling PyTorch/Whisper when running mocked tests):
 
-# Syntax compilation check across prototype and tracking scripts
-python -m py_compile codebase/app.py codebase/report_generator.py codebase/stt/whisper_stt.py codebase/utils/audio_utils.py codebase/utils/mic_recorder.py codebase/utils/report_utils.py codebase/nlp/ollama_sales_engine.py codebase/ai_reasoning/prompt_templates.py scripts/update_project_status.py
+```powershell
+pip install -r codebase/requirements-dev.txt
 ```
 
-Full `pytest` characterization tests (`F3`–`F11` coverage) are scheduled in `CNV-004`.
+Run the legacy characterisation suite and syntax checks:
+
+```powershell
+# Legacy pytest characterisation suite (mocks Whisper, Ollama, and sounddevice)
+python -m pytest codebase/tests -v -rxX
+
+# Standalone unittest smoke tests
+python -m unittest discover -s codebase/tests -v
+
+# Syntax compilation check across prototype, tests, and tracking scripts
+python -m py_compile codebase/app.py codebase/report_generator.py codebase/stt/*.py codebase/utils/*.py codebase/nlp/*.py codebase/ai_reasoning/*.py codebase/tests/*.py scripts/update_project_status.py
+```
+
+- **Test outcomes (`-rxX`):**
+  - `PASS`: Normal characterisation and smoke tests verifying existing behaviour under deterministic mocks.
+  - `XFAIL`: Known baseline defects **F3–F11** marked `@pytest.mark.xfail(strict=True)` — deliberately tracked, not fixed in `CNV-004`.
+  - `XPASS`: Fails the suite because `strict=True` catches unintended behaviour changes before the targeted remediation issue.
+- **GitHub Actions CI:** [`.github/workflows/legacy.yml`](.github/workflows/legacy.yml) runs automatically on pull requests targeting `dev` and `main` using `codebase/requirements-dev.txt`, `py_compile`, and `python -m pytest codebase/tests -v -rxX`.
 
 ---
 
