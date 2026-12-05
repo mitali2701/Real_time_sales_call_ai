@@ -1,0 +1,16 @@
+flowchart TB
+  subgraph A["1. Capture"]
+    direction LR
+    C{"Consent recorded?"} -->|yes| IN["Browser MediaRecorder or upload"] --> VAL["Validate type, size, duration"]
+  end
+  subgraph B["2. Process (worker)"]
+    direction LR
+    TMP["Temp storage, random name, TTL"] --> NORM["ffmpeg to 16 kHz mono"] --> STT["faster-whisper: segments + timestamps"] --> DIA["Diarization + role mapping"]
+  end
+  subgraph D["3. Analyse and persist"]
+    direction LR
+    NLP["Analysis agents"] --> SCH["Schema validation"] --> PERS["Persist per consent"] --> DEL["Delete temp audio"]
+  end
+  C -->|no| STOP["Block capture"]
+  VAL --> TMP
+  DIA --> NLP

@@ -1,0 +1,19 @@
+flowchart TB
+  ORC["Workflow Orchestration Agent<br/>(no model; code-defined state machine)"]
+  ORC --> SP["Speech Processing"]
+  ORC --> CA["Conversation Analysis"]
+  CA --> ID["Intent"]
+  CA --> SA["Sentiment"]
+  CA --> EE["Entity Extraction"]
+  ORC --> KR["Knowledge Retrieval"]
+  KR --> CS["Customer Support"]
+  KR --> SC["Sales Copilot"]
+  SC --> PR["Product Recommendation"]
+  SC --> LQ["Lead Qualification"]
+  SC --> FU["Follow-up Assistant"]
+  ORC --> AN["Analytics (SQL aggregates, LLM only narrates)"]
+  TOOLS["Typed Tool Layer<br/>(authenticated backend services only)"]
+  CS --> TOOLS
+  SC --> TOOLS
+  LQ --> TOOLS
+  TOOLS --> DB[("PostgreSQL via services")]

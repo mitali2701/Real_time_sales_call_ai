@@ -1,0 +1,11 @@
+flowchart TB
+  U["Users"] --> CF["Cloudflare Pages<br/>React static build"]
+  U --> API["API container<br/>(Render free = demo only)"]
+  CF -->|HTTPS + CORS allow-list| API
+  API --> NEON[("Neon / Supabase Postgres<br/>pgvector")]
+  API -->|private tunnel or same host| OLL["Ollama on self-hosted<br/>machine / GPU box<br/>NOT public"]
+  API --> OBJ[("Object storage<br/>(R2 / S3-compatible)")]
+  WK["Worker container"] --> NEON
+  WK --> OLL
+  GH["GitHub Actions"] --> CF
+  GH --> API

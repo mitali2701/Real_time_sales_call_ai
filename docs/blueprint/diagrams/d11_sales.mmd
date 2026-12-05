@@ -1,0 +1,8 @@
+flowchart TB
+  CONV["Live or uploaded conversation"] --> SEG["Segments by speaker"] --> EXT["Extract needs, budget, objections"]
+  EXT --> CAT["Query product catalog (SQL filters first)"] --> REC["Rank candidates; LLM explains, never invents"]
+  EXT --> OBJ["Objection playbook (org-configured + RAG)"]
+  REC --> UI["Copilot panel: questions, reply draft, recommendations + sources"]
+  OBJ --> UI
+  UI --> HUM["Salesperson decides; AI never sends"]
+  EXT --> LQ["Lead score draft"] --> CONF["User confirms"] --> CRM["Create lead via CRM service"]

@@ -1,0 +1,11 @@
+flowchart TB
+  subgraph Browser
+    UI["React pages"] --> RQ["TanStack Query<br/>cache + retries"] --> AX["Typed API client<br/>cookie auth + CSRF header"]
+  end
+  subgraph Server["FastAPI"]
+    RT["Routers /api/v1"] --> DEP["Dependencies:<br/>auth, tenant, permission"] --> SV["Services"] --> RP["Tenant-scoped repositories<br/>(SQLAlchemy)"]
+  end
+  AX -->|HTTPS JSON| RT
+  RP --> DB[("PostgreSQL")]
+  UI -.->|WebSocket, one-time ticket| WS["/ws/live"]
+  WS -.-> SV

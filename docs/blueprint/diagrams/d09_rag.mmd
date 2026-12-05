@@ -1,0 +1,19 @@
+flowchart TB
+  subgraph Ingest
+    UP["Upload PDF/DOCX/TXT/CSV"] --> SCAN["Validate + malware scan"]
+    SCAN --> PARSE["Parse text"]
+    PARSE --> SAN["Strip hidden text,<br/>flag injection patterns"]
+    SAN --> CHK["Chunk 300-500 tokens,<br/>overlap, heading-aware"]
+    CHK --> EMB["Embed (local model)"]
+    EMB --> STORE[("document_chunks + vector<br/>org_id, doc_version")]
+  end
+  subgraph Query
+    Q["Question"] --> QE["Embed query"]
+    QE --> VS["Vector + keyword search<br/>WHERE org_id AND is_active"]
+    VS --> TH{"Score above<br/>threshold?"}
+    TH -->|no| ESC["No-answer / escalate"]
+    TH -->|yes| GEN["LLM answers from<br/>retrieved context only"]
+    GEN --> CIT["Verify citations exist<br/>in retrieved set"]
+    CIT --> OUT["Answer + sources"]
+  end
+  STORE --> VS

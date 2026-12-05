@@ -1,0 +1,20 @@
+sequenceDiagram
+  actor U as Owner
+  participant FE as React
+  participant API as FastAPI
+  participant DB as PostgreSQL
+  participant AU as Audit
+  U->>FE: Register (email, password, org name)
+  FE->>API: POST /auth/register
+  API->>API: Validate, Argon2id hash
+  API->>DB: TX: user + org + membership(owner) + settings
+  API->>AU: org.created event
+  API-->>U: Verification email sent
+  U->>API: GET /auth/verify?token
+  API->>DB: mark verified
+  U->>FE: Setup wizard (industry, profile, AI, consent)
+  FE->>API: PUT /orgs/current/setup (session + CSRF)
+  API->>DB: TX: apply industry template
+  API->>AU: org.configured event
+  API-->>FE: 200 + next step
+  FE-->>U: Dashboard

@@ -1,0 +1,11 @@
+flowchart TB
+  REQ["Request + session"] --> MW["Tenant middleware<br/>org_id from membership"]
+  MW --> SET["SET LOCAL app.org_id = ..."]
+  SET --> Q1["Relational queries<br/>WHERE org_id AND RLS policy"]
+  SET --> Q2["Vector search<br/>org_id filter + iterative scan"]
+  SET --> Q3["Object keys<br/>org/ORG_ID/..."]
+  SET --> Q4["Cache keys<br/>t:ORG_ID:..."]
+  SET --> Q5["Jobs carry org_id<br/>re-verified in worker"]
+  Q1 --> DB[("PostgreSQL<br/>RLS ENABLED + FORCED<br/>app role is not table owner")]
+  Q2 --> DB
+  TEST["CI test: user of org A<br/>requests org B ids"] -.->|must return 404| MW
