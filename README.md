@@ -129,6 +129,8 @@ CONVORA_AI/
 │   ├── requirements.txt
 │   └── whisper_stt.py
 ├── docs/
+│   ├── audit/
+│   │   └── baseline.md
 │   ├── blueprint/
 │   │   ├── diagrams/
 │   │   ├── CONVORA_AI_Blueprint.md
@@ -196,10 +198,11 @@ python scripts/update_project_status.py
 
 ## GitHub Workflow & Contributions
 
-- Issue-first development: every change maps to a tracked GitHub Issue (`CNV-001` through `CNV-048`).
-- Branch naming: `feature/CNV-XXX-description`, `fix/CNV-XXX-description`, `docs/CNV-XXX-description`.
-- Never push directly to `main`; open a Pull Request using [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md).
-- See [`.github/CONTRIBUTING.md`](.github/CONTRIBUTING.md) for commit conventions, review expectations, and merge rules.
+- Issue-first development: every change maps to a tracked GitHub Issue (`CNV-001` through `CNV-048`) across Milestones `M0`–`M6`.
+- Branch strategy: `main` (stable/release) and `dev` (active integration) are both protected (PR required, linear history, no force push, no deletion, conversation resolution required). Feature branches (`feature/CNV-XXX-description`, `fix/...`, `docs/...`, `chore/...`) branch from `dev` and open PRs targeting `dev` using [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md).
+- Release flow: `dev` promotes to `main` via release Pull Request.
+- Current governance notes: while `mitali2701` is the sole contributor, approving review count is `0` (`require_code_owner_reviews: false`) to prevent self-approval deadlock, and required CI status checks will be attached once workflows land in `CNV-004`/`CNV-006`. Secret scanning, push protection, and Dependabot security updates are enabled.
+- See [`.github/CONTRIBUTING.md`](.github/CONTRIBUTING.md) for label taxonomy, commit conventions, and merge rules.
 
 ---
 
