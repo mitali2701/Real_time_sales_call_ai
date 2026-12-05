@@ -2,7 +2,7 @@
 
 > **Source of Truth:** [`issues.json`](https://github.com/mitali2701/Real_time_sales_call_ai/issues) & live GitHub Issues on [`mitali2701/Real_time_sales_call_ai`](https://github.com/mitali2701/Real_time_sales_call_ai)  
 > **Total Tasks:** 48 (`CNV-001` through `CNV-048` — 42 Class A, 6 Class B)  
-> **Note:** Original task IDs (`CNV-001`–`CNV-048`) are preserved verbatim. All 48 issues are currently **Open (Not Started)** prior to M0 implementation.
+> **Note:** Original task IDs (`CNV-001`–`CNV-048`) are preserved verbatim. Backlog statuses are tracked in GitHub; see the live issue tracker and [`docs/PROJECT_STATUS.md`](PROJECT_STATUS.md) for current state.
 
 ---
 
@@ -10,7 +10,7 @@
 
 | Task ID | GitHub Issue | Title | Milestone | Priority | Class | Area | Type | Dependencies | Status |
 |---|---|---|---|---|---|---|---|---|---|
-| `CNV-001` | [#1](https://github.com/mitali2701/Real_time_sales_call_ai/issues/1) | Resolve repository baseline | M0 Foundation | `P0` | `A` | `repo` | `chore` | none | Open (Not Started) |
+| `CNV-001` | [#1](https://github.com/mitali2701/Real_time_sales_call_ai/issues/1) | Resolve repository baseline | M0 Foundation | `P0` | `A` | `repo` | `chore` | none | Closed (PR #106) |
 | `CNV-002` | [#2](https://github.com/mitali2701/Real_time_sales_call_ai/issues/2) | Repository governance | M0 Foundation | `P0` | `A` | `repo` | `chore` | none | Open (Not Started) |
 | `CNV-003` | [#3](https://github.com/mitali2701/Real_time_sales_call_ai/issues/3) | Make the prototype runnable without behaviour change | M0 Foundation | `P0` | `A` | `legacy` | `chore` | CNV-001 (#1) | Open (Not Started) |
 | `CNV-004` | [#5](https://github.com/mitali2701/Real_time_sales_call_ai/issues/5) | Characterisation tests for the legacy prototype | M0 Foundation | `P0` | `A` | `legacy` | `test` | CNV-003 (#3) | Open (Not Started) |
@@ -68,7 +68,7 @@
 - **GitHub Issue:** [#1](https://github.com/mitali2701/Real_time_sales_call_ai/issues/1)
 - **Milestone:** M0 Foundation
 - **Priority:** `P0` | **Class:** `A` | **Area:** `repo` | **Type:** `chore`
-- **Status:** Open (Not Started)
+- **Status:** Closed (PR #106)
 - **Dependencies:** none
 - **Description:** Know exactly what code exists before changing anything. Compare the committed code with the owner's local project; import any missing files by PR, or record that the Agile docs are aspirational.
 - **Expected Files / Modules:** `docs/audit/baseline.md`
