@@ -1,0 +1,14 @@
+flowchart TB
+  T["Task request: task_type, org_id, output schema"] --> RT["Model Router (reads model_configs)"]
+  RT --> P("Primary healthy?")
+  P -->|yes| PM["Primary local LLM via Ollama, with timeout"]
+  P -->|no| S("Secondary healthy?")
+  S -->|yes| SM["Secondary local model"]
+  S -->|no| FB["Deterministic fallback: rules + templates"]
+  PM --> VAL("Output matches schema?")
+  SM --> VAL
+  VAL -->|"no: retry once"| PM
+  VAL -->|"still no"| FB
+  VAL -->|yes| OUT["Validated output + provenance (model, version, latency)"]
+  FB --> OUT
+  FB -.->|"unusable result"| HUM["Flag for human, preserve work"]

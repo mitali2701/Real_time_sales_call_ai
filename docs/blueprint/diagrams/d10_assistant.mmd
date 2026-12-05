@@ -1,0 +1,10 @@
+flowchart TB
+  Q["Customer question"] --> AU["Authenticated endpoint + tenant resolved"] --> IN["Intent detection"]
+  IN --> R("Needs company facts?")
+  R -->|yes| RAG["Authorized RAG retrieval"] --> REL("Relevant enough?")
+  R -->|no| GEN
+  REL -->|no| ESC["Escalate to human + draft ticket"]
+  REL -->|yes| GEN["LLM draft (structured output)"]
+  GEN --> OV("Output checks: schema, PII, price/policy vs database")
+  OV -->|fail| ESC
+  OV -->|pass| RESP["Respond with source attribution"]
