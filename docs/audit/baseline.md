@@ -1,52 +1,99 @@
 # CONVORA AI — Repository Baseline Audit (`CNV-001`)
 
-> **Task:** `CNV-001` — Resolve repository baseline ([Issue #1](https://github.com/mitali2701/Real_time_sales_call_ai/issues/1))  
-> **Milestone:** M0 Foundation  
-> **Audit Date:** 2026-12-05  
-> **Auditor Scope:** Read-only comparison of `mitali2701/Real_time_sales_call_ai` (`CONVORA_AI`) and local `SalesAI` (`mitali2701/RealTime-Sales-Copilot`); no application behavior changed.
+> **Issue:** [`#1` — `[CNV-001] Resolve repository baseline`](https://github.com/mitali2701/Real_time_sales_call_ai/issues/1)  
+> **Milestone:** M0 Foundation | **Priority:** `P0` | **Class:** `A`  
+> **Authoritative References:** [`AGENTS.md`](../../AGENTS.md), [`IMPLEMENTATION_REFERENCE.md`](../blueprint/IMPLEMENTATION_REFERENCE.md), [`CONVORA_AI_Blueprint.md`](../blueprint/CONVORA_AI_Blueprint.md) (Sections 1, 2, 5.4, 15–17), [`d01_system.mmd`](../blueprint/diagrams/d01_system.mmd), [`d02_fe_be.mmd`](../blueprint/diagrams/d02_fe_be.mmd), [`d15_security.mmd`](../blueprint/diagrams/d15_security.mmd), [`d16_cicd.mmd`](../blueprint/diagrams/d16_cicd.mmd)  
+> **Audit Date:** 2026-12-05
 
 ---
 
-## 1. Repositories Compared
+## 1. Repository Baseline & Commit Hashes
 
-| Attribute | Repository A (Target / Canonical) | Repository B (Local `SalesAI`) |
+| Attribute | `CONVORA_AI` (Canonical Repository) | Local `SalesAI` (Comparison Reference) |
 |---|---|---|
 | **Local Path** | `C:\Users\ASUS\Documents\GitHub\CONVORA_AI` | `C:\Users\ASUS\Documents\GitHub\SalesAI` |
-| **Git Remote (`origin`)** | `https://github.com/mitali2701/Real_time_sales_call_ai.git` | `https://github.com/mitali2701/RealTime-Sales-Copilot.git` |
-| **Checked Branch / HEAD** | `main` (`168616ff9c7b4fdc086748cd35e47658dd3d7e08`) | `feat/s3-advanced-ai-rag` (`3e25cd3731c4b0e8491a5f884baf05c80e7067ce`) |
-| **Other Remote Heads** | `origin/docs/convora-project-foundation` (`d967ab9c47e7e9a72e3108d98cd5c596f1635bb4`) | `origin/feat/sprint-1` (`c25210e2e8a3772cbbedcf2d49bf1a308a4f3e40`), `origin/feat/s2-realtime-call` (`3e25cd3731c4b0e8491a5f884baf05c80e7067ce`), `origin/feat/s1-backend-ai` (`6ceeb4036e4e2a5f6d2ff705eba01bd08ec90815`), `origin/backup/sprint-1-before-cleanup` (`9f81012`) |
-| **Working Tree State** | Clean | Clean |
-| **PR History Note** | PR #103 merged `docs/convora-project-foundation` (`d967ab9`) into `main` (`168616f`) at `2026-12-05T14:36:41Z`; duplicate PR #104 from the exact same head/SHA was closed unmerged. | PR #1 merged `feat/s2-realtime-call` into `feat/sprint-1` (`c25210e`). |
+| **Remote (`origin`)** | `https://github.com/mitali2701/Real_time_sales_call_ai.git` | `https://github.com/mitali2701/RealTime-Sales-Copilot.git` |
+| **Main / Current HEAD** | `main` @ `dc77834b70336cd434b7b79776c215f00cd97c43` (PR #105 merge) | `feat/s3-advanced-ai-rag` @ `3e25cd3731c4b0e8491a5f884baf05c80e7067ce` |
+| **Prior Milestones on `main`** | `168616f` (PR #103 foundation docs merge), `7ccfd13` (pre-foundation prototype baseline) | `origin/feat/sprint-1` @ `c25210e2e8a3772cbbedcf2d49bf1a308a4f3e40` (PR #1) |
+| **Other Remote Branches** | `origin/docs/convora-project-foundation` (`d967ab9`), `origin/docs/blueprint-reference` (`0166b6c`) | `origin/feat/s1-backend-ai` (`6ceeb40`), `origin/feat/s2-realtime-call` (`3e25cd3`), `origin/backup/sprint-1-before-cleanup` (`9f81012`) |
+
+> **PR History Clarification:** PR #103 (`168616f`) merged `docs/convora-project-foundation` (`d967ab9`) into `main`, which closed duplicate PR #104 unmerged. PR #105 (`dc77834`) merged `docs/blueprint-reference` (`0166b6c`) into `main`.
 
 ---
 
-## 2. Commit Histories & Provenance
+## 2. Existing Modules & Architecture (`CONVORA_AI` @ `dc77834`)
 
-- **`CONVORA_AI` (`mitali2701/Real_time_sales_call_ai`):**
-  - `168616f` — `Merge pull request #103 from mitali2701/docs/convora-project-foundation`
-  - `d967ab9` — `docs: establish CONVORA AI project documentation, templates, and tracking (Refs #1, #2)`
-  - `7ccfd13` / `e5c87db` — `Update README.md`
-  - `cc69ca3` / `ec6c29d` / `77f5ee3` — `Add files via upload` (flat prototype files placed in `codebase/`)
-  - `74d1c3e` .. `9c5db1c` — `Agile documentations/` spreadsheets uploaded
-  - `LICENSE` — MIT License (`Copyright (c) 2025 mitali2701`)
-- **`SalesAI` (`mitali2701/RealTime-Sales-Copilot`):**
-  - `c25210e` — `Merge pull request #1 from mitali2701/feat/s2-realtime-call`
-  - `3e25cd3` — `feat: complete sprint 2 realtime sales call pipeline`
-  - `6ceeb40` — `feat: complete sprint 1 backend AI pipeline`
-  - `28cb9c5` — `feat: complete sprint 1 AI analysis backend`
-  - `51ddf12` — `feat: add transcription and sales analysis pipeline`
-  - `82c9565` — `feat: add Gemini sales conversation analysis`
-  - `9f81012` — `feat: complete sprint 1 sales call ai backend`
+```text
+CONVORA_AI/
+├── .github/                  # CODEOWNERS, CONTRIBUTING.md, PULL_REQUEST_TEMPLATE.md, ISSUE_TEMPLATE/*
+├── Agile documentations/     # Agile_Template_v0.1.xlsx, Defect_Tracker Template_v0.1.xlsx, Unit_Test_Plan_v0.1.xlsx
+├── codebase/                 # 8 flat Python files (~180 lines) + requirements.txt
+│   ├── app.py                # 71 lines — Streamlit UI (fails on import)
+│   ├── audio_utils.py        #  7 lines — raw file write to audio/<name>
+│   ├── mic_recorder.py       #  8 lines — sounddevice 5s server-mic capture to audio/temp.wav
+│   ├── ollama_sales_engine.py# 34 lines — subprocess call to hardcoded Windows ollama.exe
+│   ├── prompt_templates.py   # 25 lines — monolithic JSON prompt with raw interpolation
+│   ├── report_generator.py   #  5 lines — unused chat concatenator
+│   ├── report_utils.py       # 20 lines — unused text report writer with mismatched keys
+│   ├── whisper_stt.py        #  7 lines — import-time whisper.load_model("base")
+│   └── requirements.txt      #  6 unpinned packages (identical to root requirements.txt)
+├── docs/                     # ARCHITECTURE.md, BACKLOG.md, DEVELOPMENT_SETUP.md, PROJECT_STATUS.md, ROADMAP.md
+│   └── blueprint/            # CONVORA_AI_Blueprint.{md,pdf}, IMPLEMENTATION_REFERENCE.md, issues.json, diagrams/*
+├── scripts/
+│   └── update_project_status.py  # 249 lines — GitHub status sync script via gh CLI
+├── AGENTS.md, LICENSE, README.md, requirements.txt
+```
+
+- **Current Runtime Topology:** Single-process Streamlit script (`codebase/app.py`) intended to call local `openai-whisper` and local `ollama.exe` via `subprocess.run`, storing messages only in `st.session_state.chat`. No FastAPI backend, background worker, database, authentication, or React SPA exists in `CONVORA_AI`.
 
 ---
 
-## 3. Source Structure & Hash Comparison
+## 3. Baseline Audit Across Blueprint Areas (Phase 3)
 
-### 3.1 Legacy Streamlit Prototype (`CONVORA_AI/codebase/` vs `SalesAI` Root)
+Classification key: **Implemented and verified** | **Partially implemented** | **Missing** | **Broken** | **Not verified**
 
-SHA-256 verification confirms that **all 9 prototype files in `CONVORA_AI/codebase/` are byte-for-byte identical** to the nested prototype files in `SalesAI`:
+| # | Audit Area | Classification | Verified Evidence & Observations |
+|---|---|---|---|
+| 1 | **Frontend & User Interface** | **Broken** | Only `codebase/app.py` (71 lines, Streamlit) exists; fails on import (`ModuleNotFoundError`). Uses 8 `unsafe_allow_html=True` sinks on unescaped transcript/LLM text (`app.py:46-71`). Planned React + TS + Vite SPA (`apps/web/`, Blueprint Sec. 7) is **Missing**. |
+| 2 | **Backend & API Architecture** | **Missing** | No FastAPI app, routers (`/api/v1/*`), dependencies, repositories, or `SKIP LOCKED` job worker (`apps/api/`, Blueprint Sec. 6, `d02_fe_be.mmd`). All logic is synchronous inside Streamlit. |
+| 3 | **Application Startup & Runtime** | **Broken** | Running `import app` with `codebase/` on `sys.path` fails immediately (`ModuleNotFoundError: No module named 'streamlit'` in global Python `3.13.17`, and `app.py:2-5` imports absent `stt`, `utils`, `nlp` packages [F1]). `audio/` is never created [F2]. No `.venv` or `.gitignore` exists in repo. |
+| 4 | **Speech-to-Text & Audio Processing** | **Broken** | `codebase/whisper_stt.py` loads `openai-whisper` `"base"` at import time (no timestamps, VAD, or `faster-whisper`); `mic_recorder.py` records server mic via `sounddevice` (not browser `MediaRecorder`); `audio_utils.py` fails without `audio/`. Actual Whisper execution is **Not verified** (packages absent from global Python). `ffmpeg` `8.0.1` is present on `PATH`. |
+| 5 | **AI / LLM Integration** | **Broken** | `codebase/ollama_sales_engine.py` imports absent `ai_reasoning.prompt_templates` [F1], hardcodes `C:\Users\ASUS\AppData\Local\Programs\Ollama\ollama.exe` (`Test-Path` = `False`, `ollama` absent from `PATH`) [F6], has no timeout, and hides all errors behind bare `except:` [F7]. No HTTP `LLMAdapter`, secondary model, or circuit breaker exists (Blueprint Sec. 9). |
+| 6 | **Conversation Processing & Intelligence** | **Partially implemented** | `prompt_templates.py` defines the v1 JSON schema (`sentiment`, `intent`, `entities`, `ai_reply`, `next_questions`, `objection_handling`, `product_recommendation`), and `ollama_sales_engine.py` slices `{...}` with a static fallback. `report_generator.py` and `report_utils.py` are dead code with mismatched keys (`next_question`/`auto_reply`) [F11]. Grounded RAG, conversation history, and diarization are **Missing**. |
+| 7 | **Database & Data Models** | **Missing** | No PostgreSQL 16, `pgvector`, SQLAlchemy models, or Alembic migrations (`d14a_er_core.mmd`, `d14b_er_ops.mmd`, Blueprint Sec. 11). `st.session_state` is ephemeral [F14]. |
+| 8 | **Authentication & Authorization** | **Missing** | No registration, Argon2id hashing, HttpOnly server-side sessions, CSRF tokens, password reset, rate limiting, TOTP MFA, or RBAC permission matrix (Blueprint Sec. 6.3, 12.2–12.3, `d04_auth.mmd`). |
+| 9 | **Multi-Tenant Architecture** | **Missing** | No `org_id` columns, composite tenant FKs, transaction-local `app.org_id` context, or PostgreSQL Row-Level Security policies (Blueprint Sec. 11.2, 12.4, `d05_tenant.mmd`). |
+| 10 | **CRM & Business Workflows** | **Missing** | No industry templates, onboarding wizard, products/offers catalog, knowledge base ingestion/RAG (`d09_rag.mmd`), CRM customers/leads/tasks (`d12_crm.mmd`), support tickets, Customer Assistant console (`d10_assistant.mmd`), real analytics, or approval-gated automations (`d13_automation.mmd`). |
+| 11 | **Configuration & Environment Variables** | **Missing** | Model name (`phi3:mini`) and Windows executable path are hardcoded constants (`ollama_sales_engine.py:4-5`). No `.env.example`, Pydantic settings, or `.gitignore` exists. |
+| 12 | **Security & Privacy** | **Broken** | Active prototype defects: HTML injection (`unsafe_allow_html=True` x8) [F4], prompt injection via raw string interpolation [F5], unsanitized upload filename path join [F3], bare `except:` [F7], and no consent gate, retention policy, or audit log [F15] (`d15_security.mmd`). GitHub branch protection (`main` unprotected, `rulesets: []`, no `dev` branch) and secret scanning are unconfigured. |
+| 13 | **Testing & CI/CD** | **Missing** | Zero automated tests (`pytest` absent; `Unit_Test_Plan_v0.1.xlsx` is a manual spreadsheet of 15 cases) and zero `.github/workflows/*` pipelines (`d16_cicd.mmd`). **Exception (Verified):** `scripts/update_project_status.py` and all 8 `codebase/*.py` files pass `python -m py_compile` and AST parsing. |
+| 14 | **Deployment Readiness** | **Missing** | No `Dockerfile`, `infra/docker-compose.yml`, `/health` or `/ready` endpoints, pinned lockfiles (`requirements.txt` has 6 unpinned packages), or Render/Cloudflare/Neon deployment config (Blueprint Sec. 14, `d17_deploy.mmd`). |
 
-| `CONVORA_AI` Path | `SalesAI` Path | Size | SHA-256 (prefix) | Match Status |
+---
+
+## 4. Working vs. Broken Functionality & Verification Evidence
+
+### Verified Checks Executed This Session (2026-12-05)
+1. **Syntax & AST Import Audit (`python -m py_compile` + `ast.parse`):**
+   - **Passed (`exit 0`):** All 8 `codebase/*.py` files and `scripts/update_project_status.py` parse and compile cleanly.
+   - **AST Imports Found:** `codebase/app.py` imports `stt.whisper_stt`, `utils.mic_recorder`, `utils.audio_utils`, `nlp.ollama_sales_engine`; `codebase/ollama_sales_engine.py` imports `ai_reasoning.prompt_templates`. None of those 4 package directories exist under `codebase/`.
+2. **Runtime Startup Check (`python -c "import sys; sys.path.insert(0, 'codebase'); import app"`):**
+   - **Failed (`exit 1`):** `ModuleNotFoundError: No module named 'streamlit'`. Global Python (`3.13.17`) has only `lxml`, `pip`, `pypdf`, `python-docx`, `pywin32`, `typing_extensions` installed; even inside a venv with `requirements.txt`, startup fails at line 2 on missing `stt` package (`CNV-003`).
+3. **System Tooling Checks:**
+   - `ffmpeg -version`: `ffmpeg version 8.0.1-essentials_build-www.gyan.dev` (present).
+   - `ollama --version`: command not found; `C:\Users\ASUS\AppData\Local\Programs\Ollama\ollama.exe` does not exist (`False`).
+   - `Agile documentations/*.xlsx`: Verified sheet structure via XML inspection (`Agile_Template_v0.1.xlsx`, `Defect_Tracker Template_v0.1.xlsx`, `Unit_Test_Plan_v0.1.xlsx`).
+4. **Governance & Tracking Automation:**
+   - GitHub Issues (`#1`–`#88`, 48 issues), Milestones (`M0`–`M6`, 7 milestones), and 47 labels exist on GitHub; PR #103 (`168616f`) and PR #105 (`dc77834`) merged cleanly into `main`. `scripts/update_project_status.py` compiles (`py_compile` exit `0`).
+
+---
+
+## 5. Comparison with Local `SalesAI` (`C:\Users\ASUS\Documents\GitHub\SalesAI`)
+
+### 5.1 SHA-256 Prototype Comparison
+All 9 files in `CONVORA_AI/codebase/` are **byte-for-byte identical** to the nested prototype files in `SalesAI` (`mitali2701/RealTime-Sales-Copilot`):
+
+| `CONVORA_AI` Path | `SalesAI` Path | Size | SHA-256 (prefix) | Status |
 |---|---|---:|---|---|
 | `codebase/app.py` | `app.py` | 2,713 B | `db5df94cf857` | Exact match |
 | `codebase/audio_utils.py` | `utils/audio_utils.py` | 197 B | `6f207a630c9b` | Exact match |
@@ -58,95 +105,59 @@ SHA-256 verification confirms that **all 9 prototype files in `CONVORA_AI/codeba
 | `codebase/whisper_stt.py` | `stt/whisper_stt.py` | 175 B | `74d02374e8f6` | Exact match |
 | `codebase/requirements.txt` | `requirements.txt` | 61 B | `4b9228cdd058` | Exact match |
 
-**Key Audit Finding:** `CONVORA_AI/codebase/app.py` imports `stt.whisper_stt`, `utils.mic_recorder`, `utils.audio_utils`, and `nlp.ollama_sales_engine`, while `CONVORA_AI/codebase/ollama_sales_engine.py` imports `ai_reasoning.prompt_templates`. Those package directories exist in `SalesAI` (`stt/`, `utils/`, `nlp/`, `ai_reasoning/`, `reports/`), proving that the files were flattened when uploaded into `CONVORA_AI/codebase/` (causing baseline defect **F1**).
+**Provenance Conclusion:** `SalesAI` retains the original nested directory structure (`stt/`, `utils/`, `nlp/`, `ai_reasoning/`, `reports/`), proving `CONVORA_AI/codebase/` became broken when those files were uploaded flat via GitHub Web (`77f5ee3`).
 
-### 3.2 Additional Files Present Only in `SalesAI`
+### 5.2 Evaluation of `SalesAI`-Only Files
+- **`SalesAI/backend/` (Sprint 1–2 FastAPI Prototype):** Implements FastAPI routes (`/api/v1/health`, `/transcribe`, `/analyze`, `/analyze-audio`, `/ws/call/{session_id}`), `STTService` (`faster-whisper`), optional `DiarizationService` (`pyannote.audio`), regex `mask_pii`, Redis/in-memory `SessionService`, and `gemini_service.py` (`google-genai` `gemini-3.5-flash`).
+  - **Verified Defects in `SalesAI/backend/`:** `config.py` declares `ai_provider="ollama"` yet `providers/sales_ai.py` calls Gemini unconditionally with an import-time `genai.Client(...)`; `transcribe.py` and `analyze_audio.py` instantiate `STTService()` at import time; `analyze_audio.py` forces `suffix=".mp3"`; `test_analyze_audio.py` hardcodes `C:\Users\ASUS\sales_call_ai\audio\9.mp3`; `test_health.py` is 0 bytes; zero database, auth, RBAC, RLS, consent, or RAG exists.
+- **Empty `SalesAI` Directories:** `docs/`, `evaluation/`, `frontend/`, `sales_call_ai/`, and `.github/workflows/` contain no files.
+- **Artifacts Excluded from Reuse:** `SalesAI/backend/.env` (uninspected local secrets), `backend/.venv-1/`, `audio/9.mp3`, `audio/temp.wav`, `reports/sales_call_report.txt`, `utils/llama_client.py`, `audio/audio_utils.py`, `Dockerfile`, and `docker-compose.yml`.
 
-| Category | Paths in `SalesAI` | Notes |
+---
+
+## 6. Blueprint Section 2.5 Discrepancy Table & Baseline Decision
+
+### 6.1 Updated Discrepancy Table
+
+| Claim / Artifact | Blueprint / Agile Source | Verified Repository Reality (`dc77834` + `SalesAI`) |
 |---|---|---|
-| **Extra root prototype utilities** | `utils/llama_client.py` (330 B), `audio/audio_utils.py` (747 B) | `llama_client.py` calls `ollama.chat(model="llama3")`; `audio/audio_utils.py` uses `tempfile.gettempdir()` + `soundfile`. Neither is imported by `app.py`. |
-| **Local runtime artifacts** | `audio/9.mp3` (109,968 B), `audio/temp.wav` (882,058 B), `reports/sales_call_report.txt` (2,172 B) | Sample audio and generated report output; must **not** be committed to `CONVORA_AI`. |
-| **Container stubs** | `Dockerfile` (317 B), `docker-compose.yml` (153 B), `.gitignore` (90 B) | Targets `SalesAI/backend` (`uvicorn app.main:app`). |
-| **Sprint 1–2 FastAPI Backend** | `backend/app/main.py`, `core/config.py`, `ai/gemini_service.py`, `ai/providers/sales_ai.py`, `schemas/sales_analysis.py`, `api/v1/{analyze,analyze_audio,transcribe,websocket}.py`, `services/{audio_processing,diarization,pii,session,stt}_service.py`, `backend/requirements.txt`, `backend/.env.example`, `backend/.env` (uninspected secret file) | FastAPI backend built on `google-genai` (`gemini-3.5-flash`), `faster-whisper`, optional `pyannote.audio`, regex `mask_pii`, and `redis` with in-memory fallback. |
-| **Backend Tests** | `backend/tests/test_{analyze,analyze_audio,analyze_validation,health,pii_service,sales_analysis,transcribe_errors,transcription,websocket}.py` | `test_health.py` is 0 bytes; `test_analyze_audio.py` hardcodes `C:\Users\ASUS\sales_call_ai\audio\9.mp3`; `test_analyze.py` hits live Gemini without mocking. |
-| **Empty Placeholders** | `docs/`, `evaluation/`, `frontend/`, `sales_call_ai/`, `.github/workflows/` | All empty directories in `SalesAI`. |
+| Noise reduction + resampling fixed | Defect Tracker #1 | Absent in `CONVORA_AI/codebase/` and `SalesAI` root; not implemented. |
+| Timestamp-based speaker diarization | Defect Tracker #3; Unit Tests 5–7 | Absent in `CONVORA_AI`. `SalesAI/backend/` has an optional `pyannote` stub requiring `HF_TOKEN` (returns `"unknown"` otherwise). |
+| Conversation history context in prompt | Defect Tracker #8 | Absent; `prompt_templates.py` passes only single-turn `customer_text`. |
+| Entity-based budget filtering | Defect Tracker #9 | Absent; no product catalogue or filtering exists. |
+| PDF/CSV report download working | Defect Tracker #11 | Absent; `report_utils.py` writes hardcoded `call_report.txt` and is unused. |
+| Ollama availability check & model check | Defect Tracker #12; Unit Test 13 | Absent; `ollama_sales_engine.py` uses bare `except:` and never lists models. |
+| Live browser audio recording | Legacy `README` | `codebase/mic_recorder.py` records server microphone via `sounddevice`. `SalesAI/backend/` adds a WebSocket stub for `.webm` chunks, with no frontend client (`frontend/` empty). |
+| Whisper / Vosk STT | Legacy `README` | `openai-whisper` only in `CONVORA_AI` (`faster-whisper` in `SalesAI/backend/`); no Vosk anywhere. |
+| Agile Backlog completion statuses | `Agile_Template_v0.1.xlsx` | Claims "In Progress"/"Completed" tasks not backed by `CONVORA_AI` source. |
 
-### 3.3 Additional Files Present Only in `CONVORA_AI`
+### 6.2 Recorded Section 2.5 Decision
 
-- **Planning & Governance (PR #103):** `.github/CODEOWNERS`, `.github/CONTRIBUTING.md`, `.github/PULL_REQUEST_TEMPLATE.md`, `.github/ISSUE_TEMPLATE/{bug_report,feature_request,task}.md`
-- **Architecture & Backlog Docs:** `docs/ARCHITECTURE.md`, `docs/BACKLOG.md` (`CNV-001`–`CNV-048`), `docs/ROADMAP.md` (`M0`–`M6`), `docs/PROJECT_STATUS.md`, `docs/DEVELOPMENT_SETUP.md`
-- **Automation:** `scripts/update_project_status.py`
-- **Legacy Agile Artifacts:** `Agile documentations/{Agile_Template_v0.1,Defect_Tracker Template_v0.1,Unit_Test_Plan_v0.1}.xlsx`
+**Decision: Option (b) — `mitali2701/Real_time_sales_call_ai` (`CONVORA_AI`) is confirmed as the canonical baseline repository; the legacy Agile status claims are aspirational, and unimplemented capabilities will be built cleanly in the CONVORA AI target architecture (`CNV-001`–`CNV-048`) rather than bulk-importing `SalesAI`.**
 
----
-
-## 4. Feature & Discrepancy Comparison
-
-| Capability | `CONVORA_AI` (`main` @ `168616f`) | `SalesAI` (`feat/s3-advanced-ai-rag` @ `3e25cd3`) | Target CONVORA AI State (M0–M6) |
-|---|---|---|---|
-| **Streamlit Prototype UI** | Broken on import (**F1**: flat files vs package imports; **F2**: missing `audio/` dir) | Runnable in nested layout (`app.py`, `stt/`, `utils/`, `nlp/`, `ai_reasoning/`), still contains **F3–F11** (HTML injection, hardcoded `ollama.exe` path, no timeout, bare `except:`, unsanitized filenames) | Stabilize in `CNV-003` (`codebase/` -> packages + `audio/`), freeze with tests (`CNV-004`), move to `legacy/streamlit_prototype/` (`CNV-005`) |
-| **FastAPI Backend API** | Not present | Sprint 1–2 prototype (`analyze`, `analyze-audio`, `transcribe`, `ws/call/{session_id}`, `health`) | Modular monolith `apps/api/` (`CNV-005` onward) with auth, tenancy, Postgres, and grounded AI |
-| **LLM Integration** | `ollama_sales_engine.py` (`subprocess.run` to local `ollama.exe` with `phi3:mini`) | `gemini_service.py` (`google-genai`, `gemini-3.5-flash`) — `config.py` declares `ai_provider="ollama"` but `providers/sales_ai.py` routes to Gemini only | Local-first `LLMAdapter` (Ollama HTTP primary, secondary fallback, deterministic fallback) (`CNV-023`–`CNV-025`) |
-| **Speech-to-Text** | `openai-whisper` `"base"` loaded at import time | Prototype uses `openai-whisper`; `backend/` uses `faster-whisper` (`WhisperModel("base", device="cpu", compute_type="int8")`) instantiated at router import | `faster-whisper` worker + `ffmpeg` normalization (`CNV-026`) |
-| **Diarization & PII** | Not present | `DiarizationService` (`pyannote` if `HF_TOKEN` set, else `identify_speaker` returns `"unknown"`); `mask_pii` (regex for email, Indian mobile, 12-digit ID) | Consent gate + retention (`CNV-027`), optional diarization (`CNV-030`), full privacy/security controls |
-| **Persistence, Auth & Multi-Tenancy** | None | Redis list with in-memory fallback (`SessionService`); **no** database, **no** auth, **no** RBAC, **no** multi-tenancy | PostgreSQL 16 + `pgvector` + RLS (`app.org_id`), Argon2id, HttpOnly sessions (`CNV-007`, `CNV-009`–`CNV-015`) |
-| **Frontend SPA** | None | `frontend/` directory is empty | React + TypeScript + Vite SPA in `apps/web/` (`CNV-005`, `CNV-014`, M4) |
-| **Automated Tests & CI** | None (only Excel test plan) | 9 test files in `backend/tests/` (`test_health.py` empty; `test_analyze_audio.py` has hardcoded machine path; `.github/workflows/` empty) | Characterization tests (`CNV-004`), CI + security gates (`CNV-006`), full test suites (`M1`–`M5`) |
+**Rationale & Reuse Policy:**
+1. Every line of the original Streamlit prototype already exists verbatim in `CONVORA_AI/codebase/`. `CNV-003` only needs to reorganize `CONVORA_AI`'s own flat files into `stt/`, `utils/`, `nlp/`, `ai_reasoning/`, `reports/` and create `audio/` safely at runtime.
+2. `SalesAI/backend/` lacks PostgreSQL, `pgvector`, RLS, auth, RBAC, consent gates, industry templates, and Ollama routing (coupling directly to Gemini instead). Bulk-copying it would contradict Blueprint Decisions D1–D8.
+3. Selected patterns from `SalesAI/backend/` (such as regex `pii_service.py` or `faster-whisper` temp-file cleanup in `stt_service.py`) may be referenced selectively during `M3` (`CNV-026`, `CNV-028`) via issue-scoped PRs, never copied blindly.
 
 ---
 
-## 5. Missing & Broken Modules Identified
+## 7. Security & Technical Risks Summary
 
-### In `CONVORA_AI` (`codebase/`)
-1. **F1 (Blocking Import Error):** Missing `stt/`, `utils/`, `nlp/`, `ai_reasoning/`, `reports/` packages (`codebase/*.py` files are flat).
-2. **F2 (Runtime `FileNotFoundError`):** `audio/` directory is not created before writing uploads or `mic_recorder` WAV output.
-3. **F3–F11 (Tracked for `CNV-004` characterization & later remediation):** Hardcoded `C:\Users\ASUS\AppData\Local\Programs\Ollama\ollama.exe`, missing subprocess timeout, bare `except:`, 8 `unsafe_allow_html=True` calls on unescaped text, prompt injection via raw interpolation, unsanitized upload filenames, eager `whisper.load_model("base")` at import, dead/mismatched `report_generator.py` & `report_utils.py`, and missing `.gitignore`.
-
-### In `SalesAI` (`backend/`)
-1. **Broken/Incomplete Provider Routing:** `config.py` defines `ai_provider = "ollama"`, `ollama_url`, `ollama_model`, yet `app/ai/providers/sales_ai.py` calls Gemini unconditionally (`genai.Client(api_key=settings.gemini_api_key)` instantiated at import time).
-2. **Import-Time Side Effects:** `transcribe.py` and `analyze_audio.py` instantiate `STTService()` at module import, downloading/loading `faster-whisper` immediately on import.
-3. **Hardcoded Machine Paths & Fragile Tests:** `test_analyze_audio.py` references `C:\Users\ASUS\sales_call_ai\audio\9.mp3`; `test_health.py` is 0 bytes; `analyze_audio.py` forces `suffix=".mp3"` regardless of actual upload format.
-4. **Missing Core Platform Requirements:** No PostgreSQL persistence, no authentication/sessions/RBAC, no tenant isolation/RLS, no RAG knowledge base, no consent records, no React frontend, and no CI workflows.
+- **Immediate Blockers (M0):** F1 (missing internal packages prevent startup), F2 (`audio/` missing), F13 (`ffmpeg` dependency undocumented in `requirements.txt` — present locally, needed on fresh installs), unprotected `main` & missing `dev` branch.
+- **High-Severity Prototype Security/Logic Risks (freeze in `CNV-004`, remediate in M1–M5):** F3 (unsanitized upload filenames), F4 (8 `unsafe_allow_html=True` XSS sinks), F5 (prompt injection), F6 (hardcoded Windows `ollama.exe` path & no subprocess timeout), F10 (hardcoded `"customer"` speaker), F12 (unconstrained hallucinated product recommendations), F14 (no persistence), F15 (no consent, retention, auth, or tenant isolation).
+- **Medium-Severity Risks:** F7 (bare `except:` masking failures), F8 (unvalidated JSON substring slicing), F9 (Streamlit rerun re-transcription), F11 (dead/mismatched report utilities).
 
 ---
 
-## 6. Baseline Decision (Section 2.5 — Decision (a)/(b))
+## 8. Recommended Implementation Order & Blockers
 
-**Decision: Option (b) — `mitali2701/Real_time_sales_call_ai` (`CONVORA_AI`) is the canonical baseline repository; the CONVORA AI Agile/Blueprint backlog (`CNV-001`–`CNV-048`, `M0`–`M6`) is confirmed as the forward architectural plan, and `SalesAI` (`RealTime-Sales-Copilot`) will NOT be bulk-imported or used as the baseline.**
+1. **Completed Setup:** PR #103 (foundation docs/templates) & PR #105 (`AGENTS.md`, `docs/blueprint/*`).
+2. **Active (`CNV-001`):** Merge this baseline audit (`docs/audit/baseline.md`).
+3. **Next (`CNV-002`):** Create `dev`, enable branch protection/rulesets on `main` and `dev`, enable secret scanning & push protection, verify direct push to `main` fails.
+4. **Then Sequential M0 Chain:** `CNV-003` (runnable prototype without behavior change) → `CNV-004` (`pytest` characterization suite + `xfail` for F3–F11) → `CNV-005` (`git mv codebase legacy/streamlit_prototype`, `apps/api`, `apps/web`, `infra` skeletons) → `CNV-006` (CI & security workflows) → `CNV-007` (PostgreSQL + `pgvector` + Alembic core) → `CNV-008` (ADRs 001–006) → Milestones `M1`–`M6`.
 
-### Decision Rationale
-1. **Governance & Tracking Continuity:** `CONVORA_AI` (`mitali2701/Real_time_sales_call_ai`) already owns all 48 tracked GitHub Issues (`CNV-001`–`CNV-048`), Milestones `M0`–`M6`, 47 labels, governance templates, MIT `LICENSE`, and `docs/` architecture/roadmap/backlog specifications.
-2. **Prototype Parity Verified:** Every line of the original Streamlit prototype in `SalesAI` already exists verbatim in `CONVORA_AI/codebase/` (only flattened during upload). Restoring the package structure in `CNV-003` from `CONVORA_AI`'s own files preserves clean Git history without importing `SalesAI`'s unrelated Git history or unreviewed Sprint 1–2 code.
-3. **Architectural Alignment:** `SalesAI/backend/` is a single-tenant, unauthenticated Gemini-coupled prototype lacking PostgreSQL, RLS, consent enforcement, industry templates, and hybrid RAG. Adopting it wholesale would conflict with CONVORA AI's local-first (`LLMAdapter`), multi-tenant, security-first M0–M6 architecture.
-4. **Security Hygiene:** Keeping `CONVORA_AI` as the clean baseline avoids accidental exposure of `SalesAI/backend/.env`, local `.venv-1/`, sample audio recordings, or hardcoded paths.
-
----
-
-## 7. File Reuse Recommendations
-
-### Recommended for Restoration / Future Reference (Strictly via Reviewed Issues & PRs)
-- **Immediate (`CNV-003` — within `CONVORA_AI` itself):** Reorganize `CONVORA_AI/codebase/` flat files into `stt/`, `utils/`, `nlp/`, `ai_reasoning/`, `reports/` matching the imports already written in `codebase/app.py` and `codebase/ollama_sales_engine.py`, without copying from `SalesAI`.
-- **Selective Pattern Reference in Later Milestones (M3/M4 — do NOT copy blindly):**
-  - `SalesAI/backend/app/schemas/sales_analysis.py` — reference field structure when designing `CNV-025` / `CNV-028` Pydantic schemas (aligned to `ConversationAnalysis` v1).
-  - `SalesAI/backend/app/services/pii_service.py` — reference regex patterns if PII redaction is added in M3/M5 logging/transcript utilities.
-  - `SalesAI/backend/app/services/stt_service.py` — reference `faster-whisper` temp-file cleanup pattern when building `CNV-026`.
-  - `SalesAI/backend/app/services/diarization_service.py` — reference optional `pyannote` graceful degradation pattern for `CNV-030` (Class B).
-
-### Recommended NOT to Reuse
-- `SalesAI/backend/.env` — **Never inspect, copy, or commit** (local secrets).
-- `SalesAI/backend/.venv-1/`, `.pytest_cache/` — local virtual environment and cache artifacts.
-- `SalesAI/audio/9.mp3`, `SalesAI/audio/temp.wav`, `SalesAI/reports/sales_call_report.txt` — local sample media/output artifacts.
-- `SalesAI/backend/app/ai/gemini_service.py` & `SalesAI/backend/app/ai/providers/sales_ai.py` — hardcoded Gemini-only client at import time; incompatible with CONVORA AI's local-first Ollama `LLMAdapter` (`CNV-023`/`CNV-024`).
-- `SalesAI/backend/app/services/session_service.py` — ephemeral Redis/in-memory list store; replaced by PostgreSQL persistence with RLS (`CNV-007`, `CNV-012`, `CNV-031`).
-- `SalesAI/backend/tests/test_analyze_audio.py` & `test_health.py` — hardcoded local `C:\Users\ASUS\...` path and empty stub.
-- `SalesAI/utils/llama_client.py` & `SalesAI/audio/audio_utils.py` — unreferenced alternative stubs outside the committed `app.py` prototype.
-- `SalesAI/Dockerfile` & `SalesAI/docker-compose.yml` — superseded by target `infra/` (`CNV-005`, `CNV-007`).
-
----
-
-## 8. Risks & Unresolved Questions
-
-1. **PR #103 vs. PR #104 Reference:** Repository history shows PR #103 merged `docs/convora-project-foundation` (`d967ab9`) into `main` (`168616f`), while duplicate PR #104 was closed unmerged. Downstream tracking should reference PR #103 / commit `168616f` accurately.
-2. **`SalesAI` Empty Directories:** `docs/`, `evaluation/`, `frontend/`, and `sales_call_ai/` in `SalesAI` are empty; if any design assets or frontend mockups exist outside that folder on another machine, the owner should confirm before M1/M4 UI work begins.
-3. **Definition of Done Dependency (`dev` branch & GitHub Auth):** `CNV-001` Issue #1 specifies merging by PR into `dev`, which requires `CNV-002` (`dev` branch creation and protection) and authenticated Git/GitHub CLI access to push and open the PR.
-4. **Audio/Media Gitignore:** Before running `CNV-003` locally, `.gitignore` must exclude `audio/`, `reports/`, `.venv/`, and `.env` so test recordings are never staged accidentally.
+### Exact Blockers, Dependencies & Governance Conflict Note
+- **Governance / PR Target Conflict (`CNV-001` DoD vs. Repository State):** Issue `#1`'s Definition of Done states *"Merged by pull request into `dev` with all required checks green and at least one review"*. However, `dev` does **not** exist yet (`dev` creation is scoped to `CNV-002`, `#2`), and no CI workflows exist yet (`CNV-006`, `#8`). Per `AGENTS.md` conflict-resolution rules and `CNV-001` task instructions, this conflict is documented here explicitly and the `CNV-001` PR targets `main` directly (without self-approving or merging).
+- **Project Board Scope:** `gh auth status` currently has scopes `gist`, `read:org`, `repo` (missing `project`, `read:project` for Project v2 Board updates); GitHub Issues & Milestones remain the active tracking source of truth.
+- **Local Prototype Runtime Blockers:** Global Python lacks `requirements.txt` packages (`streamlit`, `openai-whisper`, `torch`, `sounddevice`, `scipy`, `numpy`), and local `ollama` is not installed (`CNV-003`/`CNV-004` will handle clean setup and mocked tests).
