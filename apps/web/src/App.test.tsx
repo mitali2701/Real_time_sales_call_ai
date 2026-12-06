@@ -698,5 +698,123 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
     expect(await screen.findByText(/Active tenant snapshot updated/i)).toBeInTheDocument();
     expect(await screen.findByText("Fuel Type")).toBeInTheDocument();
     expect(await screen.findByText(/Upgrade available: v2\.0\.0/i)).toBeInTheDocument();
+
+    // Selecting regulated Class B vertical previews compliance notice before applying.
+    await user.selectOptions(selector, "healthcare_admin");
+    expect(
+      await screen.findByText(/Class E regulated vertical: no diagnosis or triage\./i),
+    ).toBeInTheDocument();
+  });
+
+  it("enforces read-only template state for manager role on /settings/org", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/v1/me")) {
+        return jsonResponse({
+          user_id: "u-mgr",
+          email: "mgr@motors.example",
+          active_org_id: "org-mgr",
+          role: "manager",
+          csrf_token: "csrf-mgr",
+          email_verified_at: "2026-12-06T00:00:00Z",
+          expires_at: "2026-12-20T00:00:00Z",
+        });
+      }
+      if (url.endsWith("/api/v1/orgs")) {
+        return jsonResponse([
+          {
+            id: "org-mgr",
+            name: "Managed Motors",
+            industry: "banking_support",
+            plan: "free",
+            status: "active",
+            role: "manager",
+            membership_status: "active",
+            created_at: "2026-12-06T00:00:00Z",
+            updated_at: "2026-12-06T00:00:00Z",
+          },
+        ]);
+      }
+      if (url.endsWith("/api/v1/org")) {
+        return jsonResponse({
+          id: "org-mgr",
+          name: "Managed Motors",
+          industry: "banking_support",
+          plan: "free",
+          status: "active",
+          role: "manager",
+          created_at: "2026-12-06T00:00:00Z",
+          updated_at: "2026-12-06T00:00:00Z",
+        });
+      }
+      if (url.endsWith("/api/v1/industry-templates")) {
+        return jsonResponse([
+          {
+            id: "tpl-bank",
+            slug: "banking_support",
+            version: "1.0.0",
+            name: "Banking Support",
+            description: "Class B regulated banking FAQ template.",
+            support_class: "class_b",
+            schema_version: "2026-01",
+            intent_count: 2,
+            product_field_count: 3,
+            compliance_notice: "Class E regulated banking notice.",
+          },
+        ]);
+      }
+      if (url.endsWith("/api/v1/org/template")) {
+        const schema = {
+          type: "object",
+          properties: { product_category: { type: "string", title: "Product Category" } },
+          required: ["product_category"],
+        };
+        const def = {
+          schema_version: "2026-01",
+          slug: "banking_support",
+          version: "1.0.0",
+          name: "Banking Support",
+          description: "Class B regulated banking FAQ template.",
+          support_class: "class_b",
+          compliance_notice: "Class E regulated banking notice.",
+          intents: [],
+          product_schema: schema,
+          entity_types: [],
+          pipeline_stages: [],
+          disclaimers: [
+            {
+              code: "no_financial_advice",
+              severity: "compliance",
+              text: "General informational response only; not financial advice.",
+            },
+          ],
+        };
+        return jsonResponse({
+          org_id: "org-mgr",
+          template_slug: "banking_support",
+          template_version: "1.0.0",
+          latest_available_version: "1.0.0",
+          upgrade_available: false,
+          template_snapshot: def,
+          effective_template: def,
+          effective_product_schema: schema,
+          custom_overrides: {},
+          updated_at: "2026-12-06T00:00:00Z",
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    window.history.pushState({}, "", "/settings/org");
+    render(<App />);
+
+    expect(
+      await screen.findByText(/General informational response only; not financial advice\./i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/only owners or admins can apply or upgrade industry templates\./i),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Industry template selector")).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /Apply industry template/i })).not.toBeInTheDocument();
   });
 });

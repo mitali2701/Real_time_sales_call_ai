@@ -37,7 +37,7 @@ PERMITTED_KPI_METRICS: frozenset[str] = frozenset(
 
 _FORBIDDEN_EXECUTABLE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("script tag", re.compile(r"<\s*/?\s*script\b", re.IGNORECASE)),
-    ("javascript URI", re.compile(r"javascript\s*:", re.IGNORECASE)),
+    ("dangerous URI", re.compile(r"(?:javascript|vbscript|data:text/html)\s*:", re.IGNORECASE)),
     ("HTML event handler", re.compile(r"\bon(?:load|error|click|mouseover)\s*=", re.IGNORECASE)),
     ("python code execution", re.compile(r"\b(?:eval|exec|__import__)\s*\(")),
     ("shell execution", re.compile(r"\b(?:subprocess\.|os\.system|os\.popen)\b")),
@@ -53,7 +53,8 @@ _FORBIDDEN_EXECUTABLE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "SQL statement injection",
         re.compile(
-            r";\s*(?:DROP|DELETE|TRUNCATE|ALTER|INSERT|UPDATE|GRANT|REVOKE)\s+",
+            r"(?:;\s*(?:DROP|DELETE|TRUNCATE|ALTER|INSERT|UPDATE|GRANT|REVOKE)\s+|"
+            r"\bUNION\s+(?:ALL\s+)?SELECT\b)",
             re.IGNORECASE,
         ),
     ),

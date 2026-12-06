@@ -9,12 +9,13 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
+from pathlib import Path
 
 import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-from app.business.templates.catalogue import CANONICAL_TEMPLATES
+_INITIAL_TEMPLATES_PATH = Path(__file__).with_name("data_0008_initial_templates.json")
 
 revision: str = "0008_industry_templates_settings"
 down_revision: str | Sequence[str] | None = "0007_mfa_credentials"
@@ -79,25 +80,25 @@ def upgrade() -> None:
     )
     op.execute("GRANT SELECT, INSERT, UPDATE ON TABLE industry_templates TO convora_app")
 
-    for tpl in CANONICAL_TEMPLATES:
-        payload_json = json.dumps(
-            tpl.model_dump(mode="json", by_alias=True),
-            separators=(",", ":"),
-            sort_keys=True,
-        )
-        op.execute(
-            templates_table.insert().values(
+    initial_templates = json.loads(_INITIAL_TEMPLATES_PATH.read_text(encoding="utf-8"))
+    for tpl in initial_templates:
+        payload_json = json.dumps(tpl, separators=(",", ":"), sort_keys=True)
+        stmt = (
+            postgresql.insert(templates_table)
+            .values(
                 id=sa.text("gen_random_uuid()"),
-                slug=tpl.slug,
-                version=tpl.version,
-                name=tpl.name,
-                description=tpl.description,
-                support_class=tpl.support_class,
-                schema_version=tpl.schema_version,
+                slug=tpl["slug"],
+                version=tpl["version"],
+                name=tpl["name"],
+                description=tpl["description"],
+                support_class=tpl["support_class"],
+                schema_version=tpl["schema_version"],
                 is_active=True,
                 definition=sa.cast(sa.literal(payload_json), postgresql.JSONB()),
             )
+            .on_conflict_do_nothing(index_elements=["slug", "version"])
         )
+        op.execute(stmt)
 
     op.create_table(
         "organization_settings",
@@ -193,9 +194,13 @@ def upgrade() -> None:
         FROM organizations o
         JOIN industry_templates t
             ON t.is_active = true
+            AND t.version = '1.0.0'
             AND t.slug = COALESCE(
                 (SELECT t2.slug FROM industry_templates t2
-                 WHERE t2.slug = o.industry AND t2.is_active = true LIMIT 1),
+                 WHERE t2.slug = o.industry
+                   AND t2.version = '1.0.0'
+                   AND t2.is_active = true
+                 LIMIT 1),
                 'general'
             )
         ON CONFLICT (org_id) DO NOTHING

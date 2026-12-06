@@ -70,6 +70,11 @@ export function OrgSettingsPage() {
   }, [orgQuery.data, reset]);
 
   useEffect(() => {
+    setSaved(false);
+    setTemplateSaved(null);
+  }, [orgId]);
+
+  useEffect(() => {
     if (orgTemplateQuery.data) {
       setSelectedSlug(orgTemplateQuery.data.template_slug);
     }
@@ -218,29 +223,63 @@ export function OrgSettingsPage() {
           </Alert>
         ) : null}
 
+        {orgTemplateQuery.data?.effective_template.disclaimers.length ? (
+          <div className="space-y-2" aria-label="Active Template Disclaimers">
+            {orgTemplateQuery.data.effective_template.disclaimers.map((item) => (
+              <Alert
+                key={item.code}
+                variant={item.severity === "compliance" || item.severity === "warning" ? "warning" : "info"}
+                title={`Disclaimer (${item.code})`}
+              >
+                {item.text}
+              </Alert>
+            ))}
+          </div>
+        ) : null}
+
         {templatesQuery.data && orgTemplateQuery.data ? (
           <div className="space-y-4">
             <div className="grid gap-3 md:grid-cols-2">
-              <label className="block text-sm font-medium text-slate-700">
-                <span>Select Industry Template</span>
-                <select
-                  aria-label="Industry template selector"
-                  className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none disabled:bg-slate-100"
-                  disabled={!canEdit || applyTemplateMutation.isPending}
-                  value={selectedSlug || orgTemplateQuery.data.template_slug}
-                  onChange={(e) => {
-                    setTemplateSaved(null);
-                    setSelectedSlug(e.target.value);
-                  }}
-                >
-                  {templatesQuery.data.map((tpl) => (
-                    <option key={`${tpl.slug}-${tpl.version}`} value={tpl.slug}>
-                      {tpl.name} ({tpl.support_class === "class_a" ? "Class A" : "Class B"} — v
-                      {tpl.version}, {tpl.product_field_count} fields)
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <div>
+                <label className="block text-sm font-medium text-slate-700">
+                  <span>Select Industry Template</span>
+                  <select
+                    aria-label="Industry template selector"
+                    className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none disabled:bg-slate-100"
+                    disabled={!canEdit || applyTemplateMutation.isPending}
+                    value={selectedSlug || orgTemplateQuery.data.template_slug}
+                    onChange={(e) => {
+                      setTemplateSaved(null);
+                      setSelectedSlug(e.target.value);
+                    }}
+                  >
+                    {templatesQuery.data.map((tpl) => (
+                      <option key={`${tpl.slug}-${tpl.version}`} value={tpl.slug}>
+                        {tpl.name} ({tpl.support_class === "class_a" ? "Class A" : "Class B"} — v
+                        {tpl.version}, {tpl.product_field_count} fields)
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {(() => {
+                  const activeSelection = templatesQuery.data.find(
+                    (item) => item.slug === (selectedSlug || orgTemplateQuery.data.template_slug),
+                  );
+                  if (!activeSelection) {
+                    return null;
+                  }
+                  return (
+                    <div className="mt-2 space-y-1 text-xs text-slate-600">
+                      <p>{activeSelection.description}</p>
+                      {activeSelection.compliance_notice ? (
+                        <p className="font-medium text-amber-800">
+                          Compliance Notice: {activeSelection.compliance_notice}
+                        </p>
+                      ) : null}
+                    </div>
+                  );
+                })()}
+              </div>
 
               <div className="flex flex-col justify-end gap-2">
                 <label className="inline-flex items-center gap-2 text-xs text-slate-700">
@@ -286,7 +325,11 @@ export function OrgSettingsPage() {
                       </Button>
                     ) : null}
                   </div>
-                ) : null}
+                ) : (
+                  <p className="text-xs text-slate-500">
+                    Read-only access: only owners or admins can apply or upgrade industry templates.
+                  </p>
+                )}
               </div>
             </div>
 
