@@ -281,11 +281,13 @@ def require_permission(
 
     from app.auth.router import get_current_session
     from app.auth.service import AuthenticatedSession
+    from app.core.tenancy import resolve_tenant_context
 
     async def _enforce_permission(
         request: Request,
         auth: AuthenticatedSession = Depends(get_current_session),
     ) -> AuthenticatedSession:
+        resolve_tenant_context(request, auth)
         if auth.active_org_id is None or not auth.role or not can(auth, permission):
             raise ProblemError(
                 status=403,
