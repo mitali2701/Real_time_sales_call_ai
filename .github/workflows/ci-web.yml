@@ -46,5 +46,11 @@ jobs:
       - name: Build production bundle
         run: npm run build
 
+      - name: Install Playwright Chromium browser
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Playwright smoke tests against preview build
+        run: npm run test:e2e
+
       - name: Audit npm dependencies (high and critical)
         run: npm audit --audit-level=high
