@@ -113,7 +113,7 @@ def test_cnv010_postgres_password_reset_logout_all_and_rate_limits() -> None:
         assert sid1 != sid2
 
         c1.cookies.clear()
-        c1.cookies.set("__Host-convora_sid", sid1, domain="testserver")
+        c1.cookies.set("__Host-convora_sid", sid1)
         assert (
             c1.post(
                 "/api/v1/auth/logout-all",
@@ -121,9 +121,9 @@ def test_cnv010_postgres_password_reset_logout_all_and_rate_limits() -> None:
             ).status_code
             == 204
         )
-        c1.cookies.set("__Host-convora_sid", sid1, domain="testserver")
+        c1.cookies.set("__Host-convora_sid", sid1)
         assert c1.get("/api/v1/me").status_code == 401
-        c1.cookies.set("__Host-convora_sid", sid2, domain="testserver")
+        c1.cookies.set("__Host-convora_sid", sid2)
         assert c1.get("/api/v1/me").status_code == 401
         c1.cookies.clear()
 
