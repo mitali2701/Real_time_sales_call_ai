@@ -1,0 +1,4 @@
+title = "CONVORA AI gitleaks configuration"
+
+[extend]
+useDefault = true
