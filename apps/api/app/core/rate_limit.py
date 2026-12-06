@@ -163,51 +163,51 @@ _CONSUME_QUOTA_SQL = text(
         :bucket_key,
         :policy_name,
         1,
-        :next_window_expires_at,
+        CAST(:next_window_expires_at AS timestamptz),
         0,
-        NULL,
-        :now
+        CAST(NULL AS timestamptz),
+        CAST(:now AS timestamptz)
     )
     ON CONFLICT (bucket_key) DO UPDATE SET
         policy_name = EXCLUDED.policy_name,
         request_count = CASE
             WHEN rate_limit_buckets.locked_until IS NOT NULL
-                 AND rate_limit_buckets.locked_until > :now
+                 AND rate_limit_buckets.locked_until > CAST(:now AS timestamptz)
                 THEN rate_limit_buckets.request_count
             WHEN rate_limit_buckets.locked_until IS NOT NULL
-                 AND rate_limit_buckets.locked_until <= :now
+                 AND rate_limit_buckets.locked_until <= CAST(:now AS timestamptz)
                 THEN 1
-            WHEN rate_limit_buckets.window_expires_at <= :now
+            WHEN rate_limit_buckets.window_expires_at <= CAST(:now AS timestamptz)
                 THEN 1
-            ELSE LEAST(rate_limit_buckets.request_count + 1, :cap)
+            ELSE LEAST(rate_limit_buckets.request_count + 1, CAST(:cap AS integer))
         END,
         window_expires_at = CASE
             WHEN rate_limit_buckets.locked_until IS NOT NULL
-                 AND rate_limit_buckets.locked_until > :now
+                 AND rate_limit_buckets.locked_until > CAST(:now AS timestamptz)
                 THEN rate_limit_buckets.window_expires_at
             WHEN rate_limit_buckets.locked_until IS NOT NULL
-                 AND rate_limit_buckets.locked_until <= :now
-                THEN :next_window_expires_at
-            WHEN rate_limit_buckets.window_expires_at <= :now
-                THEN :next_window_expires_at
+                 AND rate_limit_buckets.locked_until <= CAST(:now AS timestamptz)
+                THEN CAST(:next_window_expires_at AS timestamptz)
+            WHEN rate_limit_buckets.window_expires_at <= CAST(:now AS timestamptz)
+                THEN CAST(:next_window_expires_at AS timestamptz)
             ELSE rate_limit_buckets.window_expires_at
         END,
         failure_count = CASE
             WHEN rate_limit_buckets.locked_until IS NOT NULL
-                 AND rate_limit_buckets.locked_until <= :now
+                 AND rate_limit_buckets.locked_until <= CAST(:now AS timestamptz)
                 THEN 0
-            WHEN rate_limit_buckets.window_expires_at <= :now
+            WHEN rate_limit_buckets.window_expires_at <= CAST(:now AS timestamptz)
                  AND rate_limit_buckets.locked_until IS NULL
                 THEN 0
             ELSE rate_limit_buckets.failure_count
         END,
         locked_until = CASE
             WHEN rate_limit_buckets.locked_until IS NOT NULL
-                 AND rate_limit_buckets.locked_until <= :now
-                THEN NULL
+                 AND rate_limit_buckets.locked_until <= CAST(:now AS timestamptz)
+                THEN CAST(NULL AS timestamptz)
             ELSE rate_limit_buckets.locked_until
         END,
-        updated_at = :now
+        updated_at = CAST(:now AS timestamptz)
     RETURNING request_count, window_expires_at, failure_count, locked_until
     """
 )
@@ -227,27 +227,31 @@ _RECORD_FAILURE_SQL = text(
         :bucket_key,
         :policy_name,
         0,
-        :next_window_expires_at,
+        CAST(:next_window_expires_at AS timestamptz),
         1,
-        CASE WHEN :max_failures <= 1 THEN :next_locked_until ELSE NULL END,
-        :now
+        CASE
+            WHEN CAST(:max_failures AS integer) <= 1
+                THEN CAST(:next_locked_until AS timestamptz)
+            ELSE CAST(NULL AS timestamptz)
+        END,
+        CAST(:now AS timestamptz)
     )
     ON CONFLICT (bucket_key) DO UPDATE SET
         policy_name = EXCLUDED.policy_name,
         window_expires_at = CASE
-            WHEN rate_limit_buckets.window_expires_at <= :now
+            WHEN rate_limit_buckets.window_expires_at <= CAST(:now AS timestamptz)
                  AND (rate_limit_buckets.locked_until IS NULL
-                      OR rate_limit_buckets.locked_until <= :now)
-                THEN :next_window_expires_at
+                      OR rate_limit_buckets.locked_until <= CAST(:now AS timestamptz))
+                THEN CAST(:next_window_expires_at AS timestamptz)
             WHEN rate_limit_buckets.locked_until IS NOT NULL
-                 AND rate_limit_buckets.locked_until <= :now
-                THEN :next_window_expires_at
+                 AND rate_limit_buckets.locked_until <= CAST(:now AS timestamptz)
+                THEN CAST(:next_window_expires_at AS timestamptz)
             ELSE rate_limit_buckets.window_expires_at
         END,
         failure_count = CASE
             WHEN (rate_limit_buckets.locked_until IS NOT NULL
-                  AND rate_limit_buckets.locked_until <= :now)
-                 OR rate_limit_buckets.window_expires_at <= :now
+                  AND rate_limit_buckets.locked_until <= CAST(:now AS timestamptz))
+                 OR rate_limit_buckets.window_expires_at <= CAST(:now AS timestamptz)
                 THEN 1
             ELSE rate_limit_buckets.failure_count + 1
         END,
@@ -255,19 +259,19 @@ _RECORD_FAILURE_SQL = text(
             WHEN (
                 CASE
                     WHEN (rate_limit_buckets.locked_until IS NOT NULL
-                          AND rate_limit_buckets.locked_until <= :now)
-                         OR rate_limit_buckets.window_expires_at <= :now
+                          AND rate_limit_buckets.locked_until <= CAST(:now AS timestamptz))
+                         OR rate_limit_buckets.window_expires_at <= CAST(:now AS timestamptz)
                         THEN 1
                     ELSE rate_limit_buckets.failure_count + 1
                 END
-            ) >= :max_failures
-                THEN :next_locked_until
+            ) >= CAST(:max_failures AS integer)
+                THEN CAST(:next_locked_until AS timestamptz)
             WHEN rate_limit_buckets.locked_until IS NOT NULL
-                 AND rate_limit_buckets.locked_until <= :now
-                THEN NULL
+                 AND rate_limit_buckets.locked_until <= CAST(:now AS timestamptz)
+                THEN CAST(NULL AS timestamptz)
             ELSE rate_limit_buckets.locked_until
         END,
-        updated_at = :now
+        updated_at = CAST(:now AS timestamptz)
     RETURNING request_count, window_expires_at, failure_count, locked_until
     """
 )
@@ -466,10 +470,10 @@ class PostgresRateLimitBackend:
                     "DELETE FROM rate_limit_buckets "
                     "WHERE bucket_key IN ("
                     "    SELECT bucket_key FROM rate_limit_buckets "
-                    "    WHERE window_expires_at < :now "
-                    "      AND (locked_until IS NULL OR locked_until < :now) "
+                    "    WHERE window_expires_at < CAST(:now AS timestamptz) "
+                    "      AND (locked_until IS NULL OR locked_until < CAST(:now AS timestamptz)) "
                     "    ORDER BY window_expires_at ASC "
-                    "    LIMIT :batch_limit"
+                    "    LIMIT CAST(:batch_limit AS integer)"
                     ")"
                 ),
                 {"now": now, "batch_limit": batch_limit},

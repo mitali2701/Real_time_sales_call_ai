@@ -100,21 +100,29 @@ def test_cnv010_postgres_password_reset_logout_all_and_rate_limits() -> None:
         v_tok = parse_qs(urlparse(sink.outbox[-1].verification_url).query)["token"][0]
         assert c1.get("/api/v1/auth/verify", params={"token": v_tok}).status_code == 204
 
-        # 2. Multi-session login + logout-all
-        with TestClient(app, base_url="https://testserver") as c2:
-            r1 = c1.post("/api/v1/auth/login", json={"email": email, "password": old_pw})
-            r2 = c2.post("/api/v1/auth/login", json={"email": email, "password": old_pw})
-            assert r1.status_code == 200 and r2.status_code == 200
-            csrf1 = r1.json()["csrf_token"]
-            assert (
-                c1.post(
-                    "/api/v1/auth/logout-all",
-                    headers={"X-CSRF-Token": csrf1, "Origin": "https://testserver"},
-                ).status_code
-                == 204
-            )
-            assert c1.get("/api/v1/me").status_code == 401
-            assert c2.get("/api/v1/me").status_code == 401
+        # 2. Multi-session login + logout-all (share single TestClient event loop via cookies)
+        r1 = c1.post("/api/v1/auth/login", json={"email": email, "password": old_pw})
+        assert r1.status_code == 200
+        sid1 = r1.cookies["__Host-convora_sid"]
+        csrf1 = r1.json()["csrf_token"]
+
+        c1.cookies.clear()
+        r2 = c1.post("/api/v1/auth/login", json={"email": email, "password": old_pw})
+        assert r2.status_code == 200
+        sid2 = r2.cookies["__Host-convora_sid"]
+        assert sid1 != sid2
+
+        assert (
+            c1.post(
+                "/api/v1/auth/logout-all",
+                cookies={"__Host-convora_sid": sid1},
+                headers={"X-CSRF-Token": csrf1, "Origin": "https://testserver"},
+            ).status_code
+            == 204
+        )
+        assert c1.get("/api/v1/me", cookies={"__Host-convora_sid": sid1}).status_code == 401
+        assert c1.get("/api/v1/me", cookies={"__Host-convora_sid": sid2}).status_code == 401
+        c1.cookies.clear()
 
         # 3. Login back-off & 429 persisted in Postgres rate_limit_buckets, cleared after 61s
         for _ in range(5):
