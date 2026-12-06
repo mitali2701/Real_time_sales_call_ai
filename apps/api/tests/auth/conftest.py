@@ -15,6 +15,12 @@ from app.auth.repository import AuditEventInput, SessionRecord, UserRecord
 from app.auth.router import get_auth_repository
 from app.auth.security import PasswordService
 from app.config import Settings
+from app.core.audit import (
+    AuditRecord,
+    AuditResult,
+    get_audit_repository,
+    sanitize_audit_diff,
+)
 from app.core.rate_limit import (
     RateLimitDecision,
     RateLimitPolicy,
@@ -453,7 +459,13 @@ class InMemoryAuthRepository:
         return count
 
     async def record_audit_event(self, event: AuditEventInput) -> None:
-        self.audit_logs.append(event)
+        self.audit_logs.append(
+            replace(
+                event,
+                request_id=event.request_id.strip() or "unknown",
+                diff_summary=sanitize_audit_diff(event.diff_summary),
+            )
+        )
 
     async def commit(self) -> None:
         self.commits += 1
@@ -836,6 +848,70 @@ class InMemoryOrgRepository:
 
 
 @dataclass
+class InMemoryAuditRepository:
+    """In-memory AuditRepository double sharing audit_logs with InMemoryAuthRepository."""
+
+    _auth: InMemoryAuthRepository
+    _seq: int = 0
+    _created_at_by_idx: dict[int, datetime] = field(default_factory=dict)
+
+    async def append_event(self, event: AuditEventInput) -> int:
+        await self._auth.record_audit_event(event)
+        self._seq += 1
+        idx = len(self._auth.audit_logs) - 1
+        self._created_at_by_idx[idx] = datetime.now(UTC)
+        return len(self._auth.audit_logs)
+
+    async def list_events(
+        self,
+        *,
+        org_id: uuid.UUID,
+        action: str | None = None,
+        result: AuditResult | None = None,
+        actor_user_id: uuid.UUID | None = None,
+        before_id: int | None = None,
+        limit: int = 50,
+    ) -> tuple[list[AuditRecord], int | None]:
+        matched: list[AuditRecord] = []
+        for idx in range(len(self._auth.audit_logs) - 1, -1, -1):
+            ev = self._auth.audit_logs[idx]
+            row_id = idx + 1
+            if ev.org_id != org_id:
+                continue
+            if action and ev.action != action.strip():
+                continue
+            if result is not None and ev.result != result:
+                continue
+            if actor_user_id is not None and ev.actor_user_id != actor_user_id:
+                continue
+            if before_id is not None and row_id >= before_id:
+                continue
+            matched.append(
+                AuditRecord(
+                    id=row_id,
+                    org_id=ev.org_id,
+                    actor_user_id=ev.actor_user_id,
+                    action=ev.action,
+                    target_type=ev.target_type,
+                    target_id=ev.target_id,
+                    result=ev.result,  # type: ignore[arg-type]
+                    request_id=ev.request_id,
+                    ip_hash=ev.ip_hash,
+                    diff_summary=dict(ev.diff_summary),
+                    created_at=self._created_at_by_idx.get(idx, datetime.now(UTC)),
+                )
+            )
+        page_limit = max(1, min(limit, 100))
+        has_more = len(matched) > page_limit
+        items = matched[:page_limit]
+        next_cursor = items[-1].id if has_more and items else None
+        return items, next_cursor
+
+    async def commit(self) -> None:
+        await self._auth.commit()
+
+
+@dataclass
 class StubClock:
     """Mutable UTC test clock avoiding flaky real-time sleeps in rate-limit tests."""
 
@@ -864,6 +940,7 @@ class AuthTestHarness:
     clock: StubClock
     recorded_delays: list[float]
     org_repo: InMemoryOrgRepository
+    audit_repo: InMemoryAuditRepository
 
     def new_client(self, *, cookies: dict[str, str] | None = None) -> TestClient:
         """Create a separate HTTPS TestClient sharing app state and repos cleanly."""
@@ -891,6 +968,7 @@ def auth_harness() -> AuthTestHarness:
     app = create_app(settings)
     repo = InMemoryAuthRepository()
     org_repo = InMemoryOrgRepository(repo)
+    audit_repo = InMemoryAuditRepository(repo)
     rate_limits = InMemoryRateLimitBackend()
     email_sink = ConsoleEmailSink()
     password_service = PasswordService(time_cost=2, memory_cost=19456, parallelism=1)
@@ -903,6 +981,7 @@ def auth_harness() -> AuthTestHarness:
     app.state.rate_limit_delay_fn = _noop_delay_recorder(recorded_delays)
     app.dependency_overrides[get_auth_repository] = lambda: repo
     app.dependency_overrides[get_org_repository] = lambda: org_repo
+    app.dependency_overrides[get_audit_repository] = lambda: audit_repo
     app.dependency_overrides[get_rate_limit_backend] = lambda: rate_limits
 
     client = TestClient(app, base_url="https://testserver")
@@ -910,6 +989,7 @@ def auth_harness() -> AuthTestHarness:
         client=client,
         repo=repo,
         org_repo=org_repo,
+        audit_repo=audit_repo,
         rate_limits=rate_limits,
         email_sink=email_sink,
         settings=settings,
