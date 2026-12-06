@@ -112,16 +112,19 @@ def test_cnv010_postgres_password_reset_logout_all_and_rate_limits() -> None:
         sid2 = r2.cookies["__Host-convora_sid"]
         assert sid1 != sid2
 
+        c1.cookies.clear()
+        c1.cookies.set("__Host-convora_sid", sid1, domain="testserver")
         assert (
             c1.post(
                 "/api/v1/auth/logout-all",
-                cookies={"__Host-convora_sid": sid1},
                 headers={"X-CSRF-Token": csrf1, "Origin": "https://testserver"},
             ).status_code
             == 204
         )
-        assert c1.get("/api/v1/me", cookies={"__Host-convora_sid": sid1}).status_code == 401
-        assert c1.get("/api/v1/me", cookies={"__Host-convora_sid": sid2}).status_code == 401
+        c1.cookies.set("__Host-convora_sid", sid1, domain="testserver")
+        assert c1.get("/api/v1/me").status_code == 401
+        c1.cookies.set("__Host-convora_sid", sid2, domain="testserver")
+        assert c1.get("/api/v1/me").status_code == 401
         c1.cookies.clear()
 
         # 3. Login back-off & 429 persisted in Postgres rate_limit_buckets, cleared after 61s
@@ -246,4 +249,5 @@ def test_cnv010_postgres_password_reset_logout_all_and_rate_limits() -> None:
             await engine.dispose()
 
     asyncio.run(_verify_pg_concurrency_and_privacy())
-    assert recorded_delays == [0.0, 0.25, 0.5, 1.0, 2.0]
+    # 5 sequential failed logins ([0.0, 0.25, 0.5, 1.0, 2.0]) + 1 post-reset old_pw attempt (0.0)
+    assert recorded_delays == [0.0, 0.25, 0.5, 1.0, 2.0, 0.0]
