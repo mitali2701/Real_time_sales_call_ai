@@ -21,7 +21,12 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from app.auth.email import ConsoleEmailSink
 from app.auth.security import PasswordService, hash_token
 from app.config import Settings
-from app.core.db import create_async_db_engine, create_session_factory, session_scope
+from app.core.db import (
+    create_async_db_engine,
+    create_session_factory,
+    session_scope,
+    set_tenant_context,
+)
 from app.deps import get_db_session
 from app.main import create_app
 from app.orgs.repository import SqlOrgRepository
@@ -123,8 +128,12 @@ def test_cnv011_postgres_orgs_invitations_switch_and_rbac() -> None:
         assert acc.json()["role"] == "sales"
         member_sid = acc.cookies["__Host-convora_sid"]
 
-        # Sales role denied org:read and users:write; owner updates role -> removes member cleanly
-        assert client.get("/api/v1/org").status_code == 403
+        # Sales role denied org:read and users:write; durable authz.denied row committed under RLS
+        denied_req_id = f"pg-denied-{pid}"
+        assert (
+            client.get("/api/v1/org", headers={"X-Request-ID": denied_req_id}).status_code == 403
+        )
+        assert client.get("/api/v1/org/invitations").status_code == 403
         client.cookies.clear()
         client.cookies.set("__Host-convora_sid", owner_sid)
         members = client.get("/api/v1/org/members").json()
@@ -155,6 +164,18 @@ def test_cnv011_postgres_orgs_invitations_switch_and_rbac() -> None:
         factory = create_session_factory(engine)
         try:
             async with session_scope(factory) as s:
+                await set_tenant_context(s, uuid.UUID(org2_id))
+                denied_row = (
+                    await s.execute(
+                        text(
+                            "SELECT action, result FROM audit_logs "
+                            "WHERE request_id = :req_id LIMIT 1"
+                        ),
+                        {"req_id": denied_req_id},
+                    )
+                ).one_or_none()
+                assert denied_row == ("authz.denied", "denied")
+
                 repo = SqlOrgRepository(s)
                 race_tok = secrets.token_urlsafe(32)
                 inv_rec = await repo.create_invitation(

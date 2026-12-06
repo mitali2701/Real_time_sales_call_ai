@@ -65,6 +65,34 @@ class OrgService:
         self._password_service = password_service
         self._email_sender = email_sender
 
+    async def _record_denied_event(
+        self,
+        *,
+        repo: OrgRepository,
+        org_id: uuid.UUID | None,
+        actor_user_id: uuid.UUID | None,
+        target_type: str,
+        target_id: str | None,
+        request_id: str,
+        client_ip: str | None,
+        reason: str,
+    ) -> None:
+        ip_hash = hash_metadata(client_ip, self._settings.validated_secret_key)
+        await repo.record_audit_event(
+            AuditEventInput(
+                org_id=org_id,
+                actor_user_id=actor_user_id,
+                action="authz.denied",
+                target_type=target_type,
+                target_id=target_id,
+                result="denied",
+                request_id=request_id,
+                ip_hash=ip_hash,
+                diff_summary={"reason": reason},
+            )
+        )
+        await repo.commit()
+
     async def create_organization(
         self,
         *,
@@ -240,6 +268,16 @@ class OrgService:
                 )
 
         if status is not None and auth.role != "owner":
+            await self._record_denied_event(
+                repo=repo,
+                org_id=auth.active_org_id,
+                actor_user_id=auth.user.id,
+                target_type="organization",
+                target_id=str(auth.active_org_id),
+                request_id=request_id,
+                client_ip=client_ip,
+                reason="owner_required_for_org_status",
+            )
             raise _forbidden("Only an organization owner may change organization status.")
 
         if cleaned_name is None and cleaned_industry is None and status is None:
@@ -328,6 +366,16 @@ class OrgService:
             raise _not_found("Organization member not found.")
 
         if auth.role != "owner" and (target.role == "owner" or new_role == "owner"):
+            await self._record_denied_event(
+                repo=repo,
+                org_id=auth.active_org_id,
+                actor_user_id=auth.user.id,
+                target_type="organization_membership",
+                target_id=str(target.id),
+                request_id=request_id,
+                client_ip=client_ip,
+                reason="owner_escalation_denied",
+            )
             raise _forbidden("Only an organization owner can assign or modify the owner role.")
 
         will_leave_owner = (
@@ -398,6 +446,16 @@ class OrgService:
             raise _not_found("Organization member not found.")
 
         if auth.role != "owner" and target.role == "owner":
+            await self._record_denied_event(
+                repo=repo,
+                org_id=auth.active_org_id,
+                actor_user_id=auth.user.id,
+                target_type="organization_membership",
+                target_id=str(target.id),
+                request_id=request_id,
+                client_ip=client_ip,
+                reason="owner_removal_denied",
+            )
             raise _forbidden("Only an organization owner can remove an owner.")
 
         if target.role == "owner" and target.status == "active":
@@ -463,6 +521,16 @@ class OrgService:
                 problem_type="validation",
             )
         if role_name == "owner" and auth.role != "owner":
+            await self._record_denied_event(
+                repo=repo,
+                org_id=auth.active_org_id,
+                actor_user_id=auth.user.id,
+                target_type="invitation",
+                target_id=None,
+                request_id=request_id,
+                client_ip=client_ip,
+                reason="owner_invitation_denied",
+            )
             raise _forbidden("Only an organization owner may invite another owner.")
 
         normalized_email = normalize_email(email)

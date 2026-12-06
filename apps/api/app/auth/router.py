@@ -77,6 +77,15 @@ async def get_current_session(
     """Require an active, unrevoked, non-expired HttpOnly cookie session."""
     raw_sid = request.cookies.get(settings.session_cookie_name)
     auth = await service.authenticate_session(repo=repo, raw_session_id=raw_sid)
+    from app.core.tenancy import reject_forged_tenant_override_or_audit
+
+    await reject_forged_tenant_override_or_audit(
+        request=request,
+        session_org_id=auth.active_org_id,
+        actor_user_id=auth.user.id,
+        auth_repo=repo,
+        settings=settings,
+    )
     request.state.active_org_id = auth.active_org_id
     return auth
 
