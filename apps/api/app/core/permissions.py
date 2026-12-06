@@ -325,6 +325,7 @@ def require_permission(
     from app.auth.router import get_auth_repository, get_current_session
     from app.auth.service import AuthenticatedSession
     from app.config import Settings
+    from app.core.tenancy import resolve_tenant_context_or_audit
     from app.deps import get_app_settings
 
     async def _enforce_permission(
@@ -333,6 +334,12 @@ def require_permission(
         auth_repo: AuthRepository = Depends(get_auth_repository),
         settings: Settings = Depends(get_app_settings),
     ) -> AuthenticatedSession:
+        await resolve_tenant_context_or_audit(
+            request=request,
+            auth=auth,
+            auth_repo=auth_repo,
+            settings=settings,
+        )
         if auth.active_org_id is None or not auth.role or not can(auth, permission):
             await record_denied_audit_event(
                 request=request,

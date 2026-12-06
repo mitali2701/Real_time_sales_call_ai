@@ -73,8 +73,14 @@ Canonical system roles (`roles` table & [`apps/api/app/core/permissions.py`](../
 | `POST` | `/api/v1/invitations/accept` | Public + single-use token + `org_invite_accept` rate limit | `200 SessionOut` | Atomically consumes token, creates/verifies/activates membership, sets session cookie. |
 | `POST` | `/api/v1/invitations/reject` | Public + single-use token + `org_invite_accept` rate limit | `204` | Atomically marks pending invitation rejected (`403` if signed in as mismatched user). |
 
+## Tenant Isolation Guarantees (`CNV-012`)
+
+- [`apps/api/app/core/tenancy.py`](../../apps/api/app/core/tenancy.py) enforces server-derived `TenantContext` strictly from authenticated session memberships (`TenantContextMiddleware`, `resolve_tenant_context`, `require_tenant_context`) and rejects conflicting client `X-Org-Id`, `X-Tenant-Id`, or `?org_id=` overrides with `403 tenant-context-invalid`.
+- All tables carrying `org_id` (`organization_memberships`, `invitations`, `audit_logs`) are registered in `TENANT_TABLE_CATALOGUE`, enforce `ENABLE` + `FORCE ROW LEVEL SECURITY` in PostgreSQL via migrations `0001` and `0005`, and return 0 rows when `app.org_id` is unset.
+- `TenantScopedRepository` and AST check `find_raw_tenant_text_queries()` ban un-scoped queries and raw SQL `text()` calls on tenant tables.
+
 ## Migrations (`apps/api/`)
 ```powershell
-alembic upgrade head   # applies 0001 -> 0002 -> 0003 -> 0004
+alembic upgrade head   # applies 0001 -> 0002 -> 0003 -> 0004 -> 0005
 alembic check          # verifies zero ORM/schema drift
 ```
