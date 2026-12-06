@@ -1,19 +1,70 @@
-export default function App() {
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { useState } from "react";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { PublicOnlyRoute, RequireAuth } from "./components/guards/RouteGuards";
+import { AppShell } from "./components/layout/AppShell";
+import { AuthProvider } from "./features/auth/AuthProvider";
+import { AcceptInvitePage } from "./pages/AcceptInvitePage";
+import { AuditLogsPage } from "./pages/AuditLogsPage";
+import { CreateOrgPage } from "./pages/CreateOrgPage";
+import { DashboardPage } from "./pages/DashboardPage";
+import { ForgotPasswordPage } from "./pages/ForgotPasswordPage";
+import { LoginPage } from "./pages/LoginPage";
+import { OrgSettingsPage } from "./pages/OrgSettingsPage";
+import { RegisterPage } from "./pages/RegisterPage";
+import { ResetPasswordPage } from "./pages/ResetPasswordPage";
+import { TeamSettingsPage } from "./pages/TeamSettingsPage";
+import { VerifyEmailPage } from "./pages/VerifyEmailPage";
+
+export function AppRoutes() {
   return (
-    <main style={{ fontFamily: "system-ui, sans-serif", maxWidth: "48rem", margin: "2rem auto", padding: "0 1rem" }}>
-      <h1>CONVORA AI</h1>
-      <p>Every Conversation. Smarter Decisions.</p>
-      <section aria-label="Planned platform modules">
-        <h2>Milestone M0 Skeleton</h2>
-        <ul>
-          <li>
-            Authentication &amp; Organisation Workspace — <strong>Not yet available</strong>
-          </li>
-          <li>
-            Live Conversation Copilot &amp; CRM — <strong>Not yet available</strong>
-          </li>
-        </ul>
-      </section>
-    </main>
+    <Routes>
+      <Route element={<PublicOnlyRoute />}>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/register" element={<RegisterPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      </Route>
+
+      <Route path="/verify-email" element={<VerifyEmailPage />} />
+      <Route path="/reset-password" element={<ResetPasswordPage />} />
+      <Route path="/accept-invite" element={<AcceptInvitePage />} />
+
+      <Route element={<RequireAuth />}>
+        <Route element={<AppShell />}>
+          <Route path="/dashboard" element={<DashboardPage />} />
+          <Route path="/orgs/new" element={<CreateOrgPage />} />
+          <Route path="/settings/team" element={<TeamSettingsPage />} />
+          <Route path="/settings/org" element={<OrgSettingsPage />} />
+          <Route path="/settings/audit" element={<AuditLogsPage />} />
+        </Route>
+      </Route>
+
+      <Route path="/" element={<Navigate to="/dashboard" replace />} />
+      <Route path="*" element={<Navigate to="/dashboard" replace />} />
+    </Routes>
+  );
+}
+
+export default function App() {
+  const [queryClient] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: {
+          queries: {
+            retry: false,
+            refetchOnWindowFocus: false,
+          },
+        },
+      }),
+  );
+
+  return (
+    <QueryClientProvider client={queryClient}>
+      <AuthProvider>
+        <BrowserRouter>
+          <AppRoutes />
+        </BrowserRouter>
+      </AuthProvider>
+    </QueryClientProvider>
   );
 }
