@@ -212,7 +212,7 @@ def test_cnv012_postgres_catalogue_rls_and_pool_reset() -> None:
                         diff_summary={},
                     )
                 )
-                await s.flush()
+                await s.commit()
 
             # 3. Unset context returns ZERO rows across EVERY table in TENANT_TABLE_CATALOGUE.
             async with session_scope(factory) as s:
