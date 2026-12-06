@@ -1,4 +1,6 @@
-import { type FormEvent, useState } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useState } from "react";
+import { useForm } from "react-hook-form";
 import { useNavigate } from "react-router-dom";
 import { z } from "zod";
 import { createOrganization } from "../api/endpoints";
@@ -12,37 +14,33 @@ const createOrgSchema = z.object({
   industry: z.string().trim().max(80).optional(),
 });
 
+type CreateOrgValues = z.infer<typeof createOrgSchema>;
+
 export function CreateOrgPage() {
   const { switchOrganization } = useAuth();
   const navigate = useNavigate();
-
-  const [name, setName] = useState("");
-  const [industry, setIndustry] = useState("general");
-  const [fieldError, setFieldError] = useState<string | undefined>();
   const [submitError, setSubmitError] = useState<unknown>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm<CreateOrgValues>({
+    resolver: zodResolver(createOrgSchema),
+    defaultValues: { name: "", industry: "general" },
+  });
+
+  async function onSubmit(values: CreateOrgValues) {
     setSubmitError(null);
-    const parsed = createOrgSchema.safeParse({ name, industry });
-    if (!parsed.success) {
-      setFieldError(parsed.error.issues[0]?.message);
-      return;
-    }
-    setFieldError(undefined);
-    setIsSubmitting(true);
     try {
       const org = await createOrganization({
-        name: parsed.data.name,
-        industry: parsed.data.industry || "general",
+        name: values.name,
+        industry: values.industry || "general",
       });
       await switchOrganization(org.id);
       navigate("/dashboard", { replace: true });
     } catch (err) {
       setSubmitError(err);
-    } finally {
-      setIsSubmitting(false);
     }
   }
 
@@ -55,20 +53,20 @@ export function CreateOrgPage() {
         </p>
       </div>
       <form
-        onSubmit={(e) => void handleSubmit(e)}
+        onSubmit={(e) => void handleSubmit(onSubmit)(e)}
+        noValidate
         className="space-y-4 rounded-xl border border-slate-200 bg-white p-6"
       >
         {submitError ? <Alert error={submitError} /> : null}
         <Input
           label="Organization name"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          error={fieldError}
+          error={errors.name?.message}
+          {...register("name")}
         />
         <Input
           label="Industry"
-          value={industry}
-          onChange={(e) => setIndustry(e.target.value)}
+          error={errors.industry?.message}
+          {...register("industry")}
         />
         <Button type="submit" isLoading={isSubmitting}>
           Create and switch workspace

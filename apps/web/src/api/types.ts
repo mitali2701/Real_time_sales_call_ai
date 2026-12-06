@@ -37,11 +37,11 @@ export interface SessionOut {
 export interface MeOut {
   user_id: string;
   email: string;
-  email_verified: boolean;
-  is_platform_admin: boolean;
   active_org_id: string | null;
   role: string | null;
   csrf_token: string;
+  email_verified_at: string;
+  expires_at: string;
 }
 
 export interface RegisterIn {
@@ -71,18 +71,21 @@ export interface OrgOut {
   industry: string;
   status: OrgStatus;
   plan: string;
+  role: string | null;
   created_at: string;
   updated_at: string;
 }
 
 export interface OrgMembershipSummaryOut {
-  org_id: string;
+  id: string;
   name: string;
   industry: string;
   status: OrgStatus;
   plan: string;
   role: SystemRole;
   membership_status: MembershipStatus;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface OrgCreateIn {
@@ -118,7 +121,6 @@ export interface InvitationOut {
   email: string;
   role: SystemRole;
   status: InvitationStatus;
-  invited_by: string | null;
   expires_at: string;
   accepted_at: string | null;
   created_at: string;

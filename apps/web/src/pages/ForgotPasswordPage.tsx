@@ -1,4 +1,6 @@
-import { type FormEvent, useState } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useState } from "react";
+import { useForm } from "react-hook-form";
 import { Link } from "react-router-dom";
 import { z } from "zod";
 import { requestPasswordReset } from "../api/endpoints";
@@ -11,30 +13,28 @@ const forgotSchema = z.object({
   email: z.string().trim().email("Enter a valid work email address."),
 });
 
+type ForgotFormValues = z.infer<typeof forgotSchema>;
+
 export function ForgotPasswordPage() {
-  const [email, setEmail] = useState("");
-  const [emailError, setEmailError] = useState<string | undefined>();
   const [submitError, setSubmitError] = useState<unknown>(null);
   const [sentMessage, setSentMessage] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm<ForgotFormValues>({
+    resolver: zodResolver(forgotSchema),
+    defaultValues: { email: "" },
+  });
+
+  async function onSubmit(values: ForgotFormValues) {
     setSubmitError(null);
-    const parsed = forgotSchema.safeParse({ email });
-    if (!parsed.success) {
-      setEmailError(parsed.error.issues[0]?.message);
-      return;
-    }
-    setEmailError(undefined);
-    setIsSubmitting(true);
     try {
-      const res = await requestPasswordReset({ email: parsed.data.email });
+      const res = await requestPasswordReset({ email: values.email });
       setSentMessage(res.message);
     } catch (err) {
       setSubmitError(err);
-    } finally {
-      setIsSubmitting(false);
     }
   }
 
@@ -53,17 +53,15 @@ export function ForgotPasswordPage() {
           {sentMessage}
         </Alert>
       ) : (
-        <form onSubmit={(e) => void handleSubmit(e)} noValidate className="space-y-4">
+        <form onSubmit={(e) => void handleSubmit(onSubmit)(e)} noValidate className="space-y-4">
           {submitError ? <Alert error={submitError} /> : null}
           <Input
             label="Work email"
             type="email"
-            name="email"
             autoComplete="email"
             placeholder="you@company.com"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            error={emailError}
+            error={errors.email?.message}
+            {...register("email")}
           />
           <Button type="submit" isLoading={isSubmitting} className="w-full">
             Send reset link

@@ -35,7 +35,7 @@ export function DashboardPage() {
     return <LoadingState label="Loading workspace..." />;
   }
 
-  const activeOrg = (orgsQuery.data ?? []).find((o) => o.org_id === user?.active_org_id);
+  const activeOrg = (orgsQuery.data ?? []).find((o) => o.id === user?.active_org_id);
   const canManageTeam = hasPermission(user?.role, "users:read");
   const canViewOrg = hasPermission(user?.role, "org:read");
   const canViewAudit = hasPermission(user?.role, "audit:read");
@@ -67,7 +67,7 @@ export function DashboardPage() {
             <div>
               <p className="text-sm font-semibold text-slate-900">Verified Identity</p>
               <p className="text-xs text-slate-600">
-                {user?.email_verified ? "Email address verified." : "Verification pending."}
+                {user?.email_verified_at ? "Email address verified." : "Verification pending."}
               </p>
             </div>
           </div>
@@ -94,7 +94,7 @@ export function DashboardPage() {
         </div>
       </div>
 
-      {orgsQuery.error ? <Alert error={orgsQuery.error} /> : null}
+      {orgsQuery.error ? <Alert error={orgsQuery.error} onRetry={() => void orgsQuery.refetch()} /> : null}
 
       <EmptyState
         title="No active sales calls yet"

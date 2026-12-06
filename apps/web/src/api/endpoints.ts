@@ -59,8 +59,8 @@ export async function requestPasswordReset(payload: PasswordResetRequestIn): Pro
   });
 }
 
-export async function confirmPasswordReset(payload: PasswordResetConfirmIn): Promise<MessageOut> {
-  return apiRequest<MessageOut>("/auth/password-reset/confirm", {
+export async function confirmPasswordReset(payload: PasswordResetConfirmIn): Promise<void> {
+  await apiRequest<void>("/auth/password-reset/confirm", {
     method: "POST",
     body: payload,
   });

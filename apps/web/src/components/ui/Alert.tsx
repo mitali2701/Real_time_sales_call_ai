@@ -15,9 +15,10 @@ interface AlertProps {
   title?: string;
   children?: ReactNode;
   error?: unknown;
+  onRetry?: () => void;
 }
 
-export function Alert({ variant = "info", title, children, error }: AlertProps) {
+export function Alert({ variant = "info", title, children, error, onRetry }: AlertProps) {
   let resolvedVariant = variant;
   let resolvedTitle = title;
   let detailNode: ReactNode = children;
@@ -42,8 +43,23 @@ export function Alert({ variant = "info", title, children, error }: AlertProps) 
     >
       {resolvedTitle ? <p className="font-semibold">{resolvedTitle}</p> : null}
       {detailNode ? <div className="mt-0.5 leading-relaxed">{detailNode}</div> : null}
-      {requestId ? (
-        <p className="mt-1.5 font-mono text-xs opacity-75">Request ID: {requestId}</p>
+      {requestId || onRetry ? (
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+          {requestId ? (
+            <p className="font-mono text-xs opacity-75">Request ID: {requestId}</p>
+          ) : (
+            <span />
+          )}
+          {onRetry ? (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="rounded border border-current/30 bg-white/60 px-2.5 py-1 text-xs font-semibold hover:bg-white"
+            >
+              Retry
+            </button>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );

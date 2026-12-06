@@ -47,7 +47,9 @@ export function AuditLogsPage() {
         </div>
       </div>
 
-      {auditQuery.error ? <Alert error={auditQuery.error} /> : null}
+      {auditQuery.error ? (
+        <Alert error={auditQuery.error} onRetry={() => void auditQuery.refetch()} />
+      ) : null}
       {auditQuery.isLoading ? <LoadingState label="Loading audit log stream..." /> : null}
 
       {!auditQuery.isLoading && (auditQuery.data?.items.length ?? 0) === 0 ? (

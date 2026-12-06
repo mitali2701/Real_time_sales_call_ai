@@ -1,4 +1,6 @@
-import { type FormEvent, useState } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useState } from "react";
+import { useForm } from "react-hook-form";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { z } from "zod";
 import { Alert } from "../components/ui/Alert";
@@ -12,41 +14,32 @@ const loginSchema = z.object({
   password: z.string().min(1, "Enter your password."),
 });
 
+type LoginFormValues = z.infer<typeof loginSchema>;
+
 export function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const redirectTarget =
     (location.state as { from?: string } | null)?.from ?? "/dashboard";
-
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string }>({});
   const [submitError, setSubmitError] = useState<unknown>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm<LoginFormValues>({
+    resolver: zodResolver(loginSchema),
+    defaultValues: { email: "", password: "" },
+  });
+
+  async function onSubmit(values: LoginFormValues) {
     setSubmitError(null);
-    const parsed = loginSchema.safeParse({ email, password });
-    if (!parsed.success) {
-      const nextErrors: { email?: string; password?: string } = {};
-      for (const issue of parsed.error.issues) {
-        if (issue.path[0] === "email") nextErrors.email = issue.message;
-        if (issue.path[0] === "password") nextErrors.password = issue.message;
-      }
-      setFieldErrors(nextErrors);
-      return;
-    }
-    setFieldErrors({});
-    setIsSubmitting(true);
     try {
-      await login({ email: parsed.data.email, password: parsed.data.password });
+      await login({ email: values.email, password: values.password });
       navigate(redirectTarget, { replace: true });
     } catch (err) {
       setSubmitError(err);
-    } finally {
-      setIsSubmitting(false);
     }
   }
 
@@ -63,27 +56,23 @@ export function LoginPage() {
         </span>
       }
     >
-      <form onSubmit={(e) => void handleSubmit(e)} noValidate className="space-y-4">
+      <form onSubmit={(e) => void handleSubmit(onSubmit)(e)} noValidate className="space-y-4">
         {submitError ? <Alert error={submitError} /> : null}
         <Input
           label="Work email"
           type="email"
-          name="email"
           autoComplete="email"
           placeholder="you@company.com"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          error={fieldErrors.email}
+          error={errors.email?.message}
+          {...register("email")}
         />
         <Input
           label="Password"
           type="password"
-          name="password"
           autoComplete="current-password"
           placeholder="Enter your password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          error={fieldErrors.password}
+          error={errors.password?.message}
+          {...register("password")}
         />
         <div className="flex items-center justify-end">
           <Link

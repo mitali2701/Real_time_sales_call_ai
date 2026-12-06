@@ -1,5 +1,8 @@
+import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
 import { getActiveOrganization, updateActiveOrganization } from "../api/endpoints";
 import { Alert } from "../components/ui/Alert";
 import { Badge } from "../components/ui/Badge";
@@ -9,11 +12,19 @@ import { LoadingState } from "../components/ui/LoadingState";
 import { useAuth } from "../features/auth/auth-context";
 import { hasPermission } from "../lib/permissions";
 
+const orgUpdateSchema = z.object({
+  name: z.string().trim().min(2, "Organization name must be at least 2 characters.").max(200),
+  industry: z.string().trim().min(2, "Industry must be at least 2 characters.").max(100),
+});
+
+type OrgUpdateValues = z.infer<typeof orgUpdateSchema>;
+
 export function OrgSettingsPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const orgId = user?.active_org_id ?? "";
   const canEdit = hasPermission(user?.role, "org:write");
+  const [saved, setSaved] = useState(false);
 
   const orgQuery = useQuery({
     queryKey: ["org", orgId, "profile"],
@@ -21,16 +32,21 @@ export function OrgSettingsPage() {
     enabled: Boolean(orgId),
   });
 
-  const [name, setName] = useState("");
-  const [industry, setIndustry] = useState("");
-  const [saved, setSaved] = useState(false);
+  const {
+    register,
+    reset,
+    handleSubmit,
+    formState: { errors },
+  } = useForm<OrgUpdateValues>({
+    resolver: zodResolver(orgUpdateSchema),
+    defaultValues: { name: "", industry: "" },
+  });
 
   useEffect(() => {
     if (orgQuery.data) {
-      setName(orgQuery.data.name);
-      setIndustry(orgQuery.data.industry);
+      reset({ name: orgQuery.data.name, industry: orgQuery.data.industry });
     }
-  }, [orgQuery.data]);
+  }, [orgQuery.data, reset]);
 
   const updateMutation = useMutation({
     mutationFn: updateActiveOrganization,
@@ -45,10 +61,9 @@ export function OrgSettingsPage() {
     return <LoadingState label="Loading organization profile..." />;
   }
 
-  function handleSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
+  function onSubmit(values: OrgUpdateValues) {
     setSaved(false);
-    updateMutation.mutate({ name: name.trim(), industry: industry.trim() });
+    updateMutation.mutate({ name: values.name, industry: values.industry });
   }
 
   return (
@@ -68,7 +83,9 @@ export function OrgSettingsPage() {
         ) : null}
       </div>
 
-      {orgQuery.error ? <Alert error={orgQuery.error} /> : null}
+      {orgQuery.error ? (
+        <Alert error={orgQuery.error} onRetry={() => void orgQuery.refetch()} />
+      ) : null}
       {updateMutation.error ? <Alert error={updateMutation.error} /> : null}
       {saved ? (
         <Alert variant="success" title="Organization updated">
@@ -77,20 +94,21 @@ export function OrgSettingsPage() {
       ) : null}
 
       <form
-        onSubmit={handleSubmit}
+        onSubmit={(e) => void handleSubmit(onSubmit)(e)}
+        noValidate
         className="space-y-4 rounded-xl border border-slate-200 bg-white p-6"
       >
         <Input
           label="Organization name"
-          value={name}
           disabled={!canEdit}
-          onChange={(e) => setName(e.target.value)}
+          error={errors.name?.message}
+          {...register("name")}
         />
         <Input
           label="Industry"
-          value={industry}
           disabled={!canEdit}
-          onChange={(e) => setIndustry(e.target.value)}
+          error={errors.industry?.message}
+          {...register("industry")}
         />
         {canEdit ? (
           <Button type="submit" isLoading={updateMutation.isPending}>

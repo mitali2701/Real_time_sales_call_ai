@@ -30,7 +30,7 @@ export function AppShell() {
   });
 
   const activeOrgs = (orgsQuery.data ?? []).filter((o) => o.membership_status === "active");
-  const currentOrg = activeOrgs.find((o) => o.org_id === user?.active_org_id) ?? null;
+  const currentOrg = activeOrgs.find((o) => o.id === user?.active_org_id) ?? null;
 
   const navItems: NavItem[] = [
     { to: "/dashboard", label: "Dashboard", visible: true },
@@ -49,6 +49,7 @@ export function AppShell() {
       label: "Audit Logs",
       visible: hasPermission(user?.role, "audit:read"),
     },
+    { to: "/settings/security", label: "Security", visible: true },
   ];
 
   async function handleSwitchOrg(orgId: string) {
@@ -135,7 +136,7 @@ export function AppShell() {
                     className="appearance-none rounded-lg border border-slate-300 bg-white py-1.5 pr-8 pl-3 text-sm font-medium text-slate-800 focus:border-indigo-500 focus:outline-none"
                   >
                     {activeOrgs.map((org) => (
-                      <option key={org.org_id} value={org.org_id}>
+                      <option key={org.id} value={org.id}>
                         {org.name} ({org.role})
                       </option>
                     ))}

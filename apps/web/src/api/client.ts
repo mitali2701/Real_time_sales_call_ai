@@ -4,6 +4,27 @@ import type { ProblemDetail } from "./types";
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "/api/v1";
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
+export function buildApiUrl(
+  path: string,
+  apiBase: string = API_BASE,
+  query?: Record<string, string | number | undefined | null>,
+): string {
+  const normalizedBase = apiBase.replace(/\/+$/, "");
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  const isAbsoluteBase = /^https?:\/\//i.test(normalizedBase);
+  const url = new URL(`${normalizedBase}${normalizedPath}`, window.location.origin);
+
+  if (query) {
+    for (const [key, val] of Object.entries(query)) {
+      if (val !== undefined && val !== null && String(val).length > 0) {
+        url.searchParams.set(key, String(val));
+      }
+    }
+  }
+
+  return isAbsoluteBase ? url.toString() : url.pathname + url.search;
+}
+
 export class ApiError extends Error {
   readonly status: number;
   readonly problemType: string;
@@ -34,15 +55,7 @@ export async function apiRequest<T>(
   } = {},
 ): Promise<T> {
   const method = (options.method ?? "GET").toUpperCase();
-  const url = new URL(`${API_BASE}${path}`, window.location.origin);
-
-  if (options.query) {
-    for (const [key, val] of Object.entries(options.query)) {
-      if (val !== undefined && val !== null && String(val).length > 0) {
-        url.searchParams.set(key, String(val));
-      }
-    }
-  }
+  const targetUrl = buildApiUrl(path, API_BASE, options.query);
 
   const headers = new Headers();
   headers.set("Accept", "application/json, application/problem+json");
@@ -58,7 +71,7 @@ export async function apiRequest<T>(
 
   let response: Response;
   try {
-    response = await fetch(url.pathname + url.search, {
+    response = await fetch(targetUrl, {
       method,
       headers,
       credentials: "include",

@@ -1,6 +1,8 @@
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { LoadingState } from "../ui/LoadingState";
 import { useAuth } from "../../features/auth/auth-context";
+import { hasPermission, type Permission } from "../../lib/permissions";
+import { ForbiddenPage } from "../../pages/ForbiddenPage";
 
 export function RequireAuth() {
   const { isLoading, isAuthenticated } = useAuth();
@@ -9,7 +11,9 @@ export function RequireAuth() {
   if (isLoading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6">
-        <LoadingState label="Verifying CONVORA AI session..." />
+        <div className="w-full max-w-md">
+          <LoadingState label="Verifying CONVORA AI session..." />
+        </div>
       </div>
     );
   }
@@ -21,13 +25,25 @@ export function RequireAuth() {
   return <Outlet />;
 }
 
+export function RequirePermission({ permission }: { permission: Permission }) {
+  const { user } = useAuth();
+
+  if (!hasPermission(user?.role, permission)) {
+    return <ForbiddenPage permission={permission} />;
+  }
+
+  return <Outlet />;
+}
+
 export function PublicOnlyRoute() {
   const { isLoading, isAuthenticated } = useAuth();
 
   if (isLoading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6">
-        <LoadingState label="Checking workspace session..." />
+        <div className="w-full max-w-md">
+          <LoadingState label="Checking workspace session..." />
+        </div>
       </div>
     );
   }
