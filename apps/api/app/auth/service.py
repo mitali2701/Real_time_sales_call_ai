@@ -70,9 +70,17 @@ class AuthService:
         password_service: PasswordService,
         email_sender: EmailSender,
     ) -> None:
+        from app.core.audit import AuditService
+
         self._settings = settings
         self._password_service = password_service
         self._email_sender = email_sender
+        self._audit = AuditService(settings=settings)
+
+    async def _record_audit(self, repo: AuthRepository, event: AuditEventInput) -> None:
+        from app.core.audit import RepositoryAuditAdapter
+
+        await self._audit.record(RepositoryAuditAdapter(repo), event)
 
     async def register_owner(
         self,
@@ -104,7 +112,8 @@ class AuthService:
             # Equalize password-hashing work and never create a duplicate account (B-02).
             self._password_service.dummy_verify(password)
             org_id, _ = await repo.resolve_default_org_and_role(user_id=existing.id)
-            await repo.record_audit_event(
+            await self._record_audit(
+                repo,
                 AuditEventInput(
                     org_id=org_id,
                     actor_user_id=existing.id,
@@ -178,7 +187,8 @@ class AuthService:
             )
 
         if user_id is None:
-            await repo.record_audit_event(
+            await self._record_audit(
+                repo,
                 AuditEventInput(
                     org_id=None,
                     actor_user_id=None,
@@ -200,7 +210,8 @@ class AuthService:
             )
 
         org_id, _ = await repo.resolve_default_org_and_role(user_id=user_id)
-        await repo.record_audit_event(
+        await self._record_audit(
+            repo,
             AuditEventInput(
                 org_id=org_id,
                 actor_user_id=user_id,
@@ -236,7 +247,8 @@ class AuthService:
         user = await repo.get_user_by_email(normalized_email)
         if user is None:
             self._password_service.dummy_verify(password)
-            await repo.record_audit_event(
+            await self._record_audit(
+                repo,
                 AuditEventInput(
                     org_id=None,
                     actor_user_id=None,
@@ -255,7 +267,8 @@ class AuthService:
         password_ok = self._password_service.verify_password(user.password_hash, password)
         if not password_ok or user.email_verified_at is None:
             org_id, _ = await repo.resolve_default_org_and_role(user_id=user.id)
-            await repo.record_audit_event(
+            await self._record_audit(
+                repo,
                 AuditEventInput(
                     org_id=org_id,
                     actor_user_id=user.id,
@@ -300,7 +313,8 @@ class AuthService:
             ip_hash=ip_hash,
             user_agent_hash=ua_hash,
         )
-        await repo.record_audit_event(
+        await self._record_audit(
+            repo,
             AuditEventInput(
                 org_id=active_org_id,
                 actor_user_id=user.id,
@@ -372,7 +386,8 @@ class AuthService:
         now = datetime.now(UTC)
         ip_hash = hash_metadata(client_ip, self._settings.validated_secret_key)
         await repo.revoke_session(auth.session.id, now)
-        await repo.record_audit_event(
+        await self._record_audit(
+            repo,
             AuditEventInput(
                 org_id=auth.active_org_id,
                 actor_user_id=auth.user.id,
@@ -399,7 +414,8 @@ class AuthService:
         now = datetime.now(UTC)
         ip_hash = hash_metadata(client_ip, self._settings.validated_secret_key)
         revoked_count = await repo.revoke_all_user_sessions(user_id=auth.user.id, now=now)
-        await repo.record_audit_event(
+        await self._record_audit(
+            repo,
             AuditEventInput(
                 org_id=auth.active_org_id,
                 actor_user_id=auth.user.id,
@@ -432,7 +448,8 @@ class AuthService:
         if user is None:
             # Equalize hashing/lookup timing and never dispatch email for unknown addresses.
             self._password_service.dummy_verify(normalized_email)
-            await repo.record_audit_event(
+            await self._record_audit(
+                repo,
                 AuditEventInput(
                     org_id=None,
                     actor_user_id=None,
@@ -457,7 +474,8 @@ class AuthService:
         )
 
         org_id, _ = await repo.resolve_default_org_and_role(user_id=user.id)
-        await repo.record_audit_event(
+        await self._record_audit(
+            repo,
             AuditEventInput(
                 org_id=org_id,
                 actor_user_id=user.id,
@@ -515,7 +533,8 @@ class AuthService:
             )
 
         if user_id is None:
-            await repo.record_audit_event(
+            await self._record_audit(
+                repo,
                 AuditEventInput(
                     org_id=None,
                     actor_user_id=None,
@@ -537,7 +556,8 @@ class AuthService:
             )
 
         org_id, _ = await repo.resolve_default_org_and_role(user_id=user_id)
-        await repo.record_audit_event(
+        await self._record_audit(
+            repo,
             AuditEventInput(
                 org_id=org_id,
                 actor_user_id=user_id,

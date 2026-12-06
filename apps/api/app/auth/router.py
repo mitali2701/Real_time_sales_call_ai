@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.csrf import verify_csrf_and_origin
 from app.auth.email import EmailSender
-from app.auth.repository import AuditEventInput, AuthRepository, SqlAuthRepository
+from app.auth.repository import AuthRepository, SqlAuthRepository
 from app.auth.schemas import (
     LoginIn,
     MeOut,
@@ -22,7 +22,6 @@ from app.auth.schemas import (
 from app.auth.security import (
     PasswordService,
     extract_client_ip,
-    hash_metadata,
     hash_token,
     normalize_email,
 )
@@ -77,6 +76,15 @@ async def get_current_session(
     """Require an active, unrevoked, non-expired HttpOnly cookie session."""
     raw_sid = request.cookies.get(settings.session_cookie_name)
     auth = await service.authenticate_session(repo=repo, raw_session_id=raw_sid)
+    from app.core.tenancy import reject_forged_tenant_override_or_audit
+
+    await reject_forged_tenant_override_or_audit(
+        request=request,
+        session_org_id=auth.active_org_id,
+        actor_user_id=auth.user.id,
+        auth_repo=repo,
+        settings=settings,
+    )
     request.state.active_org_id = auth.active_org_id
     return auth
 
@@ -115,20 +123,21 @@ async def _record_rate_limit_audit(
     policy_group: str,
     client_ip: str,
 ) -> None:
-    await repo.record_audit_event(
-        AuditEventInput(
-            org_id=None,
-            actor_user_id=None,
-            action="auth.rate_limited",
-            target_type="rate_limit",
-            target_id=policy_group,
-            result="denied",
-            request_id=get_request_id(request),
-            ip_hash=hash_metadata(client_ip, settings.validated_secret_key),
-            diff_summary={"policy_group": policy_group},
-        )
+    from app.core.audit import AuditService, RepositoryAuditAdapter
+
+    await AuditService(settings=settings).record_security_event(
+        RepositoryAuditAdapter(repo),
+        org_id=None,
+        actor_user_id=None,
+        action="auth.rate_limited",
+        target_type="rate_limit",
+        target_id=policy_group,
+        result="denied",
+        request_id=get_request_id(request),
+        client_ip=client_ip,
+        diff_summary={"policy_group": policy_group},
+        auto_commit=True,
     )
-    await repo.commit()
 
 
 async def _enforce_or_audit(

@@ -19,6 +19,7 @@ from app.auth.security import (
 )
 from app.auth.service import AuthenticatedSession
 from app.config import Settings
+from app.core.audit import AuditService, RepositoryAuditAdapter
 from app.core.permissions import ROLE_PERMISSIONS
 from app.errors import ProblemError
 from app.orgs.repository import (
@@ -64,6 +65,33 @@ class OrgService:
         self._settings = settings
         self._password_service = password_service
         self._email_sender = email_sender
+        self._audit = AuditService(settings=settings)
+
+    async def _record_denied_event(
+        self,
+        *,
+        repo: OrgRepository,
+        org_id: uuid.UUID | None,
+        actor_user_id: uuid.UUID | None,
+        target_type: str,
+        target_id: str | None,
+        request_id: str,
+        client_ip: str | None,
+        reason: str,
+    ) -> None:
+        await self._audit.record_security_event(
+            RepositoryAuditAdapter(repo),
+            org_id=org_id,
+            actor_user_id=actor_user_id,
+            action="authz.denied",
+            target_type=target_type,
+            target_id=target_id,
+            result="denied",
+            request_id=request_id,
+            client_ip=client_ip,
+            diff_summary={"reason": reason},
+            auto_commit=True,
+        )
 
     async def create_organization(
         self,
@@ -100,7 +128,8 @@ class OrgService:
             industry=cleaned_industry,
             now=now,
         )
-        await repo.record_audit_event(
+        await self._audit.record(
+            RepositoryAuditAdapter(repo),
             AuditEventInput(
                 org_id=org.id,
                 actor_user_id=auth.user.id,
@@ -174,7 +203,8 @@ class OrgService:
             user_agent_hash=ua_hash,
             now=now,
         )
-        await repo.record_audit_event(
+        await self._audit.record(
+            RepositoryAuditAdapter(repo),
             AuditEventInput(
                 org_id=match.org_id,
                 actor_user_id=auth.user.id,
@@ -240,6 +270,16 @@ class OrgService:
                 )
 
         if status is not None and auth.role != "owner":
+            await self._record_denied_event(
+                repo=repo,
+                org_id=auth.active_org_id,
+                actor_user_id=auth.user.id,
+                target_type="organization",
+                target_id=str(auth.active_org_id),
+                request_id=request_id,
+                client_ip=client_ip,
+                reason="owner_required_for_org_status",
+            )
             raise _forbidden("Only an organization owner may change organization status.")
 
         if cleaned_name is None and cleaned_industry is None and status is None:
@@ -265,7 +305,8 @@ class OrgService:
             await repo.detach_org_sessions(org_id=auth.active_org_id, user_id=None, now=now)
 
         ip_hash = hash_metadata(client_ip, self._settings.validated_secret_key)
-        await repo.record_audit_event(
+        await self._audit.record(
+            RepositoryAuditAdapter(repo),
             AuditEventInput(
                 org_id=auth.active_org_id,
                 actor_user_id=auth.user.id,
@@ -328,6 +369,16 @@ class OrgService:
             raise _not_found("Organization member not found.")
 
         if auth.role != "owner" and (target.role == "owner" or new_role == "owner"):
+            await self._record_denied_event(
+                repo=repo,
+                org_id=auth.active_org_id,
+                actor_user_id=auth.user.id,
+                target_type="organization_membership",
+                target_id=str(target.id),
+                request_id=request_id,
+                client_ip=client_ip,
+                reason="owner_escalation_denied",
+            )
             raise _forbidden("Only an organization owner can assign or modify the owner role.")
 
         will_leave_owner = (
@@ -359,7 +410,8 @@ class OrgService:
             )
 
         ip_hash = hash_metadata(client_ip, self._settings.validated_secret_key)
-        await repo.record_audit_event(
+        await self._audit.record(
+            RepositoryAuditAdapter(repo),
             AuditEventInput(
                 org_id=auth.active_org_id,
                 actor_user_id=auth.user.id,
@@ -398,6 +450,16 @@ class OrgService:
             raise _not_found("Organization member not found.")
 
         if auth.role != "owner" and target.role == "owner":
+            await self._record_denied_event(
+                repo=repo,
+                org_id=auth.active_org_id,
+                actor_user_id=auth.user.id,
+                target_type="organization_membership",
+                target_id=str(target.id),
+                request_id=request_id,
+                client_ip=client_ip,
+                reason="owner_removal_denied",
+            )
             raise _forbidden("Only an organization owner can remove an owner.")
 
         if target.role == "owner" and target.status == "active":
@@ -417,7 +479,8 @@ class OrgService:
         )
 
         ip_hash = hash_metadata(client_ip, self._settings.validated_secret_key)
-        await repo.record_audit_event(
+        await self._audit.record(
+            RepositoryAuditAdapter(repo),
             AuditEventInput(
                 org_id=auth.active_org_id,
                 actor_user_id=auth.user.id,
@@ -463,6 +526,16 @@ class OrgService:
                 problem_type="validation",
             )
         if role_name == "owner" and auth.role != "owner":
+            await self._record_denied_event(
+                repo=repo,
+                org_id=auth.active_org_id,
+                actor_user_id=auth.user.id,
+                target_type="invitation",
+                target_id=None,
+                request_id=request_id,
+                client_ip=client_ip,
+                reason="owner_invitation_denied",
+            )
             raise _forbidden("Only an organization owner may invite another owner.")
 
         normalized_email = normalize_email(email)
@@ -497,7 +570,8 @@ class OrgService:
         )
 
         ip_hash = hash_metadata(client_ip, self._settings.validated_secret_key)
-        await repo.record_audit_event(
+        await self._audit.record(
+            RepositoryAuditAdapter(repo),
             AuditEventInput(
                 org_id=auth.active_org_id,
                 actor_user_id=auth.user.id,
@@ -552,7 +626,8 @@ class OrgService:
             raise _not_found("Pending invitation not found.")
 
         ip_hash = hash_metadata(client_ip, self._settings.validated_secret_key)
-        await repo.record_audit_event(
+        await self._audit.record(
+            RepositoryAuditAdapter(repo),
             AuditEventInput(
                 org_id=auth.active_org_id,
                 actor_user_id=auth.user.id,
@@ -663,7 +738,8 @@ class OrgService:
             user_agent_hash=ua_hash,
         )
 
-        await repo.record_audit_event(
+        await self._audit.record(
+            RepositoryAuditAdapter(repo),
             AuditEventInput(
                 org_id=inv.org_id,
                 actor_user_id=target_user_id,
@@ -710,7 +786,8 @@ class OrgService:
             raise _bad_request("Invitation link is invalid or has expired.")
 
         ip_hash = hash_metadata(client_ip, self._settings.validated_secret_key)
-        await repo.record_audit_event(
+        await self._audit.record(
+            RepositoryAuditAdapter(repo),
             AuditEventInput(
                 org_id=inv.org_id,
                 actor_user_id=current_auth.user.id if current_auth else None,

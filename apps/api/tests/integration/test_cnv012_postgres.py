@@ -9,12 +9,19 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from fastapi import Request
+from fastapi.testclient import TestClient
 from sqlalchemy import event, func, select, text
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import DBAPIError
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    create_async_engine,
+)
 
-from app.auth.security import hash_token
+from app.auth.email import ConsoleEmailSink
+from app.auth.security import PasswordService, hash_token
+from app.config import Settings
 from app.core.db import (
     Base,
     clear_tenant_context,
@@ -29,6 +36,9 @@ from app.core.tenancy import (
     TenantScopedRepository,
     tenant_session_scope,
 )
+from app.deps import get_db_session
+from app.main import create_app
+from app.orgs.repository import SqlOrgRepository
 
 
 def _get_migration_dsn() -> str:
@@ -240,10 +250,17 @@ def test_cnv012_postgres_catalogue_rls_and_pool_reset() -> None:
                     orgs_seen = set((await s.execute(q)).scalars().all())
                     assert orgs_seen == {org_a}, f"{spec.table_name} saw {orgs_seen}"
 
-                # TenantScopedRepository against PostgreSQL 16 returns strictly org A records.
+                # TenantScopedRepository & SqlOrgRepository on Postgres return only org A.
                 repo_a = TenantScopedRepository[Invitation](s, org_a)
                 assert [row.id for row in await repo_a.list_scoped(Invitation)] == [inv_a]
                 assert await repo_a.get_scoped_by_id(Invitation, inv_b) is None
+                org_repo_a = SqlOrgRepository(s)
+                assert [inv.id for inv in await org_repo_a.list_invitations(org_a)] == [inv_a]
+                assert (
+                    await org_repo_a.get_invitation_by_id(org_id=org_a, invitation_id=inv_b)
+                    is None
+                )
+                assert [m.user_id for m in await org_repo_a.list_members(org_a)] == [user_a]
 
                 # Cross-tenant UPDATE and DELETE touch 0 rows under Tenant A RLS.
                 upd = await s.execute(
@@ -293,3 +310,75 @@ def test_cnv012_postgres_catalogue_rls_and_pool_reset() -> None:
             await engine.dispose()
 
     asyncio.run(_run())
+
+    # 7. Verify HTTP tenant tampering returns 403 and persists durable denied audit row.
+    settings = Settings(
+        app_env="test",
+        app_base_url="https://testserver",
+        allowed_origins="https://testserver",
+        database_url=dsn,
+        secret_key=secrets.token_hex(32),
+    )
+    app = create_app(settings)
+    sink = ConsoleEmailSink()
+    app.state.email_sender = sink
+    app.state.password_service = PasswordService(time_cost=2, memory_cost=19456, parallelism=1)
+
+    hooked: set[int] = set()
+
+    async def _convora_db(request: Request) -> object:
+        engine = request.app.state.db_engine
+        if id(engine.sync_engine) not in hooked:
+            hooked.add(id(engine.sync_engine))
+            _hook_convora_role(engine)
+        factory = request.app.state.db_session_factory
+        async with session_scope(factory) as session:
+            yield session
+
+    app.dependency_overrides[get_db_session] = _convora_db  # type: ignore[assignment]
+    pid_http = os.getpid()
+    email_http = f"pg-tamper-{pid_http}@convora.example"
+    pw_http = f"pg-tamper-{secrets.token_hex(10)}"
+
+    with TestClient(app, base_url="https://testserver") as client:
+        from urllib.parse import parse_qs, urlparse
+
+        assert (
+            client.post(
+                "/api/v1/auth/register",
+                json={"email": email_http, "password": pw_http, "organization_name": "Tamper Org"},
+            ).status_code
+            == 202
+        )
+        tok = parse_qs(urlparse(sink.outbox[-1].verification_url).query)["token"][0]
+        assert client.get("/api/v1/auth/verify", params={"token": tok}).status_code == 204
+        login = client.post("/api/v1/auth/login", json={"email": email_http, "password": pw_http})
+        assert login.status_code == 200
+        active_org_id = uuid.UUID(login.json()["active_org_id"])
+        tamper_req_id = f"pg-tamper-req-{pid_http}"
+        res_tamper = client.get(
+            "/api/v1/me",
+            headers={"X-Org-Id": str(uuid.uuid4()), "X-Request-ID": tamper_req_id},
+        )
+        assert res_tamper.status_code == 403
+
+    async def _check_tamper_audit() -> None:
+        engine = create_async_engine(dsn, pool_size=1, max_overflow=0, future=True)
+        _hook_convora_role(engine)
+        factory = create_session_factory(engine)
+        try:
+            async with tenant_session_scope(factory, active_org_id) as s:
+                row = (
+                    await s.execute(
+                        text(
+                            "SELECT action, result FROM audit_logs "
+                            "WHERE request_id = :req_id LIMIT 1"
+                        ),
+                        {"req_id": tamper_req_id},
+                    )
+                ).one_or_none()
+                assert row == ("tenant.tamper", "denied")
+        finally:
+            await engine.dispose()
+
+    asyncio.run(_check_tamper_audit())

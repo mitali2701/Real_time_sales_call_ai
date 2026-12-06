@@ -14,6 +14,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.auth.repository import AuditEventInput
 from app.core.audit import (
@@ -21,6 +22,7 @@ from app.core.audit import (
     AuditResult,
     AuditService,
     AuditWriteError,
+    SqlAuditRepository,
     sanitize_audit_diff,
 )
 from tests.auth.conftest import AuthTestHarness
@@ -65,6 +67,10 @@ def test_ac17_sanitize_audit_diff_strips_secrets_tokens_content_and_pii() -> Non
         "prompt": "Summarize call",
         "email": "alice@acme.example",
         "note": f"Caller john.doe@acme.example used Bearer xyz987 and {fake_jwt}",
+        "email_verified": True,
+        "mfa_enabled": False,
+        "token_count": 3,
+        "body": "should be redacted",
         "nested": {"api_key": "sk_live_secret", "safe_flag": True},
         "deep": {"a": {"b": {"c": {"d": {"e": "too-deep"}}}}},
     }
@@ -76,6 +82,10 @@ def test_ac17_sanitize_audit_diff_strips_secrets_tokens_content_and_pii() -> Non
     assert clean["transcript"] == "[REDACTED]"
     assert clean["prompt"] == "[REDACTED]"
     assert clean["email"] == "[REDACTED]"
+    assert clean["body"] == "[REDACTED]"
+    assert clean["email_verified"] is True
+    assert clean["mfa_enabled"] is False
+    assert clean["token_count"] == 3
     assert clean["nested"]["api_key"] == "[REDACTED]"
     assert clean["nested"]["safe_flag"] is True
     assert "john.doe@acme.example" not in clean["note"]
@@ -213,6 +223,61 @@ def test_ac17_audit_service_event_categories_and_fail_closed(
     )
     assert res is None
 
+    # Savepoint test: non-critical SqlAuditRepository failure must NOT call outer session.rollback()
+    class _FakeSavepoint:
+        def __init__(self) -> None:
+            self.rolled_back = False
+
+        async def __aenter__(self) -> _FakeSavepoint:
+            return self
+
+        async def __aexit__(self, exc_type: object, exc: object, tb: object) -> bool:
+            if exc_type is not None:
+                self.rolled_back = True
+            return False
+
+    sp_ref: list[_FakeSavepoint] = []
+
+    class _SavepointOnlySession:
+        def __init__(self) -> None:
+            self.outer_rollbacks = 0
+
+        def begin_nested(self) -> _FakeSavepoint:
+            sp = _FakeSavepoint()
+            sp_ref.append(sp)
+            return sp
+
+        async def execute(self, *_args: object, **_kwargs: object) -> object:
+            raise SQLAlchemyError("simulated audit failure")
+
+        async def rollback(self) -> None:
+            self.outer_rollbacks += 1
+
+        async def commit(self) -> None:
+            return None
+
+    fake_sess = _SavepointOnlySession()
+    sql_repo = SqlAuditRepository(fake_sess)  # type: ignore[arg-type]
+    non_critical_res = asyncio.run(
+        svc.record(
+            sql_repo,
+            AuditEventInput(
+                org_id=None,
+                actor_user_id=actor_id,
+                action="diagnostic.ping",
+                target_type="system",
+                target_id="savepoint-test",
+                result="success",
+                request_id="req-sp-1",
+                ip_hash=None,
+            ),
+            critical=False,
+        )
+    )
+    assert non_critical_res is None
+    assert fake_sess.outer_rollbacks == 0
+    assert sp_ref and sp_ref[0].rolled_back is True
+
 
 def test_ac17_audit_logs_http_endpoint_rbac_pagination_and_isolation(
     auth_harness: AuthTestHarness,
@@ -255,9 +320,11 @@ def test_ac17_audit_logs_http_endpoint_rbac_pagination_and_isolation(
         == 200
     )
 
-    # Sales lacks audit:read -> 403
+    # Sales lacks audit:read -> 403, and denial is durably audited.
     assert sales_client.get("/api/v1/audit-logs").status_code == 403
     assert auth_harness.new_client().get("/api/v1/audit-logs").status_code == 401
+    denied_logs = owner_a.get("/api/v1/audit-logs", params={"result": "denied"}).json()["items"]
+    assert any(item["action"] == "authz.denied" for item in denied_logs)
 
     # Owner A reads paginated audit logs with zero secrets/emails/passwords in details
     p1 = owner_a.get("/api/v1/audit-logs", params={"limit": 2})

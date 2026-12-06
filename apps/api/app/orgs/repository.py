@@ -20,6 +20,7 @@ from app.core.models import (
     Session,
     User,
 )
+from app.core.tenancy import TenantScopedRepository
 
 
 @dataclass(frozen=True, slots=True)
@@ -252,6 +253,12 @@ class SqlOrgRepository:
         self._session = session
         self._auth_audit = SqlAuthRepository(session)
 
+    def _members_repo(self, org_id: uuid.UUID) -> TenantScopedRepository[OrganizationMembership]:
+        return TenantScopedRepository[OrganizationMembership](self._session, org_id)
+
+    def _invites_repo(self, org_id: uuid.UUID) -> TenantScopedRepository[Invitation]:
+        return TenantScopedRepository[Invitation](self._session, org_id)
+
     async def create_organization_with_owner(
         self,
         *,
@@ -264,7 +271,7 @@ class SqlOrgRepository:
         self._session.add(org)
         await self._session.flush()
 
-        await set_tenant_context(self._session, org.id)
+        scoped_members = self._members_repo(org.id)
         owner_role = (
             await self._session.execute(select(Role).where(Role.name == "owner"))
         ).scalar_one()
@@ -274,8 +281,7 @@ class SqlOrgRepository:
             role_id=owner_role.id,
             status="active",
         )
-        self._session.add(membership)
-        await self._session.flush()
+        await scoped_members.add_scoped(membership)
         return _to_org_record(org)
 
     async def list_user_organizations(self, user_id: uuid.UUID) -> list[UserOrgMembershipRecord]:
@@ -332,13 +338,14 @@ class SqlOrgRepository:
         return _to_org_record(row)
 
     async def list_members(self, org_id: uuid.UUID) -> list[OrgMemberRecord]:
-        await set_tenant_context(self._session, org_id)
-        stmt = (
+        scoped = self._members_repo(org_id)
+        await scoped.ensure_rls_context()
+        stmt = scoped.scope_query(
+            OrganizationMembership,
             select(OrganizationMembership, User.email, Role.name)
             .join(User, User.id == OrganizationMembership.user_id)
             .join(Role, Role.id == OrganizationMembership.role_id)
-            .where(OrganizationMembership.org_id == org_id)
-            .order_by(OrganizationMembership.created_at.asc())
+            .order_by(OrganizationMembership.created_at.asc()),
         )
         rows = (await self._session.execute(stmt)).all()
         return [
@@ -358,15 +365,14 @@ class SqlOrgRepository:
     async def get_member(
         self, *, org_id: uuid.UUID, member_id: uuid.UUID
     ) -> OrgMemberRecord | None:
-        await set_tenant_context(self._session, org_id)
-        stmt = (
+        scoped = self._members_repo(org_id)
+        await scoped.ensure_rls_context()
+        stmt = scoped.scope_query(
+            OrganizationMembership,
             select(OrganizationMembership, User.email, Role.name)
             .join(User, User.id == OrganizationMembership.user_id)
             .join(Role, Role.id == OrganizationMembership.role_id)
-            .where(
-                OrganizationMembership.org_id == org_id,
-                OrganizationMembership.id == member_id,
-            )
+            .where(OrganizationMembership.id == member_id),
         )
         row = (await self._session.execute(stmt)).one_or_none()
         if row is None:
@@ -386,15 +392,14 @@ class SqlOrgRepository:
     async def get_member_by_user(
         self, *, org_id: uuid.UUID, user_id: uuid.UUID
     ) -> OrgMemberRecord | None:
-        await set_tenant_context(self._session, org_id)
-        stmt = (
+        scoped = self._members_repo(org_id)
+        await scoped.ensure_rls_context()
+        stmt = scoped.scope_query(
+            OrganizationMembership,
             select(OrganizationMembership, User.email, Role.name)
             .join(User, User.id == OrganizationMembership.user_id)
             .join(Role, Role.id == OrganizationMembership.role_id)
-            .where(
-                OrganizationMembership.org_id == org_id,
-                OrganizationMembership.user_id == user_id,
-            )
+            .where(OrganizationMembership.user_id == user_id),
         )
         row = (await self._session.execute(stmt)).one_or_none()
         if row is None:
@@ -412,15 +417,16 @@ class SqlOrgRepository:
         )
 
     async def count_active_owners(self, org_id: uuid.UUID) -> int:
-        await set_tenant_context(self._session, org_id)
-        stmt = (
+        scoped = self._members_repo(org_id)
+        await scoped.ensure_rls_context()
+        stmt = scoped.scope_query(
+            OrganizationMembership,
             select(func.count(OrganizationMembership.id))
             .join(Role, Role.id == OrganizationMembership.role_id)
             .where(
-                OrganizationMembership.org_id == org_id,
                 OrganizationMembership.status == "active",
                 Role.name == "owner",
-            )
+            ),
         )
         return int((await self._session.execute(stmt)).scalar_one())
 
@@ -433,12 +439,13 @@ class SqlOrgRepository:
         status: str | None,
         now: datetime,
     ) -> OrgMemberRecord | None:
-        await set_tenant_context(self._session, org_id)
+        scoped = self._members_repo(org_id)
+        await scoped.ensure_rls_context()
         row = (
             await self._session.execute(
-                select(OrganizationMembership).where(
-                    OrganizationMembership.org_id == org_id,
-                    OrganizationMembership.id == member_id,
+                scoped.scope_query(
+                    OrganizationMembership,
+                    select(OrganizationMembership).where(OrganizationMembership.id == member_id),
                 )
             )
         ).scalar_one_or_none()
@@ -456,10 +463,11 @@ class SqlOrgRepository:
         return await self.get_member(org_id=org_id, member_id=member_id)
 
     async def remove_member(self, *, org_id: uuid.UUID, member_id: uuid.UUID) -> bool:
-        await set_tenant_context(self._session, org_id)
+        scoped = self._members_repo(org_id)
+        await scoped.ensure_rls_context()
         res = await self._session.execute(
             delete(OrganizationMembership).where(
-                OrganizationMembership.org_id == org_id,
+                OrganizationMembership.org_id == scoped.org_id,
                 OrganizationMembership.id == member_id,
             )
         )
@@ -484,13 +492,14 @@ class SqlOrgRepository:
         return int(getattr(res, "rowcount", 0) or 0)
 
     async def list_invitations(self, org_id: uuid.UUID) -> list[InvitationRecord]:
-        await set_tenant_context(self._session, org_id)
-        stmt = (
+        scoped = self._invites_repo(org_id)
+        await scoped.ensure_rls_context()
+        stmt = scoped.scope_query(
+            Invitation,
             select(Invitation, Organization.name, Role.name)
             .join(Organization, Organization.id == Invitation.org_id)
             .join(Role, Role.id == Invitation.role_id)
-            .where(Invitation.org_id == org_id)
-            .order_by(Invitation.created_at.desc())
+            .order_by(Invitation.created_at.desc()),
         )
         rows = (await self._session.execute(stmt)).all()
         return [
@@ -514,12 +523,14 @@ class SqlOrgRepository:
     async def get_invitation_by_id(
         self, *, org_id: uuid.UUID, invitation_id: uuid.UUID
     ) -> InvitationRecord | None:
-        await set_tenant_context(self._session, org_id)
-        stmt = (
+        scoped = self._invites_repo(org_id)
+        await scoped.ensure_rls_context()
+        stmt = scoped.scope_query(
+            Invitation,
             select(Invitation, Organization.name, Role.name)
             .join(Organization, Organization.id == Invitation.org_id)
             .join(Role, Role.id == Invitation.role_id)
-            .where(Invitation.org_id == org_id, Invitation.id == invitation_id)
+            .where(Invitation.id == invitation_id),
         )
         row = (await self._session.execute(stmt)).one_or_none()
         if row is None:
@@ -543,12 +554,13 @@ class SqlOrgRepository:
     async def has_pending_invitation(
         self, *, org_id: uuid.UUID, email: str, now: datetime
     ) -> bool:
-        await set_tenant_context(self._session, org_id)
+        scoped = self._invites_repo(org_id)
+        await scoped.ensure_rls_context()
         # Expire stale pending invitations first so re-inviting works cleanly.
         await self._session.execute(
             update(Invitation)
             .where(
-                Invitation.org_id == org_id,
+                Invitation.org_id == scoped.org_id,
                 Invitation.email == email,
                 Invitation.status == "pending",
                 Invitation.expires_at <= now,
@@ -557,11 +569,13 @@ class SqlOrgRepository:
         )
         active = (
             await self._session.execute(
-                select(Invitation.id).where(
-                    Invitation.org_id == org_id,
-                    Invitation.email == email,
-                    Invitation.status == "pending",
-                    Invitation.expires_at > now,
+                scoped.scope_query(
+                    Invitation,
+                    select(Invitation.id).where(
+                        Invitation.email == email,
+                        Invitation.status == "pending",
+                        Invitation.expires_at > now,
+                    ),
                 )
             )
         ).scalar_one_or_none()
@@ -577,7 +591,8 @@ class SqlOrgRepository:
         invited_by: uuid.UUID,
         expires_at: datetime,
     ) -> InvitationRecord:
-        await set_tenant_context(self._session, org_id)
+        scoped = self._invites_repo(org_id)
+        await scoped.ensure_rls_context()
         role_id = (
             await self._session.execute(select(Role.id).where(Role.name == role_name))
         ).scalar_one()
@@ -590,8 +605,7 @@ class SqlOrgRepository:
             invited_by=invited_by,
             expires_at=expires_at,
         )
-        self._session.add(inv)
-        await self._session.flush()
+        await scoped.add_scoped(inv)
         created = await self.get_invitation_by_id(org_id=org_id, invitation_id=inv.id)
         if created is None:
             raise RuntimeError("Failed to reload created invitation.")
@@ -600,11 +614,12 @@ class SqlOrgRepository:
     async def revoke_invitation(
         self, *, org_id: uuid.UUID, invitation_id: uuid.UUID
     ) -> InvitationRecord | None:
-        await set_tenant_context(self._session, org_id)
+        scoped = self._invites_repo(org_id)
+        await scoped.ensure_rls_context()
         stmt = (
             update(Invitation)
             .where(
-                Invitation.org_id == org_id,
+                Invitation.org_id == scoped.org_id,
                 Invitation.id == invitation_id,
                 Invitation.status == "pending",
             )
@@ -628,12 +643,14 @@ class SqlOrgRepository:
         ).scalar_one_or_none()
         if org_id is None:
             return None
-        await set_tenant_context(self._session, org_id)
-        stmt = (
+        scoped = self._invites_repo(org_id)
+        await scoped.ensure_rls_context()
+        stmt = scoped.scope_query(
+            Invitation,
             select(Invitation, Organization.name, Role.name)
             .join(Organization, Organization.id == Invitation.org_id)
             .join(Role, Role.id == Invitation.role_id)
-            .where(Invitation.org_id == org_id, Invitation.token_hash == token_hash)
+            .where(Invitation.token_hash == token_hash),
         )
         row = (await self._session.execute(stmt)).one_or_none()
         if row is None:
@@ -664,11 +681,13 @@ class SqlOrgRepository:
         invited_by: uuid.UUID | None,
         now: datetime,
     ) -> bool:
-        await set_tenant_context(self._session, org_id)
+        scoped_invites = self._invites_repo(org_id)
+        scoped_members = self._members_repo(org_id)
+        await scoped_invites.ensure_rls_context()
         claim = (
             update(Invitation)
             .where(
-                Invitation.org_id == org_id,
+                Invitation.org_id == scoped_invites.org_id,
                 Invitation.token_hash == token_hash,
                 Invitation.status == "pending",
                 Invitation.expires_at > now,
@@ -682,9 +701,11 @@ class SqlOrgRepository:
 
         existing = (
             await self._session.execute(
-                select(OrganizationMembership).where(
-                    OrganizationMembership.org_id == org_id,
-                    OrganizationMembership.user_id == user_id,
+                scoped_members.scope_query(
+                    OrganizationMembership,
+                    select(OrganizationMembership).where(
+                        OrganizationMembership.user_id == user_id,
+                    ),
                 )
             )
         ).scalar_one_or_none()
@@ -692,8 +713,9 @@ class SqlOrgRepository:
             existing.role_id = role_id
             existing.status = "active"
             existing.updated_at = now
+            await self._session.flush()
         else:
-            self._session.add(
+            await scoped_members.add_scoped(
                 OrganizationMembership(
                     org_id=org_id,
                     user_id=user_id,
@@ -702,17 +724,17 @@ class SqlOrgRepository:
                     invited_by=invited_by,
                 )
             )
-        await self._session.flush()
         return True
 
     async def claim_invitation_rejection(
         self, *, org_id: uuid.UUID, token_hash: str, now: datetime
     ) -> bool:
-        await set_tenant_context(self._session, org_id)
+        scoped = self._invites_repo(org_id)
+        await scoped.ensure_rls_context()
         claim = (
             update(Invitation)
             .where(
-                Invitation.org_id == org_id,
+                Invitation.org_id == scoped.org_id,
                 Invitation.token_hash == token_hash,
                 Invitation.status == "pending",
                 Invitation.expires_at > now,

@@ -31,8 +31,28 @@ logger = logging.getLogger("convora.audit")
 
 AuditResult = Literal["success", "failure", "denied"]
 
-_SENSITIVE_KEY_MARKERS: tuple[str, ...] = (
+_SAFE_METADATA_KEYS: frozenset[str] = frozenset(
+    {
+        "email_verified",
+        "email_verified_at",
+        "mfa_enabled",
+        "mfa_required",
+        "mfa_verified",
+        "recovery_codes_issued",
+        "token_count",
+        "token_purpose",
+        "request_id",
+        "target_type",
+        "role_name",
+        "previous_role",
+        "old_role",
+        "new_role",
+    }
+)
+
+_SENSITIVE_SUBSTRING_MARKERS: tuple[str, ...] = (
     "password",
+    "passwd",
     "secret",
     "token",
     "api_key",
@@ -42,18 +62,22 @@ _SENSITIVE_KEY_MARKERS: tuple[str, ...] = (
     "credential",
     "private_key",
     "transcript",
-    "audio",
-    "prompt",
-    "content",
-    "body",
-    "message",
-    "raw_",
-    "ssn",
-    "email",
-    "phone",
-    "address",
-    "bearer",
     "signature",
+)
+
+_SENSITIVE_EXACT_TOKENS: frozenset[str] = frozenset(
+    {
+        "audio",
+        "prompt",
+        "content",
+        "body",
+        "message",
+        "ssn",
+        "email",
+        "phone",
+        "address",
+        "bearer",
+    }
 )
 
 _EMAIL_VALUE_PATTERN = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
@@ -62,6 +86,8 @@ _JWT_VALUE_PATTERN = re.compile(r"\beyJ[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+(?:\.[A-Z
 
 _SECURITY_CRITICAL_PREFIXES: tuple[str, ...] = (
     "auth.",
+    "authz.",
+    "tenant.",
     "role.",
     "org.",
     "consent.",
@@ -106,7 +132,14 @@ def is_security_critical_action(action: str) -> bool:
 
 def _is_sensitive_key(key: str) -> bool:
     lowered = key.strip().lower()
-    return any(marker in lowered for marker in _SENSITIVE_KEY_MARKERS)
+    if lowered in _SAFE_METADATA_KEYS:
+        return False
+    if lowered.startswith("raw_"):
+        return True
+    if any(marker in lowered for marker in _SENSITIVE_SUBSTRING_MARKERS):
+        return True
+    tokens = {tok for tok in re.split(r"[^a-z0-9]+", lowered) if tok}
+    return bool(tokens & _SENSITIVE_EXACT_TOKENS)
 
 
 def _sanitize_value(value: Any, *, depth: int) -> Any:
@@ -195,50 +228,50 @@ class SqlAuditRepository:
     async def append_event(self, event: AuditEventInput) -> int:
         clean_diff = sanitize_audit_diff(event.diff_summary)
         try:
-            if event.org_id is not None:
-                scoped = TenantScopedRepository[AuditLog](self._session, event.org_id)
-                row = AuditLog(
-                    org_id=event.org_id,
-                    actor_user_id=event.actor_user_id,
-                    action=event.action,
-                    target_type=event.target_type,
-                    target_id=event.target_id,
-                    result=event.result,
-                    request_id=event.request_id,
-                    ip_hash=event.ip_hash,
-                    diff_summary=clean_diff,
-                )
-                await scoped.add_scoped(row)
-                return int(row.id)
+            async with self._session.begin_nested():
+                if event.org_id is not None:
+                    scoped = TenantScopedRepository[AuditLog](self._session, event.org_id)
+                    row = AuditLog(
+                        org_id=event.org_id,
+                        actor_user_id=event.actor_user_id,
+                        action=event.action,
+                        target_type=event.target_type,
+                        target_id=event.target_id,
+                        result=event.result,
+                        request_id=event.request_id,
+                        ip_hash=event.ip_hash,
+                        diff_summary=clean_diff,
+                    )
+                    await scoped.add_scoped(row)
+                    return int(row.id)
 
-            new_id: Any = (
-                await self._session.execute(
-                    text(
-                        "SELECT convora_record_global_audit("
-                        "CAST(:actor_user_id AS uuid), "
-                        "CAST(:action AS varchar), "
-                        "CAST(:target_type AS varchar), "
-                        "CAST(:target_id AS varchar), "
-                        "CAST(:result AS varchar), "
-                        "CAST(:request_id AS varchar), "
-                        "CAST(:ip_hash AS varchar), "
-                        "CAST(:diff_summary AS jsonb))"
-                    ),
-                    {
-                        "actor_user_id": event.actor_user_id,
-                        "action": event.action,
-                        "target_type": event.target_type,
-                        "target_id": event.target_id,
-                        "result": event.result,
-                        "request_id": event.request_id,
-                        "ip_hash": event.ip_hash,
-                        "diff_summary": json.dumps(clean_diff),
-                    },
-                )
-            ).scalar_one()
-            return int(new_id) if new_id is not None else 0
+                new_id: Any = (
+                    await self._session.execute(
+                        text(
+                            "SELECT convora_record_global_audit("
+                            "CAST(:actor_user_id AS uuid), "
+                            "CAST(:action AS varchar), "
+                            "CAST(:target_type AS varchar), "
+                            "CAST(:target_id AS varchar), "
+                            "CAST(:result AS varchar), "
+                            "CAST(:request_id AS varchar), "
+                            "CAST(:ip_hash AS varchar), "
+                            "CAST(:diff_summary AS jsonb))"
+                        ),
+                        {
+                            "actor_user_id": event.actor_user_id,
+                            "action": event.action,
+                            "target_type": event.target_type,
+                            "target_id": event.target_id,
+                            "result": event.result,
+                            "request_id": event.request_id,
+                            "ip_hash": event.ip_hash,
+                            "diff_summary": json.dumps(clean_diff),
+                        },
+                    )
+                ).scalar_one()
+                return int(new_id) if new_id is not None else 0
         except SQLAlchemyError as exc:
-            await self._session.rollback()
             raise AuditWriteError() from exc
 
     async def list_events(
@@ -293,6 +326,42 @@ class SqlAuditRepository:
 
     async def commit(self) -> None:
         await self._session.commit()
+
+
+class _AuditSinkProtocol(Protocol):
+    async def record_audit_event(self, event: AuditEventInput) -> None: ...
+    async def commit(self) -> None: ...
+
+
+class RepositoryAuditAdapter:
+    """Adapt AuthRepository/OrgRepository audit methods cleanly into AuditRepository."""
+
+    def __init__(self, repo: _AuditSinkProtocol) -> None:
+        self._repo = repo
+
+    async def append_event(self, event: AuditEventInput) -> int:
+        try:
+            await self._repo.record_audit_event(event)
+        except AuditWriteError:
+            raise
+        except SQLAlchemyError as exc:
+            raise AuditWriteError() from exc
+        return 0
+
+    async def list_events(
+        self,
+        *,
+        org_id: uuid.UUID,
+        action: str | None = None,
+        result: AuditResult | None = None,
+        actor_user_id: uuid.UUID | None = None,
+        before_id: int | None = None,
+        limit: int = 50,
+    ) -> tuple[list[AuditRecord], int | None]:
+        return [], None
+
+    async def commit(self) -> None:
+        await self._repo.commit()
 
 
 class AuditService:
