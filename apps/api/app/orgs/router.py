@@ -134,6 +134,8 @@ async def switch_org(
         role=role_name,
         csrf_token=new_csrf,
         expires_at=expires_at,
+        mfa_required=False,
+        mfa_verified=auth.session.mfa_verified_at is not None,
     )
 
 
@@ -404,11 +406,11 @@ async def remove_org_member(
     responses={401: {"description": "Authentication required"}, 403: {"description": "Forbidden"}},
 )
 async def list_org_invitations(
-    auth: AuthenticatedSession = Depends(require_permission("users:read")),
+    auth: AuthenticatedSession = Depends(require_permission("users:write")),
     org_repo: OrgRepository = Depends(get_org_repository),
     org_service: OrgService = Depends(get_org_service),
 ) -> list[InvitationOut]:
-    """List invitations for the active organization (requires users:read)."""
+    """List invitations for the active organization (requires users:write per Section 6.4)."""
     invs = await org_service.list_invitations(repo=org_repo, org_id=_active_org_id(auth))
     return [
         InvitationOut(
@@ -526,6 +528,12 @@ async def accept_invitation(
     settings: Settings = Depends(get_app_settings),
 ) -> SessionOut:
     """Accept a single-use invitation token and establish session for the invited org."""
+    if current_auth is not None:
+        verify_csrf_and_origin(
+            request,
+            expected_csrf_hash=current_auth.session.csrf_token_hash,
+            settings=settings,
+        )
     client_ip = _resolved_ip(request, settings)
     decision = await limiter.enforce(
         [
@@ -552,6 +560,8 @@ async def accept_invitation(
         role=role_name,
         csrf_token=csrf_tok,
         expires_at=sess.expires_at,
+        mfa_required=sess.mfa_pending,
+        mfa_verified=sess.mfa_verified_at is not None,
     )
 
 
@@ -574,6 +584,12 @@ async def reject_invitation(
     settings: Settings = Depends(get_app_settings),
 ) -> Response:
     """Decline a pending invitation token safely."""
+    if current_auth is not None:
+        verify_csrf_and_origin(
+            request,
+            expected_csrf_hash=current_auth.session.csrf_token_hash,
+            settings=settings,
+        )
     client_ip = _resolved_ip(request, settings)
     decision = await limiter.enforce(
         [

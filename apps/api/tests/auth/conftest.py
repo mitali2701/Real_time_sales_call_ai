@@ -831,6 +831,7 @@ class InMemoryOrgRepository:
         ip_hash: str | None,
         user_agent_hash: str | None,
         now: datetime,
+        mfa_verified_at: datetime | None = None,
     ) -> datetime:
         await self._auth.revoke_session(old_session_id, now)
         sess = await self._auth.create_session(
@@ -842,6 +843,7 @@ class InMemoryOrgRepository:
             expires_at=expires_at,
             ip_hash=ip_hash,
             user_agent_hash=user_agent_hash,
+            mfa_verified_at=mfa_verified_at,
         )
         return sess.expires_at
 

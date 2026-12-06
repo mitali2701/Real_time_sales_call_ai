@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.csrf import verify_csrf_and_origin
 from app.auth.repository import AuditEventInput, AuthRepository
 from app.auth.router import (
+    _enforce_or_audit,
     _resolved_ip,
     _set_session_cookie,
     get_auth_repository,
@@ -41,6 +42,7 @@ from app.auth.security import (
 )
 from app.auth.service import AuthenticatedSession
 from app.config import Settings
+from app.core.audit import AuditService, RepositoryAuditAdapter
 from app.core.models import MfaCredential, Session
 from app.core.rate_limit import (
     RateLimitService,
@@ -505,6 +507,10 @@ class MfaService:
 
     def __init__(self, *, settings: Settings) -> None:
         self._settings = settings
+        self._audit = AuditService(settings=settings)
+
+    async def _record_audit(self, auth_repo: AuthRepository, event: AuditEventInput) -> None:
+        await self._audit.record(RepositoryAuditAdapter(auth_repo), event)
 
     async def get_status(
         self,
@@ -553,7 +559,8 @@ class MfaService:
             key_id=key_id,
             now=now,
         )
-        await auth_repo.record_audit_event(
+        await self._record_audit(
+            auth_repo,
             AuditEventInput(
                 org_id=auth.active_org_id,
                 actor_user_id=auth.user.id,
@@ -564,7 +571,7 @@ class MfaService:
                 request_id=request_id,
                 ip_hash=hash_metadata(client_ip, self._settings.validated_secret_key),
                 diff_summary={"key_id": key_id},
-            )
+            ),
         )
         await auth_repo.commit()
         uri = pyotp.TOTP(raw_secret).provisioning_uri(
@@ -607,6 +614,21 @@ class MfaService:
         )
         step = _matching_totp_step(secret, code, now=now)
         if step is None:
+            await self._record_audit(
+                auth_repo,
+                AuditEventInput(
+                    org_id=auth.active_org_id,
+                    actor_user_id=auth.user.id,
+                    action="auth.mfa.confirm",
+                    target_type="user",
+                    target_id=str(auth.user.id),
+                    result="failure",
+                    request_id=request_id,
+                    ip_hash=hash_metadata(client_ip, self._settings.validated_secret_key),
+                    diff_summary={},
+                ),
+            )
+            await auth_repo.commit()
             raise MfaChallengeError("Invalid 6-digit verification code for enrollment.")
 
         recovery_codes = generate_recovery_codes(10)
@@ -620,7 +642,8 @@ class MfaService:
             now=now,
         )
         await mfa_repo.mark_session_step_up(session_id=auth.session.id, now=now)
-        await auth_repo.record_audit_event(
+        await self._record_audit(
+            auth_repo,
             AuditEventInput(
                 org_id=auth.active_org_id,
                 actor_user_id=auth.user.id,
@@ -631,7 +654,7 @@ class MfaService:
                 request_id=request_id,
                 ip_hash=hash_metadata(client_ip, self._settings.validated_secret_key),
                 diff_summary={"recovery_codes_issued": len(recovery_codes)},
-            )
+            ),
         )
         await auth_repo.commit()
         return recovery_codes
@@ -686,7 +709,8 @@ class MfaService:
                 now=now,
             )
         except MfaChallengeError:
-            await auth_repo.record_audit_event(
+            await self._record_audit(
+                auth_repo,
                 AuditEventInput(
                     org_id=auth.active_org_id,
                     actor_user_id=auth.user.id,
@@ -697,7 +721,7 @@ class MfaService:
                     request_id=request_id,
                     ip_hash=ip_hash,
                     diff_summary={},
-                )
+                ),
             )
             await auth_repo.commit()
             raise
@@ -710,7 +734,8 @@ class MfaService:
             new_csrf_token_hash=hash_token(new_csrf),
             now=now,
         )
-        await auth_repo.record_audit_event(
+        await self._record_audit(
+            auth_repo,
             AuditEventInput(
                 org_id=auth.active_org_id,
                 actor_user_id=auth.user.id,
@@ -721,7 +746,7 @@ class MfaService:
                 request_id=request_id,
                 ip_hash=ip_hash,
                 diff_summary={"method": method},
-            )
+            ),
         )
         await auth_repo.commit()
         return new_raw_sid, new_csrf
@@ -738,14 +763,33 @@ class MfaService:
     ) -> None:
         now = datetime.now(UTC)
         ip_hash = hash_metadata(client_ip, self._settings.validated_secret_key)
-        method = await self._verify_second_factor(
-            mfa_repo=mfa_repo,
-            user_id=auth.user.id,
-            code=code,
-            now=now,
-        )
+        try:
+            method = await self._verify_second_factor(
+                mfa_repo=mfa_repo,
+                user_id=auth.user.id,
+                code=code,
+                now=now,
+            )
+        except MfaChallengeError:
+            await self._record_audit(
+                auth_repo,
+                AuditEventInput(
+                    org_id=auth.active_org_id,
+                    actor_user_id=auth.user.id,
+                    action="auth.mfa.step_up",
+                    target_type="session",
+                    target_id=str(auth.session.id),
+                    result="failure",
+                    request_id=request_id,
+                    ip_hash=ip_hash,
+                    diff_summary={},
+                ),
+            )
+            await auth_repo.commit()
+            raise
         await mfa_repo.mark_session_step_up(session_id=auth.session.id, now=now)
-        await auth_repo.record_audit_event(
+        await self._record_audit(
+            auth_repo,
             AuditEventInput(
                 org_id=auth.active_org_id,
                 actor_user_id=auth.user.id,
@@ -756,7 +800,7 @@ class MfaService:
                 request_id=request_id,
                 ip_hash=ip_hash,
                 diff_summary={"method": method},
-            )
+            ),
         )
         await auth_repo.commit()
 
@@ -788,7 +832,8 @@ class MfaService:
             recovery_code_hashes=hashes_list,
             now=now,
         )
-        await auth_repo.record_audit_event(
+        await self._record_audit(
+            auth_repo,
             AuditEventInput(
                 org_id=auth.active_org_id,
                 actor_user_id=auth.user.id,
@@ -799,7 +844,7 @@ class MfaService:
                 request_id=request_id,
                 ip_hash=hash_metadata(client_ip, self._settings.validated_secret_key),
                 diff_summary={"recovery_codes_issued": len(codes)},
-            )
+            ),
         )
         await auth_repo.commit()
         return codes
@@ -818,7 +863,8 @@ class MfaService:
             auth=auth, auth_repo=auth_repo, settings=self._settings, now=now
         )
         await mfa_repo.delete_credential(auth.user.id)
-        await auth_repo.record_audit_event(
+        await self._record_audit(
+            auth_repo,
             AuditEventInput(
                 org_id=auth.active_org_id,
                 actor_user_id=auth.user.id,
@@ -829,7 +875,7 @@ class MfaService:
                 request_id=request_id,
                 ip_hash=hash_metadata(client_ip, self._settings.validated_secret_key),
                 diff_summary={},
-            )
+            ),
         )
         await auth_repo.commit()
 
@@ -865,11 +911,17 @@ async def verify_mfa_challenge(
         request, expected_csrf_hash=auth.session.csrf_token_hash, settings=settings
     )
     client_ip = _resolved_ip(request, settings)
-    decision = await limiter.enforce(
-        [
+    decision = await _enforce_or_audit(
+        checks=[
             ("auth_mfa_verify", "ip", client_ip),
             ("auth_mfa_verify", "user", str(auth.user.id)),
-        ]
+        ],
+        policy_group="auth_mfa_verify",
+        request=request,
+        settings=settings,
+        limiter=limiter,
+        repo=auth_repo,
+        client_ip=client_ip,
     )
     raw_sid, csrf_tok = await mfa_service.verify_login_challenge(
         mfa_repo=mfa_repo,
@@ -943,11 +995,17 @@ async def confirm_my_mfa(
         request, expected_csrf_hash=auth.session.csrf_token_hash, settings=settings
     )
     client_ip = _resolved_ip(request, settings)
-    decision = await limiter.enforce(
-        [
+    decision = await _enforce_or_audit(
+        checks=[
             ("auth_mfa_verify", "ip", client_ip),
             ("auth_mfa_verify", "user", str(auth.user.id)),
-        ]
+        ],
+        policy_group="auth_mfa_verify",
+        request=request,
+        settings=settings,
+        limiter=limiter,
+        repo=auth_repo,
+        client_ip=client_ip,
     )
     codes = await mfa_service.confirm_enrollment(
         mfa_repo=mfa_repo,
@@ -978,11 +1036,17 @@ async def step_up_my_mfa(
         request, expected_csrf_hash=auth.session.csrf_token_hash, settings=settings
     )
     client_ip = _resolved_ip(request, settings)
-    decision = await limiter.enforce(
-        [
+    decision = await _enforce_or_audit(
+        checks=[
             ("auth_mfa_verify", "ip", client_ip),
             ("auth_mfa_verify", "user", str(auth.user.id)),
-        ]
+        ],
+        policy_group="auth_mfa_verify",
+        request=request,
+        settings=settings,
+        limiter=limiter,
+        repo=auth_repo,
+        client_ip=client_ip,
     )
     await mfa_service.step_up(
         mfa_repo=mfa_repo,

@@ -9,13 +9,18 @@ export function LoadingState({ label = "Loading..." }: LoadingStateProps) {
     <div
       role="status"
       aria-live="polite"
-      className="flex flex-col items-center justify-center gap-3 rounded-xl border border-slate-200 bg-white p-8 text-center"
+      className="space-y-4 rounded-xl border border-slate-200 bg-white p-6"
     >
-      <div
-        aria-hidden="true"
-        className="h-7 w-7 animate-spin rounded-full border-3 border-indigo-200 border-t-indigo-600"
-      />
-      <p className="text-sm font-medium text-slate-600">{label}</p>
+      <div className="flex items-center justify-between gap-4">
+        <div className="h-5 w-44 animate-pulse rounded bg-slate-200" />
+        <div className="h-5 w-20 animate-pulse rounded-full bg-slate-200" />
+      </div>
+      <div className="space-y-2.5">
+        <div className="h-3.5 w-full animate-pulse rounded bg-slate-100" />
+        <div className="h-3.5 w-5/6 animate-pulse rounded bg-slate-100" />
+        <div className="h-3.5 w-2/3 animate-pulse rounded bg-slate-100" />
+      </div>
+      <p className="text-xs font-medium text-slate-500">{label}</p>
     </div>
   );
 }

@@ -1,5 +1,8 @@
+import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, useState } from "react";
+import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
 import {
   createOrgInvitation,
   listOrgInvitations,
@@ -17,7 +20,7 @@ import { EmptyState, LoadingState } from "../components/ui/LoadingState";
 import { useAuth } from "../features/auth/auth-context";
 import { hasPermission } from "../lib/permissions";
 
-const ASSIGNABLE_ROLES: SystemRole[] = [
+const ADMIN_ASSIGNABLE_ROLES: SystemRole[] = [
   "admin",
   "manager",
   "sales",
@@ -26,15 +29,34 @@ const ASSIGNABLE_ROLES: SystemRole[] = [
   "read_only",
 ];
 
+const OWNER_ASSIGNABLE_ROLES: SystemRole[] = ["owner", ...ADMIN_ASSIGNABLE_ROLES];
+
+const inviteSchema = z.object({
+  email: z.string().trim().email("Enter a valid teammate email address."),
+  role: z.enum(["owner", "admin", "manager", "sales", "support", "analyst", "read_only"]),
+});
+
+type InviteFormValues = z.infer<typeof inviteSchema>;
+
 export function TeamSettingsPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const orgId = user?.active_org_id ?? "";
   const canWriteUsers = hasPermission(user?.role, "users:write");
+  const isOwner = user?.role === "owner";
+  const assignableRoles = isOwner ? OWNER_ASSIGNABLE_ROLES : ADMIN_ASSIGNABLE_ROLES;
 
-  const [inviteEmail, setInviteEmail] = useState("");
-  const [inviteRole, setInviteRole] = useState<SystemRole>("sales");
   const [actionError, setActionError] = useState<unknown>(null);
+
+  const {
+    register,
+    reset,
+    handleSubmit,
+    formState: { errors },
+  } = useForm<InviteFormValues>({
+    resolver: zodResolver(inviteSchema),
+    defaultValues: { email: "", role: "sales" },
+  });
 
   const membersQuery = useQuery({
     queryKey: ["org", orgId, "members"],
@@ -45,13 +67,13 @@ export function TeamSettingsPage() {
   const invitationsQuery = useQuery({
     queryKey: ["org", orgId, "invitations"],
     queryFn: listOrgInvitations,
-    enabled: Boolean(orgId),
+    enabled: Boolean(orgId) && canWriteUsers,
   });
 
   const inviteMutation = useMutation({
     mutationFn: createOrgInvitation,
     onSuccess: async () => {
-      setInviteEmail("");
+      reset({ email: "", role: "sales" });
       setActionError(null);
       await queryClient.invalidateQueries({ queryKey: ["org", orgId, "invitations"] });
     },
@@ -85,15 +107,17 @@ export function TeamSettingsPage() {
     onError: (err) => setActionError(err),
   });
 
-  function handleInviteSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (!inviteEmail.trim()) return;
-    inviteMutation.mutate({ email: inviteEmail.trim(), role: inviteRole });
+  function onInviteSubmit(values: InviteFormValues) {
+    inviteMutation.mutate({ email: values.email, role: values.role });
   }
 
-  if (membersQuery.isLoading || invitationsQuery.isLoading) {
+  if (membersQuery.isLoading || (canWriteUsers && invitationsQuery.isLoading)) {
     return <LoadingState label="Loading organization members..." />;
   }
+
+  const activeOwnerCount = (membersQuery.data ?? []).filter(
+    (m) => m.role === "owner" && m.status === "active",
+  ).length;
 
   return (
     <div className="space-y-6">
@@ -105,22 +129,27 @@ export function TeamSettingsPage() {
       </div>
 
       {actionError ? <Alert error={actionError} /> : null}
-      {membersQuery.error ? <Alert error={membersQuery.error} /> : null}
-      {invitationsQuery.error ? <Alert error={invitationsQuery.error} /> : null}
+      {membersQuery.error ? (
+        <Alert error={membersQuery.error} onRetry={() => void membersQuery.refetch()} />
+      ) : null}
+      {invitationsQuery.error ? (
+        <Alert error={invitationsQuery.error} onRetry={() => void invitationsQuery.refetch()} />
+      ) : null}
 
       {canWriteUsers ? (
         <section className="rounded-xl border border-slate-200 bg-white p-6">
           <h2 className="text-base font-semibold text-slate-900">Invite a team member</h2>
           <form
-            onSubmit={handleInviteSubmit}
-            className="mt-4 grid gap-4 sm:grid-cols-[1fr_180px_auto] sm:items-end"
+            onSubmit={(e) => void handleSubmit(onInviteSubmit)(e)}
+            noValidate
+            className="mt-4 grid gap-4 sm:grid-cols-[1fr_180px_auto] sm:items-start"
           >
             <Input
               label="Teammate email"
               type="email"
               placeholder="teammate@company.com"
-              value={inviteEmail}
-              onChange={(e) => setInviteEmail(e.target.value)}
+              error={errors.email?.message}
+              {...register("email")}
             />
             <div className="space-y-1.5">
               <label htmlFor="invite-role" className="block text-sm font-medium text-slate-800">
@@ -128,20 +157,21 @@ export function TeamSettingsPage() {
               </label>
               <select
                 id="invite-role"
-                value={inviteRole}
-                onChange={(e) => setInviteRole(e.target.value as SystemRole)}
+                {...register("role")}
                 className="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
               >
-                {ASSIGNABLE_ROLES.map((r) => (
+                {assignableRoles.map((r) => (
                   <option key={r} value={r}>
                     {r}
                   </option>
                 ))}
               </select>
             </div>
-            <Button type="submit" isLoading={inviteMutation.isPending}>
-              Send invite
-            </Button>
+            <div className="sm:pt-6">
+              <Button type="submit" isLoading={inviteMutation.isPending}>
+                Send invite
+              </Button>
+            </div>
           </form>
         </section>
       ) : null}
@@ -149,92 +179,102 @@ export function TeamSettingsPage() {
       <section className="rounded-xl border border-slate-200 bg-white p-6">
         <h2 className="text-base font-semibold text-slate-900">Members</h2>
         <div className="mt-4 divide-y divide-slate-200">
-          {(membersQuery.data ?? []).map((member) => (
-            <div
-              key={member.id}
-              className="flex flex-wrap items-center justify-between gap-4 py-3 text-sm"
-            >
-              <div>
-                <p className="font-medium text-slate-900">{member.email}</p>
-                <div className="mt-1 flex items-center gap-2">
-                  <Badge tone="brand">{member.role}</Badge>
-                  <Badge tone={member.status === "active" ? "success" : "warning"}>
-                    {member.status}
-                  </Badge>
-                </div>
-              </div>
-              {canWriteUsers && member.role !== "owner" ? (
-                <div className="flex items-center gap-2">
-                  <select
-                    aria-label={`Role for ${member.email}`}
-                    value={member.role}
-                    onChange={(e) =>
-                      updateMemberMutation.mutate({
-                        id: member.id,
-                        role: e.target.value as SystemRole,
-                      })
-                    }
-                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800"
-                  >
-                    {ASSIGNABLE_ROLES.map((r) => (
-                      <option key={r} value={r}>
-                        {r}
-                      </option>
-                    ))}
-                  </select>
-                  <Button
-                    variant="secondary"
-                    onClick={() => removeMemberMutation.mutate(member.id)}
-                    className="px-3 py-1.5 text-xs text-red-700"
-                  >
-                    Remove
-                  </Button>
-                </div>
-              ) : null}
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section className="rounded-xl border border-slate-200 bg-white p-6">
-        <h2 className="text-base font-semibold text-slate-900">Invitations</h2>
-        {(invitationsQuery.data ?? []).length === 0 ? (
-          <div className="mt-4">
-            <EmptyState
-              title="No invitations yet"
-              description="Pending and completed invitations for this organization will appear here."
-            />
-          </div>
-        ) : (
-          <div className="mt-4 divide-y divide-slate-200">
-            {(invitationsQuery.data ?? []).map((inv) => (
+          {(membersQuery.data ?? []).map((member) => {
+            const canModifyTarget = canWriteUsers && (isOwner || member.role !== "owner");
+            const isSoleActiveOwner =
+              member.role === "owner" && member.status === "active" && activeOwnerCount <= 1;
+            return (
               <div
-                key={inv.id}
+                key={member.id}
                 className="flex flex-wrap items-center justify-between gap-4 py-3 text-sm"
               >
                 <div>
-                  <p className="font-medium text-slate-900">{inv.email}</p>
+                  <p className="font-medium text-slate-900">{member.email}</p>
                   <div className="mt-1 flex items-center gap-2">
-                    <Badge tone="brand">{inv.role}</Badge>
-                    <Badge tone={inv.status === "pending" ? "warning" : "neutral"}>
-                      {inv.status}
+                    <Badge tone="brand">{member.role}</Badge>
+                    <Badge tone={member.status === "active" ? "success" : "warning"}>
+                      {member.status}
                     </Badge>
+                    {isSoleActiveOwner ? <Badge tone="neutral">Last owner</Badge> : null}
                   </div>
                 </div>
-                {canWriteUsers && inv.status === "pending" ? (
-                  <Button
-                    variant="secondary"
-                    onClick={() => revokeMutation.mutate(inv.id)}
-                    className="px-3 py-1.5 text-xs"
-                  >
-                    Revoke
-                  </Button>
+                {canModifyTarget ? (
+                  <div className="flex items-center gap-2">
+                    <select
+                      aria-label={`Role for ${member.email}`}
+                      value={member.role}
+                      disabled={isSoleActiveOwner}
+                      onChange={(e) =>
+                        updateMemberMutation.mutate({
+                          id: member.id,
+                          role: e.target.value as SystemRole,
+                        })
+                      }
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 disabled:opacity-50"
+                    >
+                      {assignableRoles.map((r) => (
+                        <option key={r} value={r}>
+                          {r}
+                        </option>
+                      ))}
+                    </select>
+                    <Button
+                      variant="secondary"
+                      disabled={isSoleActiveOwner}
+                      onClick={() => removeMemberMutation.mutate(member.id)}
+                      className="px-3 py-1.5 text-xs text-red-700"
+                    >
+                      Remove
+                    </Button>
+                  </div>
                 ) : null}
               </div>
-            ))}
-          </div>
-        )}
+            );
+          })}
+        </div>
       </section>
+
+      {canWriteUsers ? (
+        <section className="rounded-xl border border-slate-200 bg-white p-6">
+          <h2 className="text-base font-semibold text-slate-900">Invitations</h2>
+          {(invitationsQuery.data ?? []).length === 0 ? (
+            <div className="mt-4">
+              <EmptyState
+                title="No invitations yet"
+                description="Pending and completed invitations for this organization will appear here."
+              />
+            </div>
+          ) : (
+            <div className="mt-4 divide-y divide-slate-200">
+              {(invitationsQuery.data ?? []).map((inv) => (
+                <div
+                  key={inv.id}
+                  className="flex flex-wrap items-center justify-between gap-4 py-3 text-sm"
+                >
+                  <div>
+                    <p className="font-medium text-slate-900">{inv.email}</p>
+                    <div className="mt-1 flex items-center gap-2">
+                      <Badge tone="brand">{inv.role}</Badge>
+                      <Badge tone={inv.status === "pending" ? "warning" : "neutral"}>
+                        {inv.status}
+                      </Badge>
+                    </div>
+                  </div>
+                  {inv.status === "pending" ? (
+                    <Button
+                      variant="secondary"
+                      onClick={() => revokeMutation.mutate(inv.id)}
+                      className="px-3 py-1.5 text-xs"
+                    >
+                      Revoke
+                    </Button>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      ) : null}
     </div>
   );
 }

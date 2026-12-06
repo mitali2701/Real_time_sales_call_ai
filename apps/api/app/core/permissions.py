@@ -279,6 +279,62 @@ def _extract_attr_or_key(obj: Any, field: str) -> Any:
     return getattr(obj, field, None)
 
 
+async def record_denied_audit_event(
+    *,
+    request: Request,
+    auth_repo: Any,
+    settings: Any,
+    org_id: uuid.UUID | None,
+    actor_user_id: uuid.UUID | None,
+    action: str,
+    target_type: str,
+    target_id: str | None,
+    diff_summary: dict[str, Any],
+) -> None:
+    """Persist a 403 denial audit entry via AuditService in an isolated DB session."""
+    from app.auth.router import get_auth_repository
+    from app.auth.security import extract_client_ip
+    from app.core.audit import AuditService, RepositoryAuditAdapter, SqlAuditRepository
+    from app.core.db import session_scope
+    from app.deps import get_request_id
+
+    client_ip = extract_client_ip(request, settings.trusted_proxy_networks) or "unknown"
+    audit_service = AuditService(settings=settings)
+    request_id = get_request_id(request)
+
+    factory = getattr(request.app.state, "db_session_factory", None)
+    if factory is not None and get_auth_repository not in request.app.dependency_overrides:
+        async with session_scope(factory) as iso_session:
+            await audit_service.record_security_event(
+                SqlAuditRepository(iso_session),
+                org_id=org_id,
+                actor_user_id=actor_user_id,
+                action=action,
+                target_type=target_type,
+                target_id=target_id,
+                result="denied",
+                request_id=request_id,
+                client_ip=client_ip,
+                diff_summary=diff_summary,
+                auto_commit=True,
+            )
+        return
+
+    await audit_service.record_security_event(
+        RepositoryAuditAdapter(auth_repo),
+        org_id=org_id,
+        actor_user_id=actor_user_id,
+        action=action,
+        target_type=target_type,
+        target_id=target_id,
+        result="denied",
+        request_id=request_id,
+        client_ip=client_ip,
+        diff_summary=diff_summary,
+        auto_commit=True,
+    )
+
+
 def require_permission(
     permission: str,
 ) -> Callable[..., Awaitable[Any]]:
@@ -286,16 +342,37 @@ def require_permission(
     if permission not in ALL_PERMISSIONS:
         raise ValueError(f"Unknown permission '{permission}'.")
 
-    from app.auth.router import get_current_session
+    from app.auth.repository import AuthRepository
+    from app.auth.router import get_auth_repository, get_current_session
     from app.auth.service import AuthenticatedSession
-    from app.core.tenancy import resolve_tenant_context
+    from app.config import Settings
+    from app.core.tenancy import resolve_tenant_context_or_audit
+    from app.deps import get_app_settings
 
     async def _enforce_permission(
         request: Request,
         auth: AuthenticatedSession = Depends(get_current_session),
+        auth_repo: AuthRepository = Depends(get_auth_repository),
+        settings: Settings = Depends(get_app_settings),
     ) -> AuthenticatedSession:
-        resolve_tenant_context(request, auth)
+        await resolve_tenant_context_or_audit(
+            request=request,
+            auth=auth,
+            auth_repo=auth_repo,
+            settings=settings,
+        )
         if auth.active_org_id is None or not auth.role or not can(auth, permission):
+            await record_denied_audit_event(
+                request=request,
+                auth_repo=auth_repo,
+                settings=settings,
+                org_id=auth.active_org_id,
+                actor_user_id=auth.user.id,
+                action="authz.denied",
+                target_type="endpoint",
+                target_id=f"{request.method} {request.url.path}",
+                diff_summary={"required_permission": permission, "role": auth.role},
+            )
             raise ProblemError(
                 status=403,
                 title="Forbidden",

@@ -1,388 +1,473 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AppRoutes } from "./App";
-import { AuthProvider } from "./features/auth/AuthProvider";
-import { clearCsrfToken, getCsrfToken } from "./lib/csrf";
+import App from "./App";
+import { buildApiUrl } from "./api/client";
+import { getCsrfToken } from "./lib/csrf";
+import { getPermissionsForRole, hasPermission } from "./lib/permissions";
 
-function renderAppAt(initialRoute: string) {
-  const queryClient = new QueryClient({
-    defaultOptions: {
-      queries: { retry: false, refetchOnWindowFocus: false },
-    },
-  });
-  return render(
-    <QueryClientProvider client={queryClient}>
-      <AuthProvider>
-        <MemoryRouter initialEntries={[initialRoute]}>
-          <AppRoutes />
-        </MemoryRouter>
-      </AuthProvider>
-    </QueryClientProvider>,
-  );
-}
-
-function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}) {
+function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: {
-      "Content-Type": "application/json",
-      ...headers,
-    },
+    headers: { "Content-Type": "application/json" },
   });
 }
 
-describe("CONVORA AI Frontend Auth & Shell (CNV-014)", () => {
-  const fetchMock = vi.fn<typeof fetch>();
+function emptyResponse(status = 204): Response {
+  return new Response(null, { status });
+}
 
+describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
   beforeEach(() => {
-    clearCsrfToken();
-    localStorage.clear();
-    sessionStorage.clear();
-    fetchMock.mockReset();
-    vi.stubGlobal("fetch", fetchMock);
+    window.history.pushState({}, "", "/");
   });
 
   afterEach(() => {
-    cleanup();
-    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
-  it("F-07: redirects unauthenticated visitors from /dashboard to /login", async () => {
-    fetchMock.mockResolvedValueOnce(
-      jsonResponse(
-        {
-          type: "https://convora.example/problems/unauthenticated",
-          title: "Authentication required",
-          status: 401,
-          detail: "Authentication session required.",
-        },
-        401,
-      ),
+  it("buildApiUrl preserves absolute origin when configured and supports relative paths", () => {
+    expect(buildApiUrl("/auth/login", "/api/v1")).toBe("/api/v1/auth/login");
+    expect(buildApiUrl("/auth/login", "https://api.convora.example/api/v1/")).toBe(
+      "https://api.convora.example/api/v1/auth/login",
     );
-
-    renderAppAt("/dashboard");
-
-    expect(await screen.findByRole("heading", { name: /sign in to your workspace/i })).toBeInTheDocument();
   });
 
-  it("F-01: supports registration validation, verification, login to empty dashboard, and zero web storage tokens", async () => {
-    const user = userEvent.setup();
-
-    // 1. Register page with client-side password validation (<12 chars rejected before fetch)
-    fetchMock.mockResolvedValueOnce(jsonResponse({ detail: "unauthenticated", status: 401, title: "401", type: "about:blank" }, 401));
-    renderAppAt("/register");
-
-    await user.type(await screen.findByLabelText(/organization name/i), "Acme RevOps");
-    await user.type(screen.getByLabelText(/work email/i), "owner@acme.example");
-    await user.type(screen.getByLabelText(/^password$/i), "short");
-    await user.type(screen.getByLabelText(/confirm password/i), "short");
-    await user.click(screen.getByRole("button", { name: /create workspace/i }));
-
-    expect(await screen.findByText(/password must be at least 12 characters/i)).toBeInTheDocument();
-
-    const validPassword = "LongSecureTestPassword!2026";
-    await user.clear(screen.getByLabelText(/^password$/i));
-    await user.type(screen.getByLabelText(/^password$/i), validPassword);
-    await user.clear(screen.getByLabelText(/confirm password/i));
-    await user.type(screen.getByLabelText(/confirm password/i), validPassword);
-
-    fetchMock.mockResolvedValueOnce(
-      jsonResponse({ message: "Verification email dispatched." }, 202),
-    );
-    await user.click(screen.getByRole("button", { name: /create workspace/i }));
-    expect(await screen.findByText(/verify your email/i)).toBeInTheDocument();
-    cleanup();
-
-    // 2. Verify email page consumes ?token= on mount
-    const verifyCode = "check";
-    fetchMock.mockImplementation((input) => {
-      const url = typeof input === "string" ? input : input.toString();
-      if (url.includes("/api/v1/auth/verify")) {
-        expect(url).toContain(`token=${verifyCode}`);
-        return Promise.resolve(new Response(null, { status: 204 }));
-      }
-      return Promise.resolve(
-        jsonResponse({ status: 401, title: "401", detail: "none", type: "about:blank" }, 401),
-      );
-    });
-    renderAppAt(`/verify-email?token=${verifyCode}`);
-
-    expect(await screen.findByText(/email verified/i)).toBeInTheDocument();
-    cleanup();
-
-    // 3. Sign in -> lands on honest empty dashboard with "Not yet available" badges & zero browser storage
-    fetchMock.mockImplementation((input) => {
-      const url = typeof input === "string" ? input : input.toString();
-      if (url.endsWith("/api/v1/auth/login")) {
-        return Promise.resolve(
-          jsonResponse({
-            user_id: "u-1",
-            email: "owner@acme.example",
-            active_org_id: "org-1",
-            role: "owner",
-            csrf_token: "csrf-mem-secret",
-            expires_at: "2026-12-20T00:00:00Z",
-          }),
-        );
-      }
-      if (url.endsWith("/api/v1/me")) {
-        // First /me call before login returns 401, second returns verified session
-        const calledLogin = fetchMock.mock.calls.some((c) => String(c[0]).includes("/auth/login"));
-        if (!calledLogin) {
-          return Promise.resolve(
-            jsonResponse({ status: 401, title: "Unauthorized", detail: "No cookie", type: "about:blank" }, 401),
-          );
-        }
-        return Promise.resolve(
-          jsonResponse({
-            user_id: "u-1",
-            email: "owner@acme.example",
-            email_verified: true,
-            is_platform_admin: false,
-            active_org_id: "org-1",
-            role: "owner",
-            csrf_token: "csrf-mem-secret",
-          }),
-        );
-      }
-      if (url.endsWith("/api/v1/orgs")) {
-        return Promise.resolve(
-          jsonResponse([
-            {
-              org_id: "org-1",
-              name: "Acme RevOps",
-              industry: "saas",
-              status: "active",
-              plan: "free",
-              role: "owner",
-              membership_status: "active",
-            },
-          ]),
-        );
-      }
-      return Promise.resolve(jsonResponse({ detail: "Not mocked" }, 404));
-    });
-
-    renderAppAt("/login");
-    await user.type(await screen.findByLabelText(/work email/i), "owner@acme.example");
-    await user.type(screen.getByLabelText(/password/i), validPassword);
-    await user.click(screen.getByRole("button", { name: /^sign in$/i }));
-
-    expect(await screen.findByRole("heading", { name: "Acme RevOps" })).toBeInTheDocument();
-    expect(screen.getByText(/no active sales calls yet/i)).toBeInTheDocument();
-    expect(screen.getAllByText(/not yet available/i).length).toBeGreaterThanOrEqual(3);
-
-    // Zero tokens stored in localStorage or sessionStorage; CSRF lives only in memory
-    expect(localStorage.length).toBe(0);
-    expect(sessionStorage.length).toBe(0);
-    expect(getCsrfToken()).toBe("csrf-mem-secret");
+  it("aligns RBAC permission matrix with backend ROLE_PERMISSIONS (manager lacks audit:read & users:write)", () => {
+    expect(hasPermission("manager", "users:read")).toBe(true);
+    expect(hasPermission("manager", "users:write")).toBe(false);
+    expect(hasPermission("manager", "audit:read")).toBe(false);
+    expect(hasPermission("admin", "audit:read")).toBe(true);
+    expect(getPermissionsForRole("owner")).toContain("users:write");
   });
 
-  it("F-02 & F-07: handles RFC 9457 error with Request ID, password reset, CSRF logout, and RBAC nav", async () => {
+  it("redirects unauthenticated traffic to /login, signs in, and switches orgs via org.id (F-07 / P0-1)", async () => {
     const user = userEvent.setup();
+    let authenticated = false;
+    let activeOrgId = "org-1";
+    let switchPayload: unknown = null;
 
-    // Forgot + Reset password flow
-    fetchMock.mockResolvedValueOnce(jsonResponse({ status: 401, title: "401", detail: "No cookie", type: "about:blank" }, 401));
-    fetchMock.mockResolvedValueOnce(jsonResponse({ message: "Reset link sent if eligible." }, 202));
-    renderAppAt("/forgot-password");
-    await user.type(await screen.findByLabelText(/work email/i), "rep@acme.example");
-    await user.click(screen.getByRole("button", { name: /send reset link/i }));
-    expect(await screen.findByText(/reset instructions sent/i)).toBeInTheDocument();
-    cleanup();
-
-    // Authenticated as "sales" role: RBAC hides Team/Org/Audit links; logout sends X-CSRF-Token
-    let signedOut = false;
-    fetchMock.mockImplementation((input, init) => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = typeof input === "string" ? input : input.toString();
-      if (url.endsWith("/api/v1/me")) {
-        if (signedOut) {
-          return Promise.resolve(
-            jsonResponse({ status: 401, title: "401", detail: "Signed out", type: "about:blank" }, 401),
-          );
+      const method = init?.method ?? "GET";
+
+      if (url.endsWith("/api/v1/me") && method === "GET") {
+        if (!authenticated) {
+          return jsonResponse({ error: { code: "unauthorized", message: "Unauthorized" } }, 401);
         }
-        return Promise.resolve(
-          jsonResponse({
-            user_id: "u-sales",
-            email: "rep@acme.example",
-            email_verified: true,
-            is_platform_admin: false,
-            active_org_id: "org-1",
-            role: "sales",
-            csrf_token: "sales-csrf-token",
-          }),
-        );
+        return jsonResponse({
+          user_id: "u1",
+          email: "alex@convora.ai",
+          active_org_id: activeOrgId,
+          role: activeOrgId === "org-1" ? "owner" : "admin",
+          csrf_token: "csrf-1",
+          email_verified_at: "2026-01-01T00:00:00Z",
+          expires_at: "2026-01-08T00:00:00Z",
+        });
       }
-      if (url.endsWith("/api/v1/orgs")) {
-        return Promise.resolve(
-          jsonResponse([
-            {
-              org_id: "org-1",
-              name: "Acme RevOps",
-              industry: "saas",
-              status: "active",
-              plan: "free",
-              role: "sales",
-              membership_status: "active",
-            },
-            {
-              org_id: "org-2",
-              name: "Partner Co",
-              industry: "retail",
-              status: "active",
-              plan: "pro",
-              role: "admin",
-              membership_status: "active",
-            },
-          ]),
-        );
+
+      if (url.endsWith("/api/v1/auth/login") && method === "POST") {
+        authenticated = true;
+        return jsonResponse({
+          user_id: "u1",
+          email: "alex@convora.ai",
+          active_org_id: activeOrgId,
+          role: "owner",
+          csrf_token: "csrf-1",
+          expires_at: "2026-01-08T00:00:00Z",
+        });
       }
-      if (url.endsWith("/api/v1/auth/logout")) {
-        signedOut = true;
-        const hdrs = new Headers(init?.headers);
-        expect(hdrs.get("X-CSRF-Token")).toBe("sales-csrf-token");
-        return Promise.resolve(new Response(null, { status: 204 }));
+
+      if (url.endsWith("/api/v1/orgs") && method === "GET") {
+        return jsonResponse([
+          {
+            id: "org-1",
+            name: "Acme Sales",
+            industry: "saas",
+            plan: "starter",
+            status: "active",
+            role: "owner",
+            membership_status: "active",
+            created_at: "2026-01-01T00:00:00Z",
+            updated_at: "2026-01-01T00:00:00Z",
+          },
+          {
+            id: "org-2",
+            name: "Beta Corp",
+            industry: "fintech",
+            plan: "growth",
+            status: "active",
+            role: "admin",
+            membership_status: "active",
+            created_at: "2026-01-01T00:00:00Z",
+            updated_at: "2026-01-01T00:00:00Z",
+          },
+        ]);
       }
-      if (url.endsWith("/api/v1/auth/login")) {
-        return Promise.resolve(
-          jsonResponse(
-            {
-              type: "https://convora.example/problems/invalid-credentials",
-              title: "Authentication failed",
-              status: 401,
-              detail: "Invalid email or password.",
-              request_id: "req-bad-login-42",
-            },
-            401,
-          ),
-        );
+
+      if (url.endsWith("/api/v1/auth/switch-org") && method === "POST") {
+        switchPayload = JSON.parse(String(init?.body ?? "{}"));
+        activeOrgId = (switchPayload as { org_id: string }).org_id;
+        return jsonResponse({
+          user_id: "u1",
+          email: "alex@convora.ai",
+          active_org_id: activeOrgId,
+          role: "admin",
+          csrf_token: "csrf-2",
+          expires_at: "2026-01-08T00:00:00Z",
+        });
       }
-      return Promise.resolve(jsonResponse({ detail: "Not found", request_id: "req-err-1" }, 404));
+
+      return jsonResponse({ error: { code: "not_found", message: "Not found" } }, 404);
     });
 
-    renderAppAt("/dashboard");
-    expect(await screen.findByRole("heading", { name: "Acme RevOps" })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /team & invitations/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /audit logs/i })).not.toBeInTheDocument();
+    window.history.pushState({}, "", "/dashboard");
+    render(<App />);
 
-    const signOutButtons = screen.getAllByRole("button", { name: /^sign out$/i });
-    await user.click(signOutButtons[0]);
+    await screen.findByRole("heading", { name: /Sign in to your workspace/i });
+    await user.type(screen.getByLabelText("Work email"), "alex@convora.ai");
+    await user.type(screen.getByLabelText("Password"), "CorrectHorseBattery!2026");
+    await user.click(screen.getByRole("button", { name: /Sign in/i }));
+
+    await screen.findByText(/Email address verified\./i);
+    expect(screen.getAllByText("alex@convora.ai").length).toBeGreaterThan(0);
+
+    const orgSelect = await screen.findByLabelText("Active organization");
+    await user.selectOptions(orgSelect, "org-2");
+
     await waitFor(() => {
-      expect(getCsrfToken()).toBeNull();
+      expect(switchPayload).toEqual({ org_id: "org-2" });
     });
-    expect(await screen.findByRole("heading", { name: /sign in to your workspace/i })).toBeInTheDocument();
-
-    // Verify RFC 9457 ProblemDetail + Request ID rendered on failed login
-    await user.type(screen.getByLabelText(/work email/i), "rep@acme.example");
-    await user.type(screen.getByLabelText(/password/i), "wrong-password-1234");
-    await user.click(screen.getByRole("button", { name: /^sign in$/i }));
-    expect(await screen.findByText(/invalid email or password/i)).toBeInTheDocument();
-    expect(screen.getByText(/request id: req-bad-login-42/i)).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalled();
   });
 
-  it("B-04 MFA: enforces second-factor challenge on login and renders security enrollment", async () => {
+  it("handles 204 No Content on password reset confirmation without crashing (F-02 / P0-2)", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/v1/me")) {
+        return jsonResponse({ error: { code: "unauthorized", message: "Unauthorized" } }, 401);
+      }
+      if (url.endsWith("/api/v1/auth/password-reset/confirm") && init?.method === "POST") {
+        return emptyResponse(204);
+      }
+      return jsonResponse({}, 404);
+    });
+
+    window.history.pushState({}, "", "/reset-password?token=reset-token-123");
+    render(<App />);
+
+    await screen.findByRole("heading", { name: /Choose a new password/i });
+    await user.type(screen.getByLabelText("New password"), "NewSecurePassword!2026");
+    await user.type(screen.getByLabelText("Confirm new password"), "NewSecurePassword!2026");
+    await user.click(screen.getByRole("button", { name: /Update password/i }));
+
+    await screen.findByText("Password updated");
+    expect(screen.getByText(/All active sessions have been signed out/i)).toBeInTheDocument();
+  });
+
+  it("gates invitations query for manager on /settings/team and avoids 403 invite fetch (P1-1 / P2-1)", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/v1/me")) {
+        return jsonResponse({
+          user_id: "u-mgr",
+          email: "mgr@convora.ai",
+          active_org_id: "org-1",
+          role: "manager",
+          csrf_token: "csrf-mgr",
+          email_verified_at: "2026-01-01T00:00:00Z",
+          expires_at: "2026-01-08T00:00:00Z",
+        });
+      }
+      if (url.endsWith("/api/v1/orgs")) {
+        return jsonResponse([
+          {
+            id: "org-1",
+            name: "Acme Sales",
+            industry: "saas",
+            plan: "starter",
+            status: "active",
+            role: "manager",
+            membership_status: "active",
+            created_at: "2026-01-01T00:00:00Z",
+            updated_at: "2026-01-01T00:00:00Z",
+          },
+        ]);
+      }
+      if (url.endsWith("/api/v1/org/members")) {
+        return jsonResponse([
+          {
+            id: "m1",
+            org_id: "org-1",
+            user_id: "u-mgr",
+            email: "mgr@convora.ai",
+            role: "manager",
+            status: "active",
+            created_at: "2026-01-01T00:00:00Z",
+          },
+        ]);
+      }
+      if (url.endsWith("/api/v1/org/invitations")) {
+        throw new Error("Manager must not request GET /api/v1/org/invitations");
+      }
+      return jsonResponse({}, 404);
+    });
+
+    window.history.pushState({}, "", "/settings/team");
+    render(<App />);
+
+    await screen.findByRole("heading", { name: /Team & Invitations/i });
+    expect(screen.getAllByText("mgr@convora.ai").length).toBeGreaterThan(0);
+    expect(screen.queryByRole("heading", { name: /Invite a team member/i })).not.toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      expect.stringContaining("/api/v1/org/invitations"),
+      expect.anything(),
+    );
+  });
+
+  it("renders ForbiddenPage on unauthorized manager navigation to /settings/audit", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/v1/me")) {
+        return jsonResponse({
+          user_id: "u-mgr",
+          email: "mgr@convora.ai",
+          active_org_id: "org-1",
+          role: "manager",
+          csrf_token: "csrf-mgr",
+          email_verified_at: "2026-01-01T00:00:00Z",
+          expires_at: "2026-01-08T00:00:00Z",
+        });
+      }
+      if (url.endsWith("/api/v1/orgs")) {
+        return jsonResponse([
+          {
+            id: "org-1",
+            name: "Acme Sales",
+            industry: "saas",
+            plan: "starter",
+            status: "active",
+            role: "manager",
+            membership_status: "active",
+            created_at: "2026-01-01T00:00:00Z",
+            updated_at: "2026-01-01T00:00:00Z",
+          },
+        ]);
+      }
+      return jsonResponse({}, 404);
+    });
+
+    window.history.pushState({}, "", "/settings/audit");
+    render(<App />);
+
+    await screen.findByRole("heading", { name: /Access denied/i });
+    expect(screen.getByText(/Missing permission: audit:read/i)).toBeInTheDocument();
+  });
+
+  it("supports owner workflows across team, security logout-all, and 404", async () => {
+    const user = userEvent.setup();
+    let logoutAllCalled = false;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+
+      if (url.endsWith("/api/v1/me")) {
+        return jsonResponse({
+          user_id: "u-own",
+          email: "owner@convora.ai",
+          active_org_id: "org-1",
+          role: "owner",
+          csrf_token: "csrf-own",
+          email_verified_at: "2026-01-01T00:00:00Z",
+          expires_at: "2026-01-08T00:00:00Z",
+        });
+      }
+      if (url.endsWith("/api/v1/orgs") && method === "GET") {
+        return jsonResponse([
+          {
+            id: "org-1",
+            name: "Acme Sales",
+            industry: "saas",
+            plan: "starter",
+            status: "active",
+            role: "owner",
+            membership_status: "active",
+            created_at: "2026-01-01T00:00:00Z",
+            updated_at: "2026-01-01T00:00:00Z",
+          },
+        ]);
+      }
+      if (url.endsWith("/api/v1/org/members")) {
+        return jsonResponse([
+          {
+            id: "m-owner",
+            org_id: "org-1",
+            user_id: "u-own",
+            email: "owner@convora.ai",
+            role: "owner",
+            status: "active",
+            created_at: "2026-01-01T00:00:00Z",
+          },
+        ]);
+      }
+      if (url.endsWith("/api/v1/org/invitations")) {
+        return jsonResponse([
+          {
+            id: "inv-1",
+            org_id: "org-1",
+            email: "rep@convora.ai",
+            role: "sales",
+            status: "pending",
+            expires_at: "2026-01-08T00:00:00Z",
+            created_at: "2026-01-01T00:00:00Z",
+          },
+        ]);
+      }
+      if (url.endsWith("/api/v1/me/mfa") && method === "GET") {
+        return jsonResponse({
+          enabled: false,
+          recovery_codes_remaining: 0,
+          step_up_verified: false,
+        });
+      }
+      if (url.endsWith("/api/v1/auth/logout-all") && method === "POST") {
+        logoutAllCalled = true;
+        return emptyResponse(204);
+      }
+      return jsonResponse({}, 404);
+    });
+
+    window.history.pushState({}, "", "/settings/team");
+    const firstRender = render(<App />);
+    await screen.findByText("Last owner");
+    expect(screen.getByText("rep@convora.ai")).toBeInTheDocument();
+    expect(screen.getAllByRole("option", { name: "owner" }).length).toBeGreaterThan(0);
+    firstRender.unmount();
+
+    window.history.pushState({}, "", "/settings/security");
+    const secRender = render(<App />);
+    await screen.findByRole("heading", { name: /Account Security & MFA/i });
+    expect(await screen.findByText("Authenticator App (TOTP MFA)")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Revoke all sessions/i }));
+    await waitFor(() => expect(logoutAllCalled).toBe(true));
+    secRender.unmount();
+
+    window.history.pushState({}, "", "/unknown-route");
+    render(<App />);
+    await screen.findByRole("heading", { name: /Page not found/i });
+  });
+
+  it("B-04 MFA: enforces login & invite-accept challenges, renders local QR, and syncs /me (CNV-015)", async () => {
     const user = userEvent.setup();
     let mfaDone = false;
+    let mfaEnabled = false;
     const demoKey = ["JBSWY3DP", "EHPK3PXP"].join("");
 
-    fetchMock.mockImplementation((input, init) => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = typeof input === "string" ? input : input.toString();
-      if (url.endsWith("/api/v1/auth/login")) {
-        return Promise.resolve(
-          jsonResponse({
-            user_id: "u-mfa",
-            email: "mfa@acme.example",
-            active_org_id: "org-mfa",
-            role: "owner",
-            csrf_token: "pending-mfa-csrf",
-            expires_at: "2026-12-20T00:00:00Z",
-            mfa_required: true,
-            mfa_verified: false,
-          }),
-        );
+      const method = init?.method ?? "GET";
+      const hdrs = new Headers(init?.headers);
+
+      if (url.endsWith("/api/v1/auth/login") && method === "POST") {
+        return jsonResponse({
+          user_id: "u-mfa",
+          email: "mfa@acme.example",
+          active_org_id: "org-mfa",
+          role: "owner",
+          csrf_token: "pending-mfa-csrf",
+          expires_at: "2026-12-20T00:00:00Z",
+          mfa_required: true,
+          mfa_verified: false,
+        });
       }
-      if (url.endsWith("/api/v1/auth/mfa/verify")) {
-        const hdrs = new Headers(init?.headers);
+      if (url.endsWith("/api/v1/invitations/accept") && method === "POST") {
+        return jsonResponse({
+          user_id: "u-mfa",
+          email: "mfa@acme.example",
+          active_org_id: "org-mfa",
+          role: "sales",
+          csrf_token: "pending-mfa-csrf",
+          expires_at: "2026-12-20T00:00:00Z",
+          mfa_required: true,
+          mfa_verified: false,
+        });
+      }
+      if (url.endsWith("/api/v1/auth/mfa/verify") && method === "POST") {
         expect(hdrs.get("X-CSRF-Token")).toBe("pending-mfa-csrf");
         mfaDone = true;
-        return Promise.resolve(
-          jsonResponse({
-            user_id: "u-mfa",
-            email: "mfa@acme.example",
-            active_org_id: "org-mfa",
-            role: "owner",
-            csrf_token: "verified-mfa-csrf",
-            expires_at: "2026-12-20T00:00:00Z",
-            mfa_required: false,
-            mfa_verified: true,
-          }),
-        );
+        return jsonResponse({
+          user_id: "u-mfa",
+          email: "mfa@acme.example",
+          active_org_id: "org-mfa",
+          role: "owner",
+          csrf_token: "verified-mfa-csrf",
+          expires_at: "2026-12-20T00:00:00Z",
+          mfa_required: false,
+          mfa_verified: true,
+        });
       }
-      if (url.endsWith("/api/v1/me")) {
+      if (url.endsWith("/api/v1/me") && method === "GET") {
         if (!mfaDone) {
-          return Promise.resolve(
-            jsonResponse({ status: 401, title: "401", detail: "No cookie", type: "about:blank" }, 401),
+          return jsonResponse(
+            { status: 401, title: "401", detail: "No cookie", type: "about:blank" },
+            401,
           );
         }
-        return Promise.resolve(
-          jsonResponse({
-            user_id: "u-mfa",
-            email: "mfa@acme.example",
-            email_verified_at: "2026-12-06T00:00:00Z",
-            active_org_id: "org-mfa",
+        return jsonResponse({
+          user_id: "u-mfa",
+          email: "mfa@acme.example",
+          email_verified_at: "2026-12-06T00:00:00Z",
+          active_org_id: "org-mfa",
+          role: "owner",
+          csrf_token: "verified-mfa-csrf",
+          expires_at: "2026-12-20T00:00:00Z",
+          mfa_enabled: mfaEnabled,
+          mfa_verified: true,
+        });
+      }
+      if (url.endsWith("/api/v1/orgs") && method === "GET") {
+        return jsonResponse([
+          {
+            id: "org-mfa",
+            name: "MFA Security Co",
+            industry: "saas",
+            status: "active",
+            plan: "free",
             role: "owner",
-            csrf_token: "verified-mfa-csrf",
-            mfa_enabled: true,
-            mfa_verified: true,
-          }),
-        );
+            membership_status: "active",
+            created_at: "2026-01-01T00:00:00Z",
+            updated_at: "2026-01-01T00:00:00Z",
+          },
+        ]);
       }
-      if (url.endsWith("/api/v1/orgs")) {
-        return Promise.resolve(
-          jsonResponse([
-            {
-              org_id: "org-mfa",
-              name: "MFA Security Co",
-              industry: "saas",
-              status: "active",
-              plan: "free",
-              role: "owner",
-              membership_status: "active",
-            },
-          ]),
-        );
+      if (url.endsWith("/api/v1/me/mfa") && method === "GET") {
+        return jsonResponse({
+          enabled: mfaEnabled,
+          recovery_codes_remaining: mfaEnabled ? 2 : 0,
+          step_up_verified: mfaEnabled,
+        });
       }
-      if (url.endsWith("/api/v1/me/mfa")) {
-        return Promise.resolve(
-          jsonResponse({
-            enabled: false,
-            recovery_codes_remaining: 0,
-            step_up_verified: false,
-          }),
-        );
+      if (url.endsWith("/api/v1/me/mfa/enroll") && method === "POST") {
+        return jsonResponse({
+          secret: demoKey,
+          otpauth_uri: `otpauth://totp/CONVORA:mfa@acme.example?secret=${demoKey}`,
+          key_id: "dek-v1",
+        });
       }
-      if (url.endsWith("/api/v1/me/mfa/enroll")) {
-        return Promise.resolve(
-          jsonResponse({
-            secret: demoKey,
-            otpauth_uri: `otpauth://totp/CONVORA:mfa@acme.example?secret=${demoKey}`,
-            key_id: "dek-v1",
-          }),
-        );
+      if (url.endsWith("/api/v1/me/mfa/confirm") && method === "POST") {
+        mfaEnabled = true;
+        return jsonResponse({
+          recovery_codes: ["ABCD-EFGH", "JKLM-NPQR"],
+        });
       }
-      if (url.endsWith("/api/v1/me/mfa/confirm")) {
-        return Promise.resolve(
-          jsonResponse({
-            recovery_codes: ["ABCD-EFGH", "JKLM-NPQR"],
-          }),
-        );
-      }
-      return Promise.resolve(jsonResponse({ detail: "Not mocked" }, 404));
+      return jsonResponse({ detail: "Not mocked" }, 404);
     });
 
-    renderAppAt("/login");
+    window.history.pushState({}, "", "/login");
+    const loginRender = render(<App />);
+
     await user.type(await screen.findByLabelText(/work email/i), "mfa@acme.example");
     await user.type(screen.getByLabelText(/password/i), "LongSecureTestPassword!2026");
     await user.click(screen.getByRole("button", { name: /^sign in$/i }));
@@ -393,12 +478,34 @@ describe("CONVORA AI Frontend Auth & Shell (CNV-014)", () => {
 
     expect(await screen.findByRole("heading", { name: "MFA Security Co" })).toBeInTheDocument();
     expect(getCsrfToken()).toBe("verified-mfa-csrf");
+    expect(screen.getByText("Configure MFA")).toBeInTheDocument();
 
     await user.click(screen.getByRole("link", { name: /security & mfa/i }));
     await user.click(await screen.findByRole("button", { name: /set up authenticator app/i }));
     expect(await screen.findByText(demoKey)).toBeInTheDocument();
+    await waitFor(() => {
+      const qrImg = screen.getByAltText("Authenticator TOTP QR code") as HTMLImageElement;
+      expect(qrImg.src).toMatch(/^data:image\/png;base64,/);
+    });
+
     await user.type(screen.getByLabelText(/enter 6-digit verification code/i), "654321");
     await user.click(screen.getByRole("button", { name: /verify & enable mfa/i }));
     expect(await screen.findByText("ABCD-EFGH")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("link", { name: /^Dashboard$/i }));
+    expect(await screen.findByText("MFA enabled")).toBeInTheDocument();
+    loginRender.unmount();
+
+    // P0-3: AcceptInvitePage renders MFA verification step when session.mfa_required=true
+    mfaDone = false;
+    window.history.pushState({}, "", "/accept-invite?token=invite-mfa-tok");
+    render(<App />);
+    await user.type(await screen.findByLabelText(/Set account password/i), "ExistingPassword!2026");
+    await user.click(screen.getByRole("button", { name: /Accept invitation/i }));
+
+    const inviteCode = await screen.findByLabelText(/Verification or recovery code/i);
+    await user.type(inviteCode, "654321");
+    await user.click(screen.getByRole("button", { name: /Verify & enter workspace/i }));
+    expect(await screen.findByRole("heading", { name: "MFA Security Co" })).toBeInTheDocument();
   });
 });

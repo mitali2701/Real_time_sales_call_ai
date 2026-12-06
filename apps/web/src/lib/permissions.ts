@@ -3,14 +3,13 @@ import type { SystemRole } from "../api/types";
 export type Permission =
   | "org:read"
   | "org:write"
+  | "org:delete"
   | "users:read"
   | "users:write"
-  | "audit:read"
   | "catalog:read"
   | "catalog:write"
   | "kb:read"
   | "kb:write"
-  | "kb:delete"
   | "conv:read"
   | "conv:read_all"
   | "conv:write"
@@ -23,84 +22,68 @@ export type Permission =
   | "support:delete"
   | "wf:read"
   | "wf:write"
+  | "approve"
   | "analytics:read"
   | "analytics:export"
+  | "audit:read"
   | "assistant:use"
-  | "billing:read"
-  | "billing:write";
+  | "privacy:manage";
+
+const ALL_PERMISSIONS: readonly Permission[] = [
+  "org:read",
+  "org:write",
+  "org:delete",
+  "users:read",
+  "users:write",
+  "catalog:read",
+  "catalog:write",
+  "kb:read",
+  "kb:write",
+  "conv:read",
+  "conv:read_all",
+  "conv:write",
+  "conv:delete",
+  "crm:read",
+  "crm:write",
+  "crm:delete",
+  "support:read",
+  "support:write",
+  "support:delete",
+  "wf:read",
+  "wf:write",
+  "approve",
+  "analytics:read",
+  "analytics:export",
+  "audit:read",
+  "assistant:use",
+  "privacy:manage",
+];
 
 const ROLE_PERMISSIONS: Record<SystemRole, ReadonlySet<Permission>> = {
-  owner: new Set<Permission>([
-    "org:read",
-    "org:write",
-    "users:read",
-    "users:write",
-    "audit:read",
-    "catalog:read",
-    "catalog:write",
-    "kb:read",
-    "kb:write",
-    "kb:delete",
-    "conv:read",
-    "conv:read_all",
-    "conv:write",
-    "conv:delete",
-    "crm:read",
-    "crm:write",
-    "crm:delete",
-    "support:read",
-    "support:write",
-    "support:delete",
-    "wf:read",
-    "wf:write",
-    "analytics:read",
-    "analytics:export",
-    "assistant:use",
-    "billing:read",
-    "billing:write",
-  ]),
-  admin: new Set<Permission>([
-    "org:read",
-    "org:write",
-    "users:read",
-    "users:write",
-    "audit:read",
-    "catalog:read",
-    "catalog:write",
-    "kb:read",
-    "kb:write",
-    "kb:delete",
-    "conv:read",
-    "conv:read_all",
-    "conv:write",
-    "conv:delete",
-    "crm:read",
-    "crm:write",
-    "crm:delete",
-    "support:read",
-    "support:write",
-    "support:delete",
-    "wf:read",
-    "wf:write",
-    "analytics:read",
-    "analytics:export",
-    "assistant:use",
-    "billing:read",
-  ]),
+  owner: new Set<Permission>(ALL_PERMISSIONS),
+  admin: new Set<Permission>(
+    ALL_PERMISSIONS.filter((p) => p !== "org:delete" && p !== "privacy:manage"),
+  ),
   manager: new Set<Permission>([
     "org:read",
     "users:read",
-    "audit:read",
     "catalog:read",
+    "catalog:write",
     "kb:read",
+    "kb:write",
     "conv:read",
     "conv:read_all",
     "conv:write",
+    "conv:delete",
     "crm:read",
     "crm:write",
+    "crm:delete",
     "support:read",
     "support:write",
+    "support:delete",
     "wf:read",
+    "wf:write",
+    "approve",
     "analytics:read",
     "analytics:export",
     "assistant:use",
@@ -156,4 +139,11 @@ export function hasPermission(role: string | null | undefined, permission: Permi
     return false;
   }
   return ROLE_PERMISSIONS[role as SystemRole].has(permission);
+}
+
+export function getPermissionsForRole(role: string | null | undefined): Permission[] {
+  if (!role || !(role in ROLE_PERMISSIONS)) {
+    return [];
+  }
+  return Array.from(ROLE_PERMISSIONS[role as SystemRole]);
 }

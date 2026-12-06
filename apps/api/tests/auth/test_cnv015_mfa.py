@@ -23,6 +23,7 @@ from app.auth.mfa import (
 from app.config import Settings
 from app.core.db import Base
 from app.core.models import MfaCredential
+from app.main import create_app
 from tests.auth.conftest import AuthTestHarness
 
 
@@ -272,3 +273,151 @@ def test_b04_mfa_rate_limit_and_migration_0006_offline_ddl(auth_harness: AuthTes
     assert "DROP COLUMN mfa_verified_at" in ddl_down
     assert "DROP COLUMN mfa_pending" in ddl_down
     assert "DROP TABLE mfa_credentials" in ddl_down
+
+
+def test_p0_3_accept_invite_enforces_mfa_challenge_for_existing_mfa_user(
+    auth_harness: AuthTestHarness,
+) -> None:
+    """P0-3: Unauthenticated invitation acceptance for an MFA-enabled user issues mfa_pending."""
+    owner_pw = f"owner-pw-{secrets.token_hex(8)}"
+    owner_client, owner_csrf, _, _ = _register_verify_login(
+        auth_harness, email="inv-owner@acme.example", password=owner_pw, org_name="Org Alpha"
+    )
+
+    invitee_pw = f"invitee-pw-{secrets.token_hex(8)}"
+    inv_client, inv_csrf, _, _ = _register_verify_login(
+        auth_harness, email="mfa-invitee@acme.example", password=invitee_pw, org_name="Org Self"
+    )
+    enroll = inv_client.post("/api/v1/me/mfa/enroll", headers=_csrf(inv_csrf))
+    assert enroll.status_code == 200
+    totp = pyotp.TOTP(enroll.json()["secret"])
+    conf = inv_client.post(
+        "/api/v1/me/mfa/confirm", json={"code": totp.now()}, headers=_csrf(inv_csrf)
+    )
+    assert conf.status_code == 200
+
+    # Owner invites existing MFA-enabled user to Org Alpha
+    inv_res = owner_client.post(
+        "/api/v1/org/invitations",
+        json={"email": "mfa-invitee@acme.example", "role": "sales"},
+        headers=_csrf(owner_csrf),
+    )
+    assert inv_res.status_code == 201
+    invite_url = auth_harness.email_sink.invitation_outbox[-1].invitation_url
+    invite_tok = parse_qs(urlparse(invite_url).query)["token"][0]
+
+    # Logged-out browser accepts invitation using password -> must be gated by MFA!
+    anon_client = auth_harness.new_client()
+    acc = anon_client.post(
+        "/api/v1/invitations/accept",
+        json={"token": invite_tok, "password": invitee_pw},
+    )
+    assert acc.status_code == 200
+    acc_body = acc.json()
+    assert acc_body["mfa_required"] is True
+    assert acc_body["mfa_verified"] is False
+    assert anon_client.get("/api/v1/me").status_code == 403
+    assert anon_client.get("/api/v1/orgs").status_code == 403
+
+    # Completing MFA challenge using recovery code unlocks full active org session
+    ver = anon_client.post(
+        "/api/v1/auth/mfa/verify",
+        json={"code": conf.json()["recovery_codes"][0]},
+        headers=_csrf(acc_body["csrf_token"]),
+    )
+    assert ver.status_code == 200
+    assert ver.json()["mfa_required"] is False
+    assert ver.json()["mfa_verified"] is True
+    me = anon_client.get("/api/v1/me")
+    assert me.status_code == 200
+    assert me.json()["active_org_id"] == acc_body["active_org_id"]
+
+
+def test_p2_2_mfa_switch_org_step_up_audit_tamper_and_dek_validation(
+    auth_harness: AuthTestHarness,
+) -> None:
+    """P2-2: switch-org preserves step-up, failure/429/tamper audit durability, DEK startup."""
+    # Startup DEK validation outside local/test
+    with pytest.raises(ValueError, match="DATA_ENCRYPTION_KEY"):
+        create_app(
+            Settings(
+                app_env="production",
+                app_base_url="https://app.convora.example",
+                allowed_origins="https://app.convora.example",
+                secret_key=secrets.token_hex(32),
+                data_encryption_key="too-short",
+            )
+        )
+
+    pw = f"mfa-p22-{secrets.token_hex(8)}"
+    client, csrf, _, _ = _register_verify_login(
+        auth_harness, email="mfa-p22@acme.example", password=pw, org_name="Org One"
+    )
+    org2_res = client.post("/api/v1/orgs", json={"name": "Org Two"}, headers=_csrf(csrf))
+    assert org2_res.status_code == 201
+    org2_id = org2_res.json()["id"]
+
+    enroll = client.post("/api/v1/me/mfa/enroll", headers=_csrf(csrf))
+    assert enroll.status_code == 200
+    totp = pyotp.TOTP(enroll.json()["secret"])
+
+    # Invalid confirm code audits auth.mfa.confirm failure
+    bad_conf = client.post(
+        "/api/v1/me/mfa/confirm", json={"code": "000000"}, headers=_csrf(csrf)
+    )
+    assert bad_conf.status_code == 401
+    assert any(
+        e.action == "auth.mfa.confirm" and e.result == "failure"
+        for e in auth_harness.repo.audit_logs
+    )
+
+    # Confirm valid TOTP -> marks mfa_verified_at on session
+    conf = client.post(
+        "/api/v1/me/mfa/confirm", json={"code": totp.now()}, headers=_csrf(csrf)
+    )
+    assert conf.status_code == 200
+
+    # Switch org preserves mfa_verified=True & step_up_verified=True
+    sw = client.post(
+        "/api/v1/auth/switch-org", json={"org_id": org2_id}, headers=_csrf(csrf)
+    )
+    assert sw.status_code == 200
+    assert sw.json()["mfa_verified"] is True
+    assert client.get("/api/v1/me/mfa").json()["step_up_verified"] is True
+
+    # Bad step-up audits auth.mfa.step_up failure
+    sw_csrf = sw.json()["csrf_token"]
+    bad_su = client.post(
+        "/api/v1/me/mfa/step-up", json={"code": "000000"}, headers=_csrf(sw_csrf)
+    )
+    assert bad_su.status_code == 401
+    assert any(
+        e.action == "auth.mfa.step_up" and e.result == "failure"
+        for e in auth_harness.repo.audit_logs
+    )
+
+    # Forged X-Org-Id on MFA verify rejects 403 and emits tenant.tamper audit event
+    c2 = auth_harness.new_client()
+    l2 = c2.post("/api/v1/auth/login", json={"email": "mfa-p22@acme.example", "password": pw})
+    pending_csrf = l2.json()["csrf_token"]
+    tamper = c2.post(
+        "/api/v1/auth/mfa/verify",
+        json={"code": "123456"},
+        headers={**_csrf(pending_csrf), "X-Org-Id": str(uuid.uuid4())},
+    )
+    assert tamper.status_code == 403
+    assert any(
+        e.action == "tenant.tamper" and e.result == "denied"
+        for e in auth_harness.repo.audit_logs
+    )
+
+    # Trigger 429 on /auth/mfa/verify and confirm auth.rate_limited audit event is emitted
+    for _ in range(7):
+        resp = c2.post(
+            "/api/v1/auth/mfa/verify", json={"code": "999999"}, headers=_csrf(pending_csrf)
+        )
+        if resp.status_code == 429:
+            break
+    else:
+        pytest.fail("Expected 429 rate limit on /auth/mfa/verify")
+    assert any(e.action == "auth.rate_limited" for e in auth_harness.repo.audit_logs)

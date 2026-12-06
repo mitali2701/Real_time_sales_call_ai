@@ -1,4 +1,6 @@
-import { type FormEvent, useState } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useState } from "react";
+import { useForm } from "react-hook-form";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { z } from "zod";
 import { Alert } from "../components/ui/Alert";
@@ -16,6 +18,9 @@ const mfaCodeSchema = z.object({
   code: z.string().trim().min(4, "Enter a 6-digit authenticator code or recovery code."),
 });
 
+type LoginFormValues = z.infer<typeof loginSchema>;
+type MfaFormValues = z.infer<typeof mfaCodeSchema>;
+
 export function LoginPage() {
   const { login, verifyMfa } = useAuth();
   const navigate = useNavigate();
@@ -23,35 +28,23 @@ export function LoginPage() {
   const redirectTarget =
     (location.state as { from?: string } | null)?.from ?? "/dashboard";
 
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
   const [mfaStep, setMfaStep] = useState(false);
-  const [mfaCode, setMfaCode] = useState("");
-  const [fieldErrors, setFieldErrors] = useState<{
-    email?: string;
-    password?: string;
-    code?: string;
-  }>({});
   const [submitError, setSubmitError] = useState<unknown>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
+  const loginForm = useForm<LoginFormValues>({
+    resolver: zodResolver(loginSchema),
+    defaultValues: { email: "", password: "" },
+  });
+
+  const mfaForm = useForm<MfaFormValues>({
+    resolver: zodResolver(mfaCodeSchema),
+    defaultValues: { code: "" },
+  });
+
+  async function onLoginSubmit(values: LoginFormValues) {
     setSubmitError(null);
-    const parsed = loginSchema.safeParse({ email, password });
-    if (!parsed.success) {
-      const nextErrors: { email?: string; password?: string } = {};
-      for (const issue of parsed.error.issues) {
-        if (issue.path[0] === "email") nextErrors.email = issue.message;
-        if (issue.path[0] === "password") nextErrors.password = issue.message;
-      }
-      setFieldErrors(nextErrors);
-      return;
-    }
-    setFieldErrors({});
-    setIsSubmitting(true);
     try {
-      const session = await login({ email: parsed.data.email, password: parsed.data.password });
+      const session = await login({ email: values.email, password: values.password });
       if (session.mfa_required) {
         setMfaStep(true);
         return;
@@ -59,28 +52,16 @@ export function LoginPage() {
       navigate(redirectTarget, { replace: true });
     } catch (err) {
       setSubmitError(err);
-    } finally {
-      setIsSubmitting(false);
     }
   }
 
-  async function handleMfaSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
+  async function onMfaSubmit(values: MfaFormValues) {
     setSubmitError(null);
-    const parsed = mfaCodeSchema.safeParse({ code: mfaCode });
-    if (!parsed.success) {
-      setFieldErrors({ code: parsed.error.issues[0]?.message });
-      return;
-    }
-    setFieldErrors({});
-    setIsSubmitting(true);
     try {
-      await verifyMfa(parsed.data.code);
+      await verifyMfa(values.code);
       navigate(redirectTarget, { replace: true });
     } catch (err) {
       setSubmitError(err);
-    } finally {
-      setIsSubmitting(false);
     }
   }
 
@@ -102,25 +83,24 @@ export function LoginPage() {
       }
     >
       {mfaStep ? (
-        <form onSubmit={(e) => void handleMfaSubmit(e)} noValidate className="space-y-4">
+        <form onSubmit={(e) => void mfaForm.handleSubmit(onMfaSubmit)(e)} noValidate className="space-y-4">
           {submitError ? <Alert error={submitError} /> : null}
           <Input
+            key="mfa-code-input"
             label="Verification or recovery code"
-            name="mfaCode"
             autoComplete="one-time-code"
             placeholder="123456 or ABCD-EFGH"
-            value={mfaCode}
-            onChange={(e) => setMfaCode(e.target.value)}
-            error={fieldErrors.code}
+            error={mfaForm.formState.errors.code?.message}
+            {...mfaForm.register("code")}
           />
-          <Button type="submit" isLoading={isSubmitting} className="w-full">
+          <Button type="submit" isLoading={mfaForm.formState.isSubmitting} className="w-full">
             Verify &amp; continue
           </Button>
           <Button
             variant="ghost"
             onClick={() => {
               setMfaStep(false);
-              setMfaCode("");
+              mfaForm.reset();
               setSubmitError(null);
             }}
             className="w-full"
@@ -129,27 +109,24 @@ export function LoginPage() {
           </Button>
         </form>
       ) : (
-        <form onSubmit={(e) => void handleSubmit(e)} noValidate className="space-y-4">
+        <form onSubmit={(e) => void loginForm.handleSubmit(onLoginSubmit)(e)} noValidate className="space-y-4">
           {submitError ? <Alert error={submitError} /> : null}
           <Input
+            key="login-email-input"
             label="Work email"
             type="email"
-            name="email"
             autoComplete="email"
             placeholder="you@company.com"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            error={fieldErrors.email}
+            error={loginForm.formState.errors.email?.message}
+            {...loginForm.register("email")}
           />
           <Input
             label="Password"
             type="password"
-            name="password"
             autoComplete="current-password"
             placeholder="Enter your password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            error={fieldErrors.password}
+            error={loginForm.formState.errors.password?.message}
+            {...loginForm.register("password")}
           />
           <div className="flex items-center justify-end">
             <Link
@@ -159,7 +136,7 @@ export function LoginPage() {
               Forgot password?
             </Link>
           </div>
-          <Button type="submit" isLoading={isSubmitting} className="w-full">
+          <Button type="submit" isLoading={loginForm.formState.isSubmitting} className="w-full">
             Sign in
           </Button>
         </form>

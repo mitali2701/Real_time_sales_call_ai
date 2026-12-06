@@ -110,6 +110,12 @@ def test_raw_tenant_text_sql_lint_rule(tmp_path: Path) -> None:
                 "from sqlalchemy import text",
                 "def bad_static():",
                 '    return text("SELECT * FROM invitations WHERE org_id = :org_id")',
+                "def bad_kw():",
+                '    return text(text="SELECT * FROM audit_logs")',
+                "def bad_concat():",
+                '    return text("SELECT * FROM " + "organization_memberships")',
+                "def bad_driver(conn):",
+                '    return conn.exec_driver_sql("DELETE FROM invitations")',
                 "def bad_dynamic(tbl: str):",
                 '    return text(f"SELECT * FROM {tbl}")',
                 "def safe_global():",
@@ -120,10 +126,18 @@ def test_raw_tenant_text_sql_lint_rule(tmp_path: Path) -> None:
         ),
         encoding="utf-8",
     )
+    evil_pkg = tmp_path / "app" / "evil"
+    evil_pkg.mkdir(parents=True)
+    (evil_pkg / "db.py").write_text(
+        'from sqlalchemy import text\nQ = text("SELECT * FROM invitations")\n',
+        encoding="utf-8",
+    )
 
     findings = find_raw_tenant_text_queries(tmp_path / "app")
-    assert len(findings) == 2
+    assert len(findings) == 6
     assert any("invitations" in item for item in findings)
+    assert any("exec_driver_sql()" in item for item in findings)
+    assert any("evil/db.py" in item for item in findings)
     assert any("dynamic text()" in item for item in findings)
 
 
@@ -245,8 +259,10 @@ def test_b11_b12_b13_http_idor_header_tampering_and_revoked_membership(
     assert client_a.get("/api/v1/org/invitations").json() == []
     assert uid_b != uid_a
 
-    # B-12: Client-supplied X-Org-Id / X-Tenant-Id / ?org_id= cannot override active session tenant.
-    for path in ("/api/v1/org", "/api/v1/org/members", "/api/v1/org/invitations"):
+    # B-12: Client-supplied X-Org-Id / X-Tenant-Id / ?org_id= cannot override active session tenant
+    # on either RBAC routes or user-session routes, and tamper attempts emit tenant.tamper audits.
+    tamper_before = len([e for e in auth_harness.repo.audit_logs if e.action == "tenant.tamper"])
+    for path in ("/api/v1/me", "/api/v1/orgs", "/api/v1/org", "/api/v1/org/members"):
         r_hdr1 = client_a.get(path, headers={"X-Org-Id": str(org_b)})
         assert r_hdr1.status_code == 403
         assert "tenant-context-invalid" in r_hdr1.json()["type"]
@@ -256,6 +272,9 @@ def test_b11_b12_b13_http_idor_header_tampering_and_revoked_membership(
 
         r_qry = client_a.get(path, params={"org_id": str(org_b)})
         assert r_qry.status_code == 403
+    tamper_events = [e for e in auth_harness.repo.audit_logs if e.action == "tenant.tamper"]
+    assert len(tamper_events) == tamper_before + 12
+    assert all(e.result == "denied" and e.actor_user_id == uid_a for e in tamper_events[-12:])
 
     # Matching X-Org-Id header passes cleanly and strictly stays within Org A.
     r_match = client_a.get("/api/v1/org", headers={"X-Org-Id": str(org_a)})

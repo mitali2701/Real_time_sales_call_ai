@@ -19,6 +19,8 @@ htmlcov/
 # Node / Frontend artifacts
 node_modules/
 apps/web/dist/
+apps/web/test-results/
+apps/web/playwright-report/
 coverage/
 
 # Local environment files (allow .env.example)

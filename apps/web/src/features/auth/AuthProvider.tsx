@@ -24,7 +24,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         return await fetchCurrentUser();
       } catch (err) {
-        if (err instanceof ApiError && err.status === 401) {
+        if (
+          err instanceof ApiError &&
+          (err.status === 401 || (err.status === 403 && err.problemType.endsWith("/mfa-required")))
+        ) {
           clearCsrfToken();
           return null;
         }

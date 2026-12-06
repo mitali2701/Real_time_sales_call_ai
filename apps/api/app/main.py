@@ -50,6 +50,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     """Construct and configure the CONVORA AI FastAPI application."""
     resolved = settings or get_settings()
     _ = resolved.validated_secret_key
+    _ = resolved.validated_data_encryption_key
     _ = resolved.effective_cookie_secure
     email_sender = build_email_sender(resolved)
 

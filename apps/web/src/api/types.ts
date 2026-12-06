@@ -42,9 +42,8 @@ export interface MeOut {
   active_org_id: string | null;
   role: string | null;
   csrf_token: string;
-  email_verified_at?: string;
-  email_verified?: boolean;
-  expires_at?: string;
+  email_verified_at: string;
+  expires_at: string;
   mfa_enabled?: boolean;
   mfa_verified?: boolean;
 }
@@ -92,18 +91,21 @@ export interface OrgOut {
   industry: string;
   status: OrgStatus;
   plan: string;
+  role: string | null;
   created_at: string;
   updated_at: string;
 }
 
 export interface OrgMembershipSummaryOut {
-  org_id: string;
+  id: string;
   name: string;
   industry: string;
   status: OrgStatus;
   plan: string;
   role: SystemRole;
   membership_status: MembershipStatus;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface OrgCreateIn {
@@ -139,7 +141,6 @@ export interface InvitationOut {
   email: string;
   role: SystemRole;
   status: InvitationStatus;
-  invited_by: string | null;
   expires_at: string;
   accepted_at: string | null;
   created_at: string;

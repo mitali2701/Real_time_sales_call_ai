@@ -1,10 +1,13 @@
-import { type FormEvent, useState } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
 import { Link } from "react-router-dom";
 import { z } from "zod";
 import { registerAccount } from "../api/endpoints";
 import { Alert } from "../components/ui/Alert";
 import { Button } from "../components/ui/Button";
 import { Input } from "../components/ui/Input";
+import { PasswordStrengthMeter } from "../components/ui/PasswordStrengthMeter";
 import { AuthLayout } from "./AuthLayout";
 
 const registerSchema = z
@@ -27,50 +30,42 @@ const registerSchema = z
     path: ["confirmPassword"],
   });
 
+type RegisterFormValues = z.infer<typeof registerSchema>;
+
 export function RegisterPage() {
-  const [organizationName, setOrganizationName] = useState("");
-  const [industry, setIndustry] = useState("general");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState<unknown>(null);
   const [confirmationMessage, setConfirmationMessage] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
+  const {
+    register,
+    control,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm<RegisterFormValues>({
+    resolver: zodResolver(registerSchema),
+    defaultValues: {
+      organizationName: "",
+      industry: "general",
+      email: "",
+      password: "",
+      confirmPassword: "",
+    },
+  });
+
+  const watchedPassword = useWatch({ control, name: "password", defaultValue: "" });
+
+  async function onSubmit(values: RegisterFormValues) {
     setSubmitError(null);
-    const parsed = registerSchema.safeParse({
-      organizationName,
-      industry,
-      email,
-      password,
-      confirmPassword,
-    });
-    if (!parsed.success) {
-      const nextErrors: Record<string, string> = {};
-      for (const issue of parsed.error.issues) {
-        const key = String(issue.path[0] ?? "form");
-        if (!nextErrors[key]) nextErrors[key] = issue.message;
-      }
-      setFieldErrors(nextErrors);
-      return;
-    }
-    setFieldErrors({});
-    setIsSubmitting(true);
     try {
       const res = await registerAccount({
-        email: parsed.data.email,
-        password: parsed.data.password,
-        organization_name: parsed.data.organizationName,
-        industry: parsed.data.industry || "general",
+        email: values.email,
+        password: values.password,
+        organization_name: values.organizationName,
+        industry: values.industry || "general",
       });
       setConfirmationMessage(res.message);
     } catch (err) {
       setSubmitError(err);
-    } finally {
-      setIsSubmitting(false);
     }
   }
 
@@ -103,52 +98,45 @@ export function RegisterPage() {
           </Link>
         </div>
       ) : (
-        <form onSubmit={(e) => void handleSubmit(e)} noValidate className="space-y-4">
+        <form onSubmit={(e) => void handleSubmit(onSubmit)(e)} noValidate className="space-y-4">
           {submitError ? <Alert error={submitError} /> : null}
           <Input
             label="Organization name"
-            name="organizationName"
             placeholder="Acme Revenue Inc."
-            value={organizationName}
-            onChange={(e) => setOrganizationName(e.target.value)}
-            error={fieldErrors.organizationName}
+            error={errors.organizationName?.message}
+            {...register("organizationName")}
           />
           <Input
             label="Industry"
-            name="industry"
             placeholder="saas"
-            value={industry}
-            onChange={(e) => setIndustry(e.target.value)}
-            error={fieldErrors.industry}
+            error={errors.industry?.message}
+            {...register("industry")}
           />
           <Input
             label="Work email"
             type="email"
-            name="email"
             autoComplete="email"
             placeholder="owner@company.com"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            error={fieldErrors.email}
+            error={errors.email?.message}
+            {...register("email")}
           />
-          <Input
-            label="Password"
-            type="password"
-            name="password"
-            autoComplete="new-password"
-            hint="Use at least 12 characters with mixed character types."
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            error={fieldErrors.password}
-          />
+          <div className="space-y-2">
+            <Input
+              label="Password"
+              type="password"
+              autoComplete="new-password"
+              hint="Use at least 12 characters with mixed character types."
+              error={errors.password?.message}
+              {...register("password")}
+            />
+            <PasswordStrengthMeter password={watchedPassword} />
+          </div>
           <Input
             label="Confirm password"
             type="password"
-            name="confirmPassword"
             autoComplete="new-password"
-            value={confirmPassword}
-            onChange={(e) => setConfirmPassword(e.target.value)}
-            error={fieldErrors.confirmPassword}
+            error={errors.confirmPassword?.message}
+            {...register("confirmPassword")}
           />
           <Button type="submit" isLoading={isSubmitting} className="w-full">
             Create workspace

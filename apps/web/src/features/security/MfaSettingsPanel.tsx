@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import QRCode from "qrcode";
 import { type FormEvent, useState } from "react";
 import {
   confirmMfa,
@@ -18,8 +19,11 @@ import { LoadingState } from "../../components/ui/LoadingState";
 export function MfaSettingsPanel() {
   const queryClient = useQueryClient();
   const [enrollment, setEnrollment] = useState<MfaEnrollOut | null>(null);
+  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [confirmCode, setConfirmCode] = useState("");
+  const [confirmFieldError, setConfirmFieldError] = useState<string | undefined>(undefined);
   const [stepUpCode, setStepUpCode] = useState("");
+  const [stepUpFieldError, setStepUpFieldError] = useState<string | undefined>(undefined);
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -31,10 +35,16 @@ export function MfaSettingsPanel() {
 
   const enrollMutation = useMutation({
     mutationFn: enrollMfa,
-    onSuccess: (data) => {
+    onSuccess: async (data) => {
       setError(null);
       setNotice(null);
       setEnrollment(data);
+      try {
+        const uri = await QRCode.toDataURL(data.otpauth_uri, { width: 176, margin: 1 });
+        setQrDataUrl(uri);
+      } catch {
+        setQrDataUrl(null);
+      }
     },
     onError: (err) => setError(err),
   });
@@ -43,11 +53,16 @@ export function MfaSettingsPanel() {
     mutationFn: (code: string) => confirmMfa(code),
     onSuccess: async (res) => {
       setError(null);
+      setConfirmFieldError(undefined);
       setEnrollment(null);
+      setQrDataUrl(null);
       setConfirmCode("");
       setRecoveryCodes(res.recovery_codes);
       setNotice("Two-factor authentication is now enabled. Save your recovery codes securely.");
-      await queryClient.invalidateQueries({ queryKey: ["auth", "mfa-status"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["auth", "mfa-status"] }),
+        queryClient.invalidateQueries({ queryKey: ["auth", "me"] }),
+      ]);
     },
     onError: (err) => setError(err),
   });
@@ -56,6 +71,7 @@ export function MfaSettingsPanel() {
     mutationFn: (code: string) => stepUpMfa(code),
     onSuccess: async (res) => {
       setError(null);
+      setStepUpFieldError(undefined);
       setStepUpCode("");
       setNotice(res.message);
       await queryClient.invalidateQueries({ queryKey: ["auth", "mfa-status"] });
@@ -80,7 +96,10 @@ export function MfaSettingsPanel() {
       setError(null);
       setRecoveryCodes(null);
       setNotice(res.message);
-      await queryClient.invalidateQueries({ queryKey: ["auth", "mfa-status"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["auth", "mfa-status"] }),
+        queryClient.invalidateQueries({ queryKey: ["auth", "me"] }),
+      ]);
     },
     onError: (err) => setError(err),
   });
@@ -93,14 +112,24 @@ export function MfaSettingsPanel() {
 
   function handleConfirm(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!confirmCode.trim()) return;
-    confirmMutation.mutate(confirmCode.trim());
+    const trimmed = confirmCode.trim();
+    if (trimmed.length < 6) {
+      setConfirmFieldError("Enter your 6-digit authenticator verification code.");
+      return;
+    }
+    setConfirmFieldError(undefined);
+    confirmMutation.mutate(trimmed);
   }
 
   function handleStepUp(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!stepUpCode.trim()) return;
-    stepUpMutation.mutate(stepUpCode.trim());
+    const trimmed = stepUpCode.trim();
+    if (trimmed.length < 4) {
+      setStepUpFieldError("Enter your 6-digit authenticator code or recovery code.");
+      return;
+    }
+    setStepUpFieldError(undefined);
+    stepUpMutation.mutate(trimmed);
   }
 
   return (
@@ -120,7 +149,9 @@ export function MfaSettingsPanel() {
       </div>
 
       {error ? <Alert error={error} /> : null}
-      {statusQuery.error ? <Alert error={statusQuery.error} /> : null}
+      {statusQuery.error ? (
+        <Alert error={statusQuery.error} onRetry={() => void statusQuery.refetch()} />
+      ) : null}
       {notice ? (
         <Alert variant="success" title="Security updated">
           {notice}
@@ -154,8 +185,22 @@ export function MfaSettingsPanel() {
           ) : (
             <div className="space-y-4 rounded-lg border border-slate-200 bg-slate-50 p-4">
               <p className="text-sm font-medium text-slate-900">
-                1. Add this key to your authenticator app
+                1. Scan this QR code or enter the setup key in your authenticator app
               </p>
+              {qrDataUrl ? (
+                <div
+                  data-testid="mfa-qr-code"
+                  className="inline-block rounded-lg border border-slate-200 bg-white p-3"
+                >
+                  <img
+                    src={qrDataUrl}
+                    alt="Authenticator TOTP QR code"
+                    width={176}
+                    height={176}
+                    className="h-44 w-44"
+                  />
+                </div>
+              ) : null}
               <p className="font-mono text-sm font-semibold break-all text-indigo-700">
                 {enrollment.secret}
               </p>
@@ -168,6 +213,7 @@ export function MfaSettingsPanel() {
                     label="2. Enter 6-digit verification code"
                     placeholder="123456"
                     value={confirmCode}
+                    error={confirmFieldError}
                     onChange={(e) => setConfirmCode(e.target.value)}
                   />
                 </div>
@@ -199,6 +245,7 @@ export function MfaSettingsPanel() {
                   label="Verify code for step-up access"
                   placeholder="6-digit code or XXXX-XXXX recovery code"
                   value={stepUpCode}
+                  error={stepUpFieldError}
                   onChange={(e) => setStepUpCode(e.target.value)}
                 />
               </div>

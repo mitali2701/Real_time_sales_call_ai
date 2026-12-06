@@ -19,6 +19,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.auth.email import ConsoleEmailSink
+from app.auth.repository import AuditEventInput
 from app.auth.security import PasswordService
 from app.config import Settings
 from app.core.audit import AuditService, SqlAuditRepository
@@ -28,6 +29,7 @@ from app.core.db import (
     session_scope,
     set_tenant_context,
 )
+from app.core.models import Organization
 from app.deps import get_db_session
 from app.main import create_app
 
@@ -103,13 +105,52 @@ def test_cnv013_postgres_append_only_sanitized_audit_and_api() -> None:
         )
         sample_id = items[0]["id"]
 
-    # Record sanitized compliance events and prove UPDATE/DELETE rejected under convora_app.
+        # Trigger 403 tenant tamper and confirm durable audit row survives in Postgres
+        tamper_req_id = f"pg-audit-tamper-{pid}"
+        assert (
+            client.get(
+                "/api/v1/audit-logs",
+                headers={"X-Org-Id": str(uuid.uuid4()), "X-Request-ID": tamper_req_id},
+            ).status_code
+            == 403
+        )
+        denied_page = client.get("/api/v1/audit-logs", params={"result": "denied"}).json()["items"]
+        assert any(
+            i["action"] == "tenant.tamper" and i["request_id"] == tamper_req_id for i in denied_page
+        )
+
+    # Record sanitized events, verify SAVEPOINT preserves outer tx on error, and append-only.
     async def _verify_append_only() -> None:
         engine = create_async_db_engine(dsn, app_env="test")
         _hook_convora_role(engine)
         factory = create_session_factory(engine)
         svc = AuditService(settings=settings)
         try:
+            async with session_scope(factory) as s:
+                repo = SqlAuditRepository(s)
+                # Prior uncommitted write in outer tx must survive non-critical audit error.
+                probe_org = Organization(name=f"Savepoint Probe {pid}", industry="general")
+                s.add(probe_org)
+                await s.flush()
+                swallowed = await svc.record(
+                    repo,
+                    AuditEventInput(
+                        org_id=uuid.uuid4(),
+                        actor_user_id=user_id,
+                        action="diagnostic.non_critical",
+                        target_type="system",
+                        target_id="sp",
+                        result="success",
+                        request_id="pg-sp-req-1",
+                        ip_hash=None,
+                    ),
+                    critical=False,
+                )
+                assert swallowed is None
+                # Outer transaction still holds probe_org cleanly!
+                assert probe_org in s
+                await s.rollback()
+
             async with session_scope(factory) as s:
                 repo = SqlAuditRepository(s)
                 new_id = await svc.record_consent_event(

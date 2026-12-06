@@ -1,5 +1,8 @@
-import { type FormEvent, useState } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useState } from "react";
+import { useForm } from "react-hook-form";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { z } from "zod";
 import { acceptOrgInvitation, rejectOrgInvitation } from "../api/endpoints";
 import { Alert } from "../components/ui/Alert";
 import { Button } from "../components/ui/Button";
@@ -7,18 +10,30 @@ import { Input } from "../components/ui/Input";
 import { useAuth } from "../features/auth/auth-context";
 import { AuthLayout } from "./AuthLayout";
 
+const mfaSchema = z.object({
+  code: z.string().trim().min(4, "Enter your 6-digit authenticator code or recovery code."),
+});
+
+type MfaFormValues = z.infer<typeof mfaSchema>;
+
 export function AcceptInvitePage() {
   const [searchParams] = useSearchParams();
   const token = (searchParams.get("token") ?? "").trim();
   const navigate = useNavigate();
-  const { isAuthenticated, refreshUser } = useAuth();
+  const { isAuthenticated, refreshUser, verifyMfa } = useAuth();
 
   const [password, setPassword] = useState("");
   const [error, setError] = useState<unknown>(null);
   const [declined, setDeclined] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
+  const [mfaStep, setMfaStep] = useState(false);
 
-  async function handleAccept(e: FormEvent<HTMLFormElement>) {
+  const mfaForm = useForm<MfaFormValues>({
+    resolver: zodResolver(mfaSchema),
+    defaultValues: { code: "" },
+  });
+
+  async function handleAccept(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError(null);
     if (!token) {
@@ -27,16 +42,30 @@ export function AcceptInvitePage() {
     }
     setIsBusy(true);
     try {
-      await acceptOrgInvitation({
+      const session = await acceptOrgInvitation({
         token,
         password: password.trim().length > 0 ? password : undefined,
       });
+      if (session.mfa_required) {
+        setMfaStep(true);
+        return;
+      }
       await refreshUser();
       navigate("/dashboard", { replace: true });
     } catch (err) {
       setError(err);
     } finally {
       setIsBusy(false);
+    }
+  }
+
+  async function onMfaSubmit(values: MfaFormValues) {
+    setError(null);
+    try {
+      await verifyMfa(values.code);
+      navigate("/dashboard", { replace: true });
+    } catch (err) {
+      setError(err);
     }
   }
 
@@ -56,8 +85,12 @@ export function AcceptInvitePage() {
 
   return (
     <AuthLayout
-      title="Organization invitation"
-      subtitle="Accept or decline access to a CONVORA AI organization."
+      title={mfaStep ? "Two-factor verification" : "Organization invitation"}
+      subtitle={
+        mfaStep
+          ? "Complete second-factor verification to activate your invited workspace session."
+          : "Accept or decline access to a CONVORA AI organization."
+      }
     >
       {declined ? (
         <div className="space-y-4">
@@ -68,10 +101,30 @@ export function AcceptInvitePage() {
             Return to sign in
           </Link>
         </div>
+      ) : mfaStep ? (
+        <form
+          onSubmit={(e) => void mfaForm.handleSubmit(onMfaSubmit)(e)}
+          noValidate
+          className="space-y-4"
+        >
+          {error ? <Alert error={error} /> : null}
+          <Input
+            key="invite-mfa-code"
+            label="Verification or recovery code"
+            autoComplete="one-time-code"
+            placeholder="123456 or ABCD-EFGH"
+            error={mfaForm.formState.errors.code?.message}
+            {...mfaForm.register("code")}
+          />
+          <Button type="submit" isLoading={mfaForm.formState.isSubmitting} className="w-full">
+            Verify &amp; enter workspace
+          </Button>
+        </form>
       ) : (
         <form onSubmit={(e) => void handleAccept(e)} className="space-y-4">
           {error ? <Alert error={error} /> : null}
           <Input
+            key="invite-password"
             label={isAuthenticated ? "Password (optional if already signed in)" : "Set account password"}
             type="password"
             name="password"

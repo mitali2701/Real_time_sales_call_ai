@@ -67,7 +67,7 @@ Canonical system roles (`roles` table & [`apps/api/app/core/permissions.py`](../
 | `GET` | `/api/v1/org/members` | `users:read` (`owner`/`admin`/`manager`) | `200 MemberOut[]` | Lists memberships scoped strictly to active org. |
 | `PATCH` | `/api/v1/org/members/{member_id}` | `users:write` (`owner`/`admin`) + CSRF | `200 MemberOut` | Updates role/status; prevents non-owner `owner` escalation & last-owner demotion/disable (`409`). |
 | `DELETE` | `/api/v1/org/members/{member_id}` | `users:write` (`owner`/`admin`) + CSRF | `204` | Removes member & detaches active org sessions; blocks removing last owner (`409`). |
-| `GET` | `/api/v1/org/invitations` | `users:read` | `200 InvitationOut[]` | Lists invitations scoped to active org (never returns raw tokens). |
+| `GET` | `/api/v1/org/invitations` | `users:write` (`owner`/`admin`) | `200 InvitationOut[]` | Lists invitations scoped to active org (never returns raw tokens). |
 | `POST` | `/api/v1/org/invitations` | `users:write` + CSRF | `201 InvitationOut` | Emails hashed 7-day invitation link; prevents duplicate members/pending invites (`409`). |
 | `DELETE` | `/api/v1/org/invitations/{invitation_id}` | `users:write` + CSRF | `204` | Revokes pending invitation within active org. |
 | `POST` | `/api/v1/invitations/accept` | Public + single-use token + `org_invite_accept` rate limit | `200 SessionOut` | Atomically consumes token, creates/verifies/activates membership, sets session cookie. |
@@ -85,7 +85,7 @@ Canonical system roles (`roles` table & [`apps/api/app/core/permissions.py`](../
 
 | Method | Path | Auth / Permission | Success | Notes |
 |---|---|---|---|---|
-| `GET` | `/api/v1/audit-logs` | `audit:read` (`owner`/`admin`/`manager`) | `200 AuditPageOut` | Lists newest-first tenant-scoped append-only audit logs with `before_id` cursor and `limit <= 100`. |
+| `GET` | `/api/v1/audit-logs` | `audit:read` (`owner`/`admin`) | `200 AuditPageOut` | Lists newest-first tenant-scoped append-only audit logs with `before_id` cursor and `limit <= 100`. |
 
 ## Multi-Factor Authentication Endpoints (`CNV-015`)
 

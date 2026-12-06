@@ -115,3 +115,78 @@ def test_cnv015_postgres_totp_mfa_and_single_use_recovery() -> None:
             headers={"X-CSRF-Token": v1.json()["csrf_token"], "Origin": "https://testserver"},
         )
         assert v2.status_code == 401
+
+        # P2-2: switch-org under Postgres RLS preserves mfa_verified & step_up_verified
+        v1_csrf = v1.json()["csrf_token"]
+        org2 = client.post(
+            "/api/v1/orgs",
+            json={"name": "PG MFA Org Two"},
+            headers={"X-CSRF-Token": v1_csrf, "Origin": "https://testserver"},
+        )
+        assert org2.status_code == 201
+        sw = client.post(
+            "/api/v1/auth/switch-org",
+            json={"org_id": org2.json()["id"]},
+            headers={"X-CSRF-Token": v1_csrf, "Origin": "https://testserver"},
+        )
+        assert sw.status_code == 200
+        assert sw.json()["mfa_verified"] is True
+        assert client.get("/api/v1/me/mfa").json()["step_up_verified"] is True
+
+        # P0-3: Invite second MFA account and confirm unauthenticated acceptance sets mfa_pending
+        invitee_email = f"pg-mfa-inv-{pid}@convora.example"
+        invitee_pw = f"pg-mfa-inv-{secrets.token_hex(10)}"
+        with TestClient(app, base_url="https://testserver") as inv_client:
+            assert (
+                inv_client.post(
+                    "/api/v1/auth/register",
+                    json={
+                        "email": invitee_email,
+                        "password": invitee_pw,
+                        "organization_name": "PG Inv Self",
+                    },
+                ).status_code
+                == 202
+            )
+            inv_verify_tok = parse_qs(urlparse(sink.outbox[-1].verification_url).query)["token"][0]
+            verify_res = inv_client.get("/api/v1/auth/verify", params={"token": inv_verify_tok})
+            assert verify_res.status_code == 204
+            inv_login = inv_client.post(
+                "/api/v1/auth/login", json={"email": invitee_email, "password": invitee_pw}
+            )
+            inv_csrf = inv_login.json()["csrf_token"]
+            inv_headers = {"X-CSRF-Token": inv_csrf, "Origin": "https://testserver"}
+            inv_enroll = inv_client.post("/api/v1/me/mfa/enroll", headers=inv_headers)
+            assert inv_enroll.status_code == 200
+            inv_totp = pyotp.TOTP(inv_enroll.json()["secret"])
+            inv_conf = inv_client.post(
+                "/api/v1/me/mfa/confirm", json={"code": inv_totp.now()}, headers=inv_headers
+            )
+            assert inv_conf.status_code == 200
+            inv_recovery = inv_conf.json()["recovery_codes"]
+
+        sw_csrf = sw.json()["csrf_token"]
+        sent = client.post(
+            "/api/v1/org/invitations",
+            json={"email": invitee_email, "role": "sales"},
+            headers={"X-CSRF-Token": sw_csrf, "Origin": "https://testserver"},
+        )
+        assert sent.status_code == 201
+        raw_inv_url = sink.invitation_outbox[-1].invitation_url
+        raw_inv_tok = parse_qs(urlparse(raw_inv_url).query)["token"][0]
+
+        with TestClient(app, base_url="https://testserver") as anon_client:
+            acc = anon_client.post(
+                "/api/v1/invitations/accept",
+                json={"token": raw_inv_tok, "password": invitee_pw},
+            )
+            assert acc.status_code == 200
+            assert acc.json()["mfa_required"] is True
+            assert anon_client.get("/api/v1/me").status_code == 403
+            ver_acc = anon_client.post(
+                "/api/v1/auth/mfa/verify",
+                json={"code": inv_recovery[0]},
+                headers={"X-CSRF-Token": acc.json()["csrf_token"], "Origin": "https://testserver"},
+            )
+            assert ver_acc.status_code == 200
+            assert anon_client.get("/api/v1/me").json()["active_org_id"] == org2.json()["id"]
