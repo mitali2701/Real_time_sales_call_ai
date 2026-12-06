@@ -527,6 +527,16 @@ def policy_for(name: str, settings: Settings) -> RateLimitPolicy:
             limit=settings.rate_limit_reset_confirm_limit,
             window_seconds=settings.rate_limit_reset_confirm_window_seconds,
         ),
+        "org_invite_accept": RateLimitPolicy(
+            name="org_invite_accept",
+            limit=settings.rate_limit_login_ip_limit,
+            window_seconds=settings.rate_limit_login_ip_window_seconds,
+        ),
+        "org_invite_accept_token": RateLimitPolicy(
+            name="org_invite_accept_token",
+            limit=settings.rate_limit_reset_confirm_limit,
+            window_seconds=settings.rate_limit_reset_confirm_window_seconds,
+        ),
         "upload": RateLimitPolicy(
             name="upload",
             limit=settings.rate_limit_upload_limit,

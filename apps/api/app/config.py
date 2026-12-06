@@ -40,6 +40,7 @@ class Settings(BaseSettings):
     email_from: str = "noreply@convora.example"
     email_verification_ttl_hours: int = 24
     email_reset_ttl_minutes: int = 15
+    invitation_ttl_hours: int = 168
     trusted_proxies: str = ""
     rate_limit_register_limit: int = 5
     rate_limit_register_window_seconds: int = 300
