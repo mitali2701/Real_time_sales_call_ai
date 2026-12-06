@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from fastapi import Depends, Request
-from sqlalchemy import MetaData, Select, select
+from sqlalchemy import MetaData, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.responses import Response
@@ -26,7 +26,9 @@ if TYPE_CHECKING:
 ModelT = TypeVar("ModelT")
 
 _TAMPER_HEADERS: tuple[str, ...] = ("x-org-id", "x-tenant-id")
-_SAFE_DB_FILES: frozenset[str] = frozenset({"models.py", "db.py", "rate_limit.py"})
+_SAFE_DB_RELATIVE_PATHS: frozenset[str] = frozenset(
+    {"core/db.py", "core/models.py", "core/rate_limit.py"}
+)
 _SECURITY_DEFINER_PATTERN = re.compile(
     r"^\s*SELECT\s+(?:\*\s+FROM\s+)?convora_[a-z0-9_]+\s*\(",
     re.IGNORECASE,
@@ -77,21 +79,69 @@ class TenantContextError(ProblemError):
         )
 
 
-def reject_forged_tenant_override(request: Request, session_org_id: uuid.UUID) -> None:
-    """Fail closed if client-supplied headers or query parameters attempt cross-tenant override."""
-    expected = str(session_org_id)
+def _find_forged_tenant_override(
+    request: Request, session_org_id: uuid.UUID | None
+) -> tuple[str, str, str, str] | None:
+    expected = str(session_org_id) if session_org_id is not None else None
     for header_name in _TAMPER_HEADERS:
         raw_header = request.headers.get(header_name)
-        if raw_header is not None and raw_header.strip() != expected:
-            raise TenantContextError(
-                "Client-supplied tenant headers cannot override the active session organization."
+        if raw_header is not None and (expected is None or raw_header.strip() != expected):
+            return (
+                "header",
+                header_name,
+                raw_header.strip(),
+                "Client-supplied tenant headers cannot override the active session organization.",
             )
 
     raw_query_org = request.query_params.get("org_id")
-    if raw_query_org is not None and raw_query_org.strip() != expected:
-        raise TenantContextError(
-            "Query parameter 'org_id' cannot override the active session organization."
+    if raw_query_org is not None and (expected is None or raw_query_org.strip() != expected):
+        return (
+            "query",
+            "org_id",
+            raw_query_org.strip(),
+            "Query parameter 'org_id' cannot override the active session organization.",
         )
+    return None
+
+
+def reject_forged_tenant_override(request: Request, session_org_id: uuid.UUID | None) -> None:
+    """Fail closed if client-supplied headers or query parameters attempt cross-tenant override."""
+    tamper = _find_forged_tenant_override(request, session_org_id)
+    if tamper is not None:
+        raise TenantContextError(tamper[3])
+
+
+async def reject_forged_tenant_override_or_audit(
+    *,
+    request: Request,
+    session_org_id: uuid.UUID | None,
+    actor_user_id: uuid.UUID | None,
+    auth_repo: Any,
+    settings: Any,
+) -> None:
+    """Reject forged tenant overrides with 403 and persist a durable denied audit row."""
+    tamper = _find_forged_tenant_override(request, session_org_id)
+    if tamper is None:
+        return
+    source, field_name, submitted, detail = tamper
+    from app.core.permissions import record_denied_audit_event
+
+    await record_denied_audit_event(
+        request=request,
+        auth_repo=auth_repo,
+        settings=settings,
+        org_id=session_org_id,
+        actor_user_id=actor_user_id,
+        action="tenant.tamper",
+        target_type="tenant_context",
+        target_id=submitted[:120] or None,
+        diff_summary={
+            "source": source,
+            "field": field_name,
+            "route": f"{request.method} {request.url.path}",
+        },
+    )
+    raise TenantContextError(detail)
 
 
 def resolve_tenant_context(request: Request, auth: AuthenticatedSession) -> TenantContext:
@@ -109,6 +159,43 @@ def resolve_tenant_context(request: Request, auth: AuthenticatedSession) -> Tena
     request.state.tenant_context = ctx
     request.state.active_org_id = ctx.org_id
     return ctx
+
+
+async def resolve_tenant_context_or_audit(
+    *,
+    request: Request,
+    auth: AuthenticatedSession,
+    auth_repo: Any,
+    settings: Any,
+) -> TenantContext:
+    """Resolve server-verified TenantContext and durably audit missing/tampered context."""
+    await reject_forged_tenant_override_or_audit(
+        request=request,
+        session_org_id=auth.active_org_id,
+        actor_user_id=auth.user.id,
+        auth_repo=auth_repo,
+        settings=settings,
+    )
+    if auth.active_org_id is None or not auth.role:
+        from app.core.permissions import record_denied_audit_event
+
+        await record_denied_audit_event(
+            request=request,
+            auth_repo=auth_repo,
+            settings=settings,
+            org_id=None,
+            actor_user_id=auth.user.id,
+            action="tenant.tamper",
+            target_type="tenant_context",
+            target_id=None,
+            diff_summary={
+                "source": "session",
+                "field": "active_org_id",
+                "route": f"{request.method} {request.url.path}",
+            },
+        )
+        raise TenantContextError("Authenticated session has no active organization context.")
+    return resolve_tenant_context(request, auth)
 
 
 class TenantContextMiddleware(BaseHTTPMiddleware):
@@ -134,12 +221,31 @@ def _get_session_for_tenant_dep() -> Any:
     return get_current_session
 
 
-def require_tenant_context(
+def _get_auth_repo_for_tenant_dep() -> Any:
+    from app.auth.router import get_auth_repository
+
+    return get_auth_repository
+
+
+def _get_settings_for_tenant_dep() -> Any:
+    from app.deps import get_app_settings
+
+    return get_app_settings
+
+
+async def require_tenant_context(
     request: Request,
     auth: AuthenticatedSession = Depends(_get_session_for_tenant_dep()),
+    auth_repo: Any = Depends(_get_auth_repo_for_tenant_dep()),
+    settings: Any = Depends(_get_settings_for_tenant_dep()),
 ) -> TenantContext:
     """FastAPI dependency returning verified server-bound TenantContext."""
-    return resolve_tenant_context(request, auth)
+    return await resolve_tenant_context_or_audit(
+        request=request,
+        auth=auth,
+        auth_repo=auth_repo,
+        settings=settings,
+    )
 
 
 @asynccontextmanager
@@ -184,14 +290,14 @@ class TenantScopedRepository[ModelT]:
         """Bind transaction-local app.org_id before issuing any tenant SQL statement."""
         await set_tenant_context(self._session, self._org_id)
 
-    def scope_query(self, model: type[ModelT], stmt: Select[Any]) -> Select[Any]:
+    def scope_query[SelectT](self, model: type[ModelT], stmt: SelectT) -> SelectT:
         """Apply explicit `model.org_id == self._org_id` defense-in-depth filter."""
         org_col = getattr(model, "org_id", None)
         if org_col is None:
             raise TenantContextError(
                 f"Model {model.__name__} does not define a tenant 'org_id' column."
             )
-        return stmt.where(org_col == self._org_id)
+        return cast(SelectT, cast(Any, stmt).where(org_col == self._org_id))
 
     async def list_scoped(
         self,
@@ -219,7 +325,7 @@ class TenantScopedRepository[ModelT]:
         if id_col is None:
             raise TenantContextError(f"Model {model.__name__} does not define an 'id' column.")
         stmt = self.scope_query(model, select(model).where(id_col == record_id))
-        return cast(ModelT | None, (await self._session.execute(stmt)).scalar_one_or_none())
+        return (await self._session.execute(stmt)).scalar_one_or_none()
 
     async def add_scoped(self, entity: ModelT) -> ModelT:
         """Validate entity org_id matches repository org_id, bind RLS, add and flush."""
@@ -246,6 +352,21 @@ def tenant_tables_missing_rls(metadata: MetaData) -> list[str]:
 def _extract_constant_str(node: ast.AST) -> str | None:
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return node.value
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        left = _extract_constant_str(node.left)
+        right = _extract_constant_str(node.right)
+        if left is not None and right is not None:
+            return left + right
+    return None
+
+
+def _extract_raw_sql_arg(node: ast.Call, func_name: str) -> ast.AST | None:
+    if node.args:
+        return node.args[0]
+    kw_names = ("text", "sql") if func_name == "text" else ("statement", "stmt", "sql")
+    for kw in node.keywords:
+        if kw.arg in kw_names:
+            return kw.value
     return None
 
 
@@ -254,7 +375,7 @@ def find_raw_tenant_text_queries(
     *,
     tenant_tables: frozenset[str] = TENANT_TABLE_NAMES,
 ) -> list[str]:
-    """Inspect modules under `app_dir` and report raw `text()` SQL on tenant tables."""
+    """Inspect modules under `app_dir` and report raw text()/exec_driver_sql on tenant tables."""
     violations: list[str] = []
     if not app_dir.exists():
         return violations
@@ -265,7 +386,8 @@ def find_raw_tenant_text_queries(
     }
 
     for py_file in sorted(app_dir.rglob("*.py")):
-        if py_file.name in _SAFE_DB_FILES:
+        rel_subpath = py_file.relative_to(app_dir).as_posix()
+        if rel_subpath in _SAFE_DB_RELATIVE_PATHS:
             continue
         source = py_file.read_text(encoding="utf-8-sig")
         tree = ast.parse(source, filename=str(py_file))
@@ -277,23 +399,28 @@ def find_raw_tenant_text_queries(
                 func_name = node.func.id
             elif isinstance(node.func, ast.Attribute):
                 func_name = node.func.attr
-            if func_name != "text" or not node.args:
+            if func_name not in {"text", "exec_driver_sql"}:
                 continue
 
-            sql_text = _extract_constant_str(node.args[0])
+            sql_arg = _extract_raw_sql_arg(node, func_name)
+            if sql_arg is None:
+                continue
+
+            sql_text = _extract_constant_str(sql_arg)
             rel_path = py_file.as_posix()
             if sql_text is None:
                 violations.append(
-                    f"{rel_path}:{node.lineno}: dynamic text() SQL expression is prohibited"
+                    f"{rel_path}:{node.lineno}: dynamic {func_name}() SQL expression is prohibited"
                 )
                 continue
 
-            if _SECURITY_DEFINER_PATTERN.match(sql_text):
+            if func_name == "text" and _SECURITY_DEFINER_PATTERN.match(sql_text):
                 continue
 
             for table_name, pattern in table_patterns.items():
                 if pattern.search(sql_text):
                     violations.append(
-                        f"{rel_path}:{node.lineno}: text() references tenant table '{table_name}'"
+                        f"{rel_path}:{node.lineno}: {func_name}() references tenant table "
+                        f"'{table_name}'"
                     )
     return violations
