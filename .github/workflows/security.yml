@@ -54,11 +54,13 @@ jobs:
           fake_ghp="ghp_""Z9kM4xP7qL2vR8nW5tY3bZ6cF1hJ0sD4gE8aK"
           fake_pem_hdr="-----BEGIN ""RSA PRIVATE KEY-----"
           printf 'GITHUB_TOKEN=%s\n%s\nMIIEpAIBAAKCAQEAt7x9mP4qR2vW8nK5yZ1cB6hJ0sD4gE8aK9L3xV\n-----END RSA PRIVATE KEY-----\n' "$fake_ghp" "$fake_pem_hdr" > "$tmp_dir/planted.env"
-          if "$HOME/.local/bin/gitleaks" dir "$tmp_dir" --config .gitleaks.toml --no-banner --redact; then
-            echo "ERROR: gitleaks failed to detect synthetic planted secrets!" >&2
+          rc=0
+          "$HOME/.local/bin/gitleaks" dir "$tmp_dir" --config .gitleaks.toml --no-banner --redact || rc=$?
+          if [ "$rc" -ne 1 ]; then
+            echo "ERROR: Expected gitleaks exit code 1 (leak detected), got rc=$rc" >&2
             exit 1
           fi
-          echo "Verified: gitleaks failed cleanly on planted synthetic secret."
+          echo "Verified: gitleaks exited with rc=1 on planted synthetic secret."
 
   dependency-review:
     name: Dependency review
@@ -125,6 +127,7 @@ jobs:
 
       - name: Generate CycloneDX SBOM via pip-audit
         run: |
+          set -euo pipefail
           python -m pip install --upgrade pip
           pip install pip-audit==2.10.1
           pip-audit -r apps/api/requirements.lock -f cyclonedx-json -o sbom-api.cdx.json

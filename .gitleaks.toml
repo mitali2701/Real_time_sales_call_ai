@@ -2,9 +2,3 @@ title = "CONVORA AI gitleaks configuration"
 
 [extend]
 useDefault = true
-
-[allowlist]
-description = "Exclude known synthetic documentation/test references from legacy prototype audit."
-paths = [
-  '''^docs/audit/baseline\.md$''',
-]
