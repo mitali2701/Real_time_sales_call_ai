@@ -1,0 +1,113 @@
+import { clearCsrfToken, getCsrfToken } from "../lib/csrf";
+import type { ProblemDetail } from "./types";
+
+const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "/api/v1";
+const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly problemType: string;
+  readonly title: string;
+  readonly detail: string;
+  readonly requestId?: string;
+  readonly retryAfter?: string | null;
+
+  constructor(problem: ProblemDetail, retryAfter?: string | null) {
+    super(problem.detail || problem.title || "Request failed");
+    this.name = "ApiError";
+    this.status = problem.status;
+    this.problemType = problem.type;
+    this.title = problem.title;
+    this.detail = problem.detail;
+    this.requestId = problem.request_id;
+    this.retryAfter = retryAfter;
+  }
+}
+
+export async function apiRequest<T>(
+  path: string,
+  options: {
+    method?: string;
+    body?: unknown;
+    query?: Record<string, string | number | undefined | null>;
+    signal?: AbortSignal;
+  } = {},
+): Promise<T> {
+  const method = (options.method ?? "GET").toUpperCase();
+  const url = new URL(`${API_BASE}${path}`, window.location.origin);
+
+  if (options.query) {
+    for (const [key, val] of Object.entries(options.query)) {
+      if (val !== undefined && val !== null && String(val).length > 0) {
+        url.searchParams.set(key, String(val));
+      }
+    }
+  }
+
+  const headers = new Headers();
+  headers.set("Accept", "application/json, application/problem+json");
+  if (options.body !== undefined) {
+    headers.set("Content-Type", "application/json");
+  }
+  if (MUTATING_METHODS.has(method)) {
+    const csrf = getCsrfToken();
+    if (csrf) {
+      headers.set("X-CSRF-Token", csrf);
+    }
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(url.pathname + url.search, {
+      method,
+      headers,
+      credentials: "include",
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      signal: options.signal,
+    });
+  } catch (err) {
+    throw new ApiError({
+      type: "about:blank",
+      title: "Network error",
+      status: 0,
+      detail: err instanceof Error ? err.message : "Unable to reach the CONVORA AI API.",
+    });
+  }
+
+  const reqHeader = response.headers.get("X-Request-ID") ?? undefined;
+
+  if (!response.ok) {
+    if (response.status === 401) {
+      clearCsrfToken();
+    }
+    let parsed: Partial<ProblemDetail> = {};
+    try {
+      const text = await response.text();
+      if (text) {
+        parsed = JSON.parse(text) as Partial<ProblemDetail>;
+      }
+    } catch {
+      parsed = {};
+    }
+    throw new ApiError(
+      {
+        type: parsed.type ?? "about:blank",
+        title: parsed.title ?? response.statusText ?? "Request failed",
+        status: parsed.status ?? response.status,
+        detail: parsed.detail ?? `Request failed with status ${response.status}.`,
+        request_id: parsed.request_id ?? reqHeader,
+      },
+      response.headers.get("Retry-After"),
+    );
+  }
+
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
+  const contentType = response.headers.get("Content-Type") ?? "";
+  if (!contentType.includes("json")) {
+    return undefined as T;
+  }
+  return (await response.json()) as T;
+}
