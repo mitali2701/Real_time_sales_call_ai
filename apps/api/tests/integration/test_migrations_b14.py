@@ -147,8 +147,8 @@ async def _verify_tables_dropped(dsn: str) -> None:
                     text(
                         "SELECT tablename FROM pg_tables WHERE schemaname = 'public' "
                         "AND tablename IN ('organizations', 'users', 'roles', "
-                        "'organization_memberships', 'sessions', 'email_tokens', "
-                        "'rate_limit_buckets', 'audit_logs')"
+                        "'organization_memberships', 'invitations', 'sessions', "
+                        "'email_tokens', 'rate_limit_buckets', 'audit_logs')"
                     )
                 )
             ).all()

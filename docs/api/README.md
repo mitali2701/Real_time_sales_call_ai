@@ -53,8 +53,28 @@ Database errors on `rate_limit_buckets` fail closed with HTTP `503` (`rate-limit
 | `upload` | `RATE_LIMIT_UPLOAD_*` | `20` | `60 s` | IP + org (when authenticated) |
 | `ai` | `RATE_LIMIT_AI_*` | `30` | `60 s` | IP + org (when authenticated) |
 
+## Implemented Organization & RBAC Endpoints (`CNV-011`)
+
+Canonical system roles (`roles` table & [`apps/api/app/core/permissions.py`](../../apps/api/app/core/permissions.py)): `owner`, `admin`, `manager`, `sales`, `support`, `analyst`, `read_only`. Every non-public endpoint requires explicit session auth or `require_permission(...)` (verified by CI route introspection guard).
+
+| Method | Path | Auth / Permission | Success | Notes |
+|---|---|---|---|---|
+| `GET` | `/api/v1/orgs` | Cookie session | `200 OrgMembershipSummaryOut[]` | Lists organizations where caller has an active membership. |
+| `POST` | `/api/v1/orgs` | Cookie session + CSRF/Origin | `201 OrgOut` | Creates organization with caller as active `owner`. |
+| `POST` | `/api/v1/auth/switch-org` | Cookie session + CSRF/Origin | `200 SessionOut` | Re-verifies active membership & active org; rotates session ID (`404` otherwise). |
+| `GET` | `/api/v1/org` | `org:read` (`owner`/`admin`/`manager`) | `200 OrgOut` | Reads active organization profile. |
+| `PUT` | `/api/v1/org` | `org:write` (`owner`/`admin`; `status` requires `owner`) + CSRF | `200 OrgOut` | Updates name, industry, or owner-controlled status. |
+| `GET` | `/api/v1/org/members` | `users:read` (`owner`/`admin`/`manager`) | `200 MemberOut[]` | Lists memberships scoped strictly to active org. |
+| `PATCH` | `/api/v1/org/members/{member_id}` | `users:write` (`owner`/`admin`) + CSRF | `200 MemberOut` | Updates role/status; prevents non-owner `owner` escalation & last-owner demotion/disable (`409`). |
+| `DELETE` | `/api/v1/org/members/{member_id}` | `users:write` (`owner`/`admin`) + CSRF | `204` | Removes member & detaches active org sessions; blocks removing last owner (`409`). |
+| `GET` | `/api/v1/org/invitations` | `users:write` (`owner`/`admin`) | `200 InvitationOut[]` | Lists invitations scoped to active org (never returns raw tokens). |
+| `POST` | `/api/v1/org/invitations` | `users:write` + CSRF | `201 InvitationOut` | Emails hashed 7-day invitation link; prevents duplicate members/pending invites (`409`). |
+| `DELETE` | `/api/v1/org/invitations/{invitation_id}` | `users:write` + CSRF | `204` | Revokes pending invitation within active org. |
+| `POST` | `/api/v1/invitations/accept` | Public + single-use token + `org_invite_accept` rate limit | `200 SessionOut` | Atomically consumes token, creates/verifies/activates membership, sets session cookie. |
+| `POST` | `/api/v1/invitations/reject` | Public + single-use token + `org_invite_accept` rate limit | `204` | Atomically marks pending invitation rejected (`403` if signed in as mismatched user). |
+
 ## Migrations (`apps/api/`)
 ```powershell
-alembic upgrade head   # applies 0001 -> 0002 -> 0003
+alembic upgrade head   # applies 0001 -> 0002 -> 0003 -> 0004
 alembic check          # verifies zero ORM/schema drift
 ```

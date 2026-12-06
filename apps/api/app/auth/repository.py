@@ -317,10 +317,12 @@ class SqlAuthRepository:
             await self._session.execute(
                 select(Role.name)
                 .join(OrganizationMembership, OrganizationMembership.role_id == Role.id)
+                .join(Organization, Organization.id == OrganizationMembership.org_id)
                 .where(
                     OrganizationMembership.org_id == target_org_id,
                     OrganizationMembership.user_id == user_id,
                     OrganizationMembership.status == "active",
+                    Organization.status == "active",
                 )
             )
         ).scalar_one_or_none()
