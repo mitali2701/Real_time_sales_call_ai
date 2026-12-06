@@ -294,17 +294,17 @@ npm run build
 ## Security & Privacy Considerations
 
 Audited baseline risks (tracked for remediation in M0–M5):
-- **HTML Injection (`codebase/app.py`):** 8 `unsafe_allow_html=True` calls render unescaped transcript/LLM text (`F4`).
-- **Prompt Injection (`codebase/ai_reasoning/prompt_templates.py`):** Customer speech is interpolated directly into prompts without delimiting or output validators (`F5`).
-- **Unsanitized File Paths (`codebase/utils/audio_utils.py`):** Client filenames are joined directly into `audio/` without sanitization or content-type validation (`F3`).
-- **Hardcoded Local Executable & Missing Timeout (`codebase/nlp/ollama_sales_engine.py`):** Hardcoded `C:\Users\ASUS\...\ollama.exe` path with no subprocess timeout and bare `except:` (`F6`, `F7`).
+- **HTML Injection (`legacy/streamlit_prototype/app.py`):** 8 `unsafe_allow_html=True` calls render unescaped transcript/LLM text (`F4`).
+- **Prompt Injection (`legacy/streamlit_prototype/ai_reasoning/prompt_templates.py`):** Customer speech is interpolated directly into prompts without delimiting or output validators (`F5`).
+- **Unsanitized File Paths (`legacy/streamlit_prototype/utils/audio_utils.py`):** Client filenames are joined directly into `audio/` without sanitization or content-type validation (`F3`).
+- **Hardcoded Local Executable & Missing Timeout (`legacy/streamlit_prototype/nlp/ollama_sales_engine.py`):** Hardcoded `C:\Users\ASUS\...\ollama.exe` path with no subprocess timeout and bare `except:` (`F6`, `F7`).
 - **Missing Consent & Retention Controls:** No consent gate, retention policy, or access control exists in the baseline prototype (`F15`).
 
 ---
 
 ## Known Limitations
 
-1. External prerequisites: `ffmpeg` is required by `openai-whisper` to decode `.mp3` files (`F13`), and local LLM calls require Ollama (`phi3:mini`) at the hardcoded Windows path in `codebase/nlp/ollama_sales_engine.py` (`F6`).
+1. External prerequisites: `ffmpeg` is required by `openai-whisper` to decode `.mp3` files (`F13`), and local LLM calls require Ollama (`phi3:mini`) at the hardcoded Windows path in `legacy/streamlit_prototype/nlp/ollama_sales_engine.py` (`F6`).
 2. Live microphone capture uses server-side `sounddevice` (`F10`) rather than browser audio.
 3. Deferred baseline defects (`F3`–`F15`) remain intentionally untouched in `CNV-003` and are tracked for `CNV-004` onward.
 4. No database persistence, authentication, multi-tenancy, or automated end-to-end AI tests exist yet.

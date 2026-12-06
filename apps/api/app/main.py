@@ -7,6 +7,7 @@ from collections.abc import Awaitable, Callable
 
 from fastapi import Depends, FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.config import Settings, get_settings
 from app.deps import get_app_settings
@@ -62,13 +63,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @application.get("/ready", tags=["system"])
     @application.get(f"{resolved.api_v1_prefix}/ready", tags=["system"])
-    async def ready() -> dict[str, str]:
-        """Readiness skeleton; full DB and model readiness checks arrive in later issues."""
-        return {
-            "status": "ok",
-            "database": "not_configured",
-            "model_adapter": "not_configured",
-        }
+    async def ready() -> JSONResponse:
+        """Readiness probe fails closed (503) until database and model checks are wired."""
+        return JSONResponse(
+            status_code=503,
+            content={
+                "status": "not_ready",
+                "database": "not_configured",
+                "model_adapter": "not_configured",
+            },
+        )
 
     return application
 
