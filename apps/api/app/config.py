@@ -22,11 +22,19 @@ class Settings(BaseSettings):
     app_env: str = Field(default="local")
     api_v1_prefix: str = "/api/v1"
     allowed_origins: str = "http://127.0.0.1:5173,http://localhost:5173"
+    database_url: str = ""
+    database_url_migrations: str = ""
+    db_echo: bool = False
 
     @property
     def cors_origins(self) -> list[str]:
         """Return non-empty trimmed CORS origin URLs."""
         return [origin.strip() for origin in self.allowed_origins.split(",") if origin.strip()]
+
+    @property
+    def is_local_or_test(self) -> bool:
+        """Return True only for local development or automated test environments."""
+        return self.app_env.strip().lower() in {"local", "test"}
 
 
 @lru_cache
