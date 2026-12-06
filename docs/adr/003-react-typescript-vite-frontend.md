@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-06
-- **Blueprint Reference:** [Section 1.4 (`D3`)](../blueprint/CONVORA_AI_Blueprint.md#14-recommended-approach), [Section 5.2–5.3](../blueprint/CONVORA_AI_Blueprint.md#52-technology-decisions), [Section 7](../blueprint/CONVORA_AI_Blueprint.md#7-frontend-architecture-and-pages), [Diagram `d02_fe_be.mmd`](../blueprint/diagrams/d02_fe_be.mmd)
+- **Blueprint Reference:** [Section 1.4 (`D3`)](../blueprint/CONVORA_AI_Blueprint.md#14-recommended-approach), [Section 5.2–5.3](../blueprint/CONVORA_AI_Blueprint.md#52-technology-decisions), [Section 7](../blueprint/CONVORA_AI_Blueprint.md#7-frontend-architecture), [Diagram `d02_fe_be.mmd`](../blueprint/diagrams/d02_fe_be.mmd)
 - **Tracking Issue:** [`CNV-008` (#11)](https://github.com/mitali2701/Real_time_sales_call_ai/issues/11)
 
 ## Context
