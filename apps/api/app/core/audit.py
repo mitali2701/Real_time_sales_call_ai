@@ -236,7 +236,7 @@ class SqlAuditRepository:
                     },
                 )
             ).scalar_one()
-            return int(new_id)
+            return int(new_id) if new_id is not None else 0
         except SQLAlchemyError as exc:
             await self._session.rollback()
             raise AuditWriteError() from exc

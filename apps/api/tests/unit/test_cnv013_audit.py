@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import secrets
 import uuid
 from dataclasses import dataclass
+from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import pytest
+from alembic import command
+from alembic.config import Config
 from fastapi.testclient import TestClient
 
 from app.auth.repository import AuditEventInput
@@ -278,3 +282,26 @@ def test_ac17_audit_logs_http_endpoint_rbac_pagination_and_isolation(
     b_logs = owner_b.get("/api/v1/audit-logs", headers=_csrf(csrf_b))
     assert b_logs.status_code == 200
     assert all(item["org_id"] == str(org_b) for item in b_logs.json()["items"])
+
+
+def test_ac17_migration_0006_audit_append_only_offline_ddl() -> None:
+    """Verify migration 0006 revokes UPDATE/DELETE and installs append-only trigger cleanly."""
+    api_root = Path(__file__).resolve().parents[2]
+    buf_up = io.StringIO()
+    cfg_up = Config(str(api_root / "alembic.ini"))
+    cfg_up.set_main_option("script_location", str(api_root / "alembic"))
+    cfg_up.output_buffer = buf_up
+    command.upgrade(cfg_up, "head", sql=True)
+    ddl_up = buf_up.getvalue()
+    assert "REVOKE UPDATE, DELETE ON TABLE audit_logs FROM convora_app" in ddl_up
+    assert "trg_audit_logs_append_only" in ddl_up
+    assert "convora_prevent_audit_mutation" in ddl_up
+
+    buf_down = io.StringIO()
+    cfg_down = Config(str(api_root / "alembic.ini"))
+    cfg_down.set_main_option("script_location", str(api_root / "alembic"))
+    cfg_down.output_buffer = buf_down
+    command.downgrade(cfg_down, "0006_audit_append_only:0005_tenant_rls_policies", sql=True)
+    ddl_down = buf_down.getvalue()
+    assert "DROP TRIGGER IF EXISTS trg_audit_logs_append_only ON audit_logs" in ddl_down
+    assert "DROP FUNCTION IF EXISTS convora_prevent_audit_mutation()" in ddl_down

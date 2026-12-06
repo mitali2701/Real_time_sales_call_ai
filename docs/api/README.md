@@ -89,6 +89,6 @@ Canonical system roles (`roles` table & [`apps/api/app/core/permissions.py`](../
 
 ## Migrations (`apps/api/`)
 ```powershell
-alembic upgrade head   # applies 0001 -> 0002 -> 0003 -> 0004 -> 0005
+alembic upgrade head   # applies 0001 -> 0002 -> 0003 -> 0004 -> 0005 -> 0006
 alembic check          # verifies zero ORM/schema drift
 ```

@@ -22,7 +22,12 @@ from app.auth.email import ConsoleEmailSink
 from app.auth.security import PasswordService
 from app.config import Settings
 from app.core.audit import AuditService, SqlAuditRepository
-from app.core.db import create_async_db_engine, create_session_factory, session_scope
+from app.core.db import (
+    create_async_db_engine,
+    create_session_factory,
+    session_scope,
+    set_tenant_context,
+)
 from app.deps import get_db_session
 from app.main import create_app
 
@@ -120,6 +125,7 @@ def test_cnv013_postgres_append_only_sanitized_audit_and_api() -> None:
 
             with pytest.raises(DBAPIError):
                 async with session_scope(factory) as s:
+                    await set_tenant_context(s, org_id)
                     await s.execute(
                         text("UPDATE audit_logs SET action = 'tampered' WHERE id = :id"),
                         {"id": sample_id},
@@ -127,6 +133,7 @@ def test_cnv013_postgres_append_only_sanitized_audit_and_api() -> None:
 
             with pytest.raises(DBAPIError):
                 async with session_scope(factory) as s:
+                    await set_tenant_context(s, org_id)
                     await s.execute(
                         text("DELETE FROM audit_logs WHERE id = :id"),
                         {"id": sample_id},
