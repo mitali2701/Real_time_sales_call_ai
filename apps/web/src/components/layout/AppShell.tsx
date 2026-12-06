@@ -49,6 +49,7 @@ export function AppShell() {
       label: "Audit Logs",
       visible: hasPermission(user?.role, "audit:read"),
     },
+    { to: "/settings/security", label: "Security & MFA", visible: true },
   ];
 
   async function handleSwitchOrg(orgId: string) {

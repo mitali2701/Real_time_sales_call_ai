@@ -2,14 +2,14 @@
 
 React + TypeScript + Vite + Tailwind CSS v4 frontend application for CONVORA AI (*Every Conversation. Smarter Decisions.*).
 
-## Current Milestone State (`CNV-014`)
+## Current Milestone State (`CNV-015`)
 - **Implemented:**
   - Tailwind CSS v4 design tokens (`src/styles/index.css`) and accessible UI primitives (`Button`, `Input`, `Alert`, `Badge`, `LoadingState`, `EmptyState`).
   - OpenAPI-aligned fetch client (`src/api/client.ts`, `src/api/types.ts`, `src/api/endpoints.ts`) handling HTTPOnly cookie auth (`credentials: "include"`), RFC 9457 `application/problem+json` error parsing (`request_id`), and strictly in-memory CSRF tokens (`src/lib/csrf.ts` — zero tokens stored in `localStorage` or `sessionStorage`).
-  - Authentication flows: `/register`, `/verify-email`, `/login`, `/forgot-password`, `/reset-password`, and `/accept-invite`.
-  - Authenticated `AppShell` with `RequireAuth` guard, active organization switcher (`queryClient.clear()` on tenant switch/logout), RBAC-gated Team/Org/Audit views, and honest `"Not yet available"` placeholders for upcoming M2–M5 modules.
+  - Authentication & MFA flows: `/register`, `/verify-email`, `/login` (with TOTP / recovery code second-factor challenge), `/forgot-password`, `/reset-password`, `/accept-invite`, and `/settings/security` (`src/features/security/MfaSettingsPanel.tsx`).
+  - Authenticated `AppShell` with `RequireAuth` guard, active organization switcher (`removeQueries` on tenant switch/logout), RBAC-gated Team/Org/Audit views, and honest `"Not yet available"` placeholders for upcoming M2–M5 modules.
   - Strict Content-Security-Policy & security headers configured in [`vite.config.ts`](vite.config.ts) and [`index.html`](index.html) (`script-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`).
-- **MFA enrollment UI (`CNV-015`), AI Copilot, Knowledge Base, Analytics:** Scheduled in subsequent issues.
+- **AI Copilot, Knowledge Base, Analytics (`M2`–`M5`):** Scheduled in subsequent milestones.
 
 ## Production CSP Header Template
 

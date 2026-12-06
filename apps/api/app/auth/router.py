@@ -74,9 +74,24 @@ async def get_current_session(
     service: AuthService = Depends(get_auth_service),
     settings: Settings = Depends(get_app_settings),
 ) -> AuthenticatedSession:
-    """Require an active, unrevoked, non-expired HttpOnly cookie session."""
+    """Require an active, unrevoked, non-expired, MFA-completed HttpOnly cookie session."""
     raw_sid = request.cookies.get(settings.session_cookie_name)
     auth = await service.authenticate_session(repo=repo, raw_session_id=raw_sid)
+    request.state.active_org_id = auth.active_org_id
+    return auth
+
+
+async def get_mfa_pending_or_active_session(
+    request: Request,
+    repo: AuthRepository = Depends(get_auth_repository),
+    service: AuthService = Depends(get_auth_service),
+    settings: Settings = Depends(get_app_settings),
+) -> AuthenticatedSession:
+    """Require a valid server-side session, permitting MFA-pending state for verify/logout."""
+    raw_sid = request.cookies.get(settings.session_cookie_name)
+    auth = await service.authenticate_session(
+        repo=repo, raw_session_id=raw_sid, allow_mfa_pending=True
+    )
     request.state.active_org_id = auth.active_org_id
     return auth
 
@@ -284,6 +299,8 @@ async def login(
         role=role_name,
         csrf_token=csrf_token,
         expires_at=session_row.expires_at,
+        mfa_required=session_row.mfa_pending,
+        mfa_verified=session_row.mfa_verified_at is not None,
     )
 
 
@@ -395,7 +412,7 @@ async def confirm_password_reset(
 @auth_router.post("/logout", status_code=204)
 async def logout(
     request: Request,
-    auth: AuthenticatedSession = Depends(get_current_session),
+    auth: AuthenticatedSession = Depends(get_mfa_pending_or_active_session),
     repo: AuthRepository = Depends(get_auth_repository),
     service: AuthService = Depends(get_auth_service),
     settings: Settings = Depends(get_app_settings),
@@ -452,9 +469,11 @@ async def logout_all(
 @me_router.get("/me", response_model=MeOut)
 async def read_me(
     auth: AuthenticatedSession = Depends(get_current_session),
+    repo: AuthRepository = Depends(get_auth_repository),
 ) -> MeOut:
     """Return current authenticated user, active organization, role, and CSRF token."""
     verified_at = auth.user.email_verified_at or datetime.now(UTC)
+    mfa_enabled = await repo.has_enabled_mfa(auth.user.id)
     return MeOut(
         user_id=auth.user.id,
         email=auth.user.email,
@@ -463,4 +482,6 @@ async def read_me(
         csrf_token=auth.csrf_token,
         email_verified_at=verified_at,
         expires_at=auth.session.expires_at,
+        mfa_enabled=mfa_enabled,
+        mfa_verified=auth.session.mfa_verified_at is not None,
     )

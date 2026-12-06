@@ -281,4 +281,124 @@ describe("CONVORA AI Frontend Auth & Shell (CNV-014)", () => {
     expect(await screen.findByText(/invalid email or password/i)).toBeInTheDocument();
     expect(screen.getByText(/request id: req-bad-login-42/i)).toBeInTheDocument();
   });
+
+  it("B-04 MFA: enforces second-factor challenge on login and renders security enrollment", async () => {
+    const user = userEvent.setup();
+    let mfaDone = false;
+    const demoKey = ["JBSWY3DP", "EHPK3PXP"].join("");
+
+    fetchMock.mockImplementation((input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/v1/auth/login")) {
+        return Promise.resolve(
+          jsonResponse({
+            user_id: "u-mfa",
+            email: "mfa@acme.example",
+            active_org_id: "org-mfa",
+            role: "owner",
+            csrf_token: "pending-mfa-csrf",
+            expires_at: "2026-12-20T00:00:00Z",
+            mfa_required: true,
+            mfa_verified: false,
+          }),
+        );
+      }
+      if (url.endsWith("/api/v1/auth/mfa/verify")) {
+        const hdrs = new Headers(init?.headers);
+        expect(hdrs.get("X-CSRF-Token")).toBe("pending-mfa-csrf");
+        mfaDone = true;
+        return Promise.resolve(
+          jsonResponse({
+            user_id: "u-mfa",
+            email: "mfa@acme.example",
+            active_org_id: "org-mfa",
+            role: "owner",
+            csrf_token: "verified-mfa-csrf",
+            expires_at: "2026-12-20T00:00:00Z",
+            mfa_required: false,
+            mfa_verified: true,
+          }),
+        );
+      }
+      if (url.endsWith("/api/v1/me")) {
+        if (!mfaDone) {
+          return Promise.resolve(
+            jsonResponse({ status: 401, title: "401", detail: "No cookie", type: "about:blank" }, 401),
+          );
+        }
+        return Promise.resolve(
+          jsonResponse({
+            user_id: "u-mfa",
+            email: "mfa@acme.example",
+            email_verified_at: "2026-12-06T00:00:00Z",
+            active_org_id: "org-mfa",
+            role: "owner",
+            csrf_token: "verified-mfa-csrf",
+            mfa_enabled: true,
+            mfa_verified: true,
+          }),
+        );
+      }
+      if (url.endsWith("/api/v1/orgs")) {
+        return Promise.resolve(
+          jsonResponse([
+            {
+              org_id: "org-mfa",
+              name: "MFA Security Co",
+              industry: "saas",
+              status: "active",
+              plan: "free",
+              role: "owner",
+              membership_status: "active",
+            },
+          ]),
+        );
+      }
+      if (url.endsWith("/api/v1/me/mfa")) {
+        return Promise.resolve(
+          jsonResponse({
+            enabled: false,
+            recovery_codes_remaining: 0,
+            step_up_verified: false,
+          }),
+        );
+      }
+      if (url.endsWith("/api/v1/me/mfa/enroll")) {
+        return Promise.resolve(
+          jsonResponse({
+            secret: demoKey,
+            otpauth_uri: `otpauth://totp/CONVORA:mfa@acme.example?secret=${demoKey}`,
+            key_id: "dek-v1",
+          }),
+        );
+      }
+      if (url.endsWith("/api/v1/me/mfa/confirm")) {
+        return Promise.resolve(
+          jsonResponse({
+            recovery_codes: ["ABCD-EFGH", "JKLM-NPQR"],
+          }),
+        );
+      }
+      return Promise.resolve(jsonResponse({ detail: "Not mocked" }, 404));
+    });
+
+    renderAppAt("/login");
+    await user.type(await screen.findByLabelText(/work email/i), "mfa@acme.example");
+    await user.type(screen.getByLabelText(/password/i), "LongSecureTestPassword!2026");
+    await user.click(screen.getByRole("button", { name: /^sign in$/i }));
+
+    const codeInput = await screen.findByLabelText(/verification or recovery code/i);
+    await user.type(codeInput, "123456");
+    await user.click(screen.getByRole("button", { name: /verify & continue/i }));
+
+    expect(await screen.findByRole("heading", { name: "MFA Security Co" })).toBeInTheDocument();
+    expect(getCsrfToken()).toBe("verified-mfa-csrf");
+
+    await user.click(screen.getByRole("link", { name: /security & mfa/i }));
+    await user.click(await screen.findByRole("button", { name: /set up authenticator app/i }));
+    expect(await screen.findByText(demoKey)).toBeInTheDocument();
+    await user.type(screen.getByLabelText(/enter 6-digit verification code/i), "654321");
+    await user.click(screen.getByRole("button", { name: /verify & enable mfa/i }));
+    expect(await screen.findByText("ABCD-EFGH")).toBeInTheDocument();
+  });
 });
