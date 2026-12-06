@@ -177,7 +177,14 @@ USER_SESSION_ROUTES: Final[frozenset[tuple[str, str]]] = frozenset(
         ("POST", "/api/v1/auth/logout"),
         ("POST", "/api/v1/auth/logout-all"),
         ("POST", "/api/v1/auth/switch-org"),
+        ("POST", "/api/v1/auth/mfa/verify"),
         ("GET", "/api/v1/me"),
+        ("GET", "/api/v1/me/mfa"),
+        ("POST", "/api/v1/me/mfa/enroll"),
+        ("POST", "/api/v1/me/mfa/confirm"),
+        ("POST", "/api/v1/me/mfa/step-up"),
+        ("POST", "/api/v1/me/mfa/recovery-codes/regenerate"),
+        ("POST", "/api/v1/me/mfa/disable"),
         ("GET", "/api/v1/orgs"),
         ("POST", "/api/v1/orgs"),
     }
@@ -400,7 +407,7 @@ def find_unprotected_routes(
     extra_user_routes: frozenset[tuple[str, str]] = frozenset(),
 ) -> list[str]:
     """Return `METHOD PATH` strings for any route missing explicit public/session/RBAC guard."""
-    from app.auth.router import get_current_session
+    from app.auth.router import get_current_session, get_mfa_pending_or_active_session
 
     public = PUBLIC_ROUTE_PATHS | extra_public_routes
     user_routes = USER_SESSION_ROUTES | extra_user_routes
@@ -422,7 +429,10 @@ def find_unprotected_routes(
                 getattr(call, "_convora_required_permission", None) is not None
                 for call in dep_calls
             )
-            has_session = any(call is get_current_session for call in dep_calls)
+            has_session = any(
+                call in (get_current_session, get_mfa_pending_or_active_session)
+                for call in dep_calls
+            )
 
             if key in user_routes:
                 if not has_session:

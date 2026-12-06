@@ -1,7 +1,7 @@
 import { Link, useNavigate } from "react-router-dom";
-import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { useAuth } from "../features/auth/auth-context";
+import { MfaSettingsPanel } from "../features/security/MfaSettingsPanel";
 
 export function SecurityPage() {
   const { user, logoutAll } = useAuth();
@@ -15,9 +15,9 @@ export function SecurityPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-xl font-bold text-slate-900">Account Security</h1>
+        <h1 className="text-xl font-bold text-slate-900">Account Security &amp; MFA</h1>
         <p className="mt-1 text-sm text-slate-600">
-          Manage your active session, password recovery, and second-factor protections.
+          Manage your active sessions, password recovery, authenticator MFA, and step-up status.
         </p>
       </div>
 
@@ -56,19 +56,7 @@ export function SecurityPage() {
         </div>
       </section>
 
-      <section className="rounded-xl border border-slate-200 bg-white p-6">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-base font-semibold text-slate-900">
-              Multi-Factor Authentication (TOTP MFA)
-            </h2>
-            <p className="mt-1 text-sm text-slate-600">
-              Authenticator app enrollment and recovery codes activate in CNV-015.
-            </p>
-          </div>
-          <Badge tone="muted">Not yet available</Badge>
-        </div>
-      </section>
+      <MfaSettingsPanel />
     </div>
   );
 }

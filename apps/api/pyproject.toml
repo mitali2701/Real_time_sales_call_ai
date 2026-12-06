@@ -18,6 +18,8 @@ dependencies = [
     "greenlet>=3.1,<4",
     "argon2-cffi>=23.1,<26",
     "httpx>=0.27,<1",
+    "pyotp>=2.9,<3",
+    "cryptography>=50,<52",
 ]
 
 [project.optional-dependencies]

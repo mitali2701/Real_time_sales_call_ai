@@ -202,6 +202,7 @@ class OrgService:
             ip_hash=ip_hash,
             user_agent_hash=ua_hash,
             now=now,
+            mfa_verified_at=auth.session.mfa_verified_at,
         )
         await self._audit.record(
             RepositoryAuditAdapter(repo),
@@ -724,6 +725,17 @@ class OrgService:
         if current_auth is not None:
             await auth_repo.revoke_session(current_auth.session.id, now)
 
+        mfa_enabled = await auth_repo.has_enabled_mfa(target_user_id)
+        if current_auth is None and mfa_enabled:
+            mfa_pending = True
+            mfa_verified_at: datetime | None = None
+        elif current_auth is not None:
+            mfa_pending = False
+            mfa_verified_at = current_auth.session.mfa_verified_at
+        else:
+            mfa_pending = False
+            mfa_verified_at = None
+
         raw_sid = generate_opaque_token()
         csrf_tok = derive_session_csrf_token(raw_sid, secret_key)
         expires_at = now + timedelta(hours=self._settings.session_absolute_hours)
@@ -736,6 +748,8 @@ class OrgService:
             expires_at=expires_at,
             ip_hash=ip_hash,
             user_agent_hash=ua_hash,
+            mfa_pending=mfa_pending,
+            mfa_verified_at=mfa_verified_at,
         )
 
         await self._audit.record(

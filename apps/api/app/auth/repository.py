@@ -14,6 +14,7 @@ from app.core.db import set_tenant_context
 from app.core.models import (
     AuditLog,
     EmailToken,
+    MfaCredential,
     Organization,
     OrganizationMembership,
     Role,
@@ -46,6 +47,8 @@ class SessionRecord:
     last_seen_at: datetime
     expires_at: datetime
     revoked_at: datetime | None
+    mfa_pending: bool = False
+    mfa_verified_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,8 +119,13 @@ class AuthRepository(Protocol):
         expires_at: datetime,
         ip_hash: str | None,
         user_agent_hash: str | None,
+        mfa_pending: bool = False,
+        mfa_verified_at: datetime | None = None,
     ) -> SessionRecord:
         """Insert a new hashed server-side session row."""
+
+    async def has_enabled_mfa(self, user_id: uuid.UUID) -> bool:
+        """Return True when `user_id` has confirmed TOTP MFA enabled."""
 
     async def get_session_by_token_hash(self, token_hash: str) -> SessionRecord | None:
         """Look up a server-side session by token hash."""
@@ -177,6 +185,8 @@ def _to_session_record(row: Session) -> SessionRecord:
         last_seen_at=row.last_seen_at,
         expires_at=row.expires_at,
         revoked_at=row.revoked_at,
+        mfa_pending=row.mfa_pending,
+        mfa_verified_at=row.mfa_verified_at,
     )
 
 
@@ -340,6 +350,8 @@ class SqlAuthRepository:
         expires_at: datetime,
         ip_hash: str | None,
         user_agent_hash: str | None,
+        mfa_pending: bool = False,
+        mfa_verified_at: datetime | None = None,
     ) -> SessionRecord:
         """Insert a new hashed server-side session row."""
         row = Session(
@@ -352,10 +364,24 @@ class SqlAuthRepository:
             expires_at=expires_at,
             ip_hash=ip_hash,
             user_agent_hash=user_agent_hash,
+            mfa_pending=mfa_pending,
+            mfa_verified_at=mfa_verified_at,
         )
         self._session.add(row)
         await self._session.flush()
         return _to_session_record(row)
+
+    async def has_enabled_mfa(self, user_id: uuid.UUID) -> bool:
+        """Return True when `user_id` has confirmed TOTP MFA enabled."""
+        found = (
+            await self._session.execute(
+                select(MfaCredential.id).where(
+                    MfaCredential.user_id == user_id,
+                    MfaCredential.enabled_at.is_not(None),
+                )
+            )
+        ).scalar_one_or_none()
+        return found is not None
 
     async def get_session_by_token_hash(self, token_hash: str) -> SessionRecord | None:
         """Look up a server-side session by token hash."""

@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { buildApiUrl } from "./api/client";
+import { getCsrfToken } from "./lib/csrf";
 import { getPermissionsForRole, hasPermission } from "./lib/permissions";
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -324,6 +325,13 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
           },
         ]);
       }
+      if (url.endsWith("/api/v1/me/mfa") && method === "GET") {
+        return jsonResponse({
+          enabled: false,
+          recovery_codes_remaining: 0,
+          step_up_verified: false,
+        });
+      }
       if (url.endsWith("/api/v1/auth/logout-all") && method === "POST") {
         logoutAllCalled = true;
         return emptyResponse(204);
@@ -340,8 +348,8 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
 
     window.history.pushState({}, "", "/settings/security");
     const secRender = render(<App />);
-    await screen.findByRole("heading", { name: /Account Security/i });
-    expect(screen.getAllByText("Not yet available").length).toBeGreaterThan(0);
+    await screen.findByRole("heading", { name: /Account Security & MFA/i });
+    expect(await screen.findByText("Authenticator App (TOTP MFA)")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Revoke all sessions/i }));
     await waitFor(() => expect(logoutAllCalled).toBe(true));
     secRender.unmount();
@@ -349,5 +357,155 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
     window.history.pushState({}, "", "/unknown-route");
     render(<App />);
     await screen.findByRole("heading", { name: /Page not found/i });
+  });
+
+  it("B-04 MFA: enforces login & invite-accept challenges, renders local QR, and syncs /me (CNV-015)", async () => {
+    const user = userEvent.setup();
+    let mfaDone = false;
+    let mfaEnabled = false;
+    const demoKey = ["JBSWY3DP", "EHPK3PXP"].join("");
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+      const hdrs = new Headers(init?.headers);
+
+      if (url.endsWith("/api/v1/auth/login") && method === "POST") {
+        return jsonResponse({
+          user_id: "u-mfa",
+          email: "mfa@acme.example",
+          active_org_id: "org-mfa",
+          role: "owner",
+          csrf_token: "pending-mfa-csrf",
+          expires_at: "2026-12-20T00:00:00Z",
+          mfa_required: true,
+          mfa_verified: false,
+        });
+      }
+      if (url.endsWith("/api/v1/invitations/accept") && method === "POST") {
+        return jsonResponse({
+          user_id: "u-mfa",
+          email: "mfa@acme.example",
+          active_org_id: "org-mfa",
+          role: "sales",
+          csrf_token: "pending-mfa-csrf",
+          expires_at: "2026-12-20T00:00:00Z",
+          mfa_required: true,
+          mfa_verified: false,
+        });
+      }
+      if (url.endsWith("/api/v1/auth/mfa/verify") && method === "POST") {
+        expect(hdrs.get("X-CSRF-Token")).toBe("pending-mfa-csrf");
+        mfaDone = true;
+        return jsonResponse({
+          user_id: "u-mfa",
+          email: "mfa@acme.example",
+          active_org_id: "org-mfa",
+          role: "owner",
+          csrf_token: "verified-mfa-csrf",
+          expires_at: "2026-12-20T00:00:00Z",
+          mfa_required: false,
+          mfa_verified: true,
+        });
+      }
+      if (url.endsWith("/api/v1/me") && method === "GET") {
+        if (!mfaDone) {
+          return jsonResponse(
+            { status: 401, title: "401", detail: "No cookie", type: "about:blank" },
+            401,
+          );
+        }
+        return jsonResponse({
+          user_id: "u-mfa",
+          email: "mfa@acme.example",
+          email_verified_at: "2026-12-06T00:00:00Z",
+          active_org_id: "org-mfa",
+          role: "owner",
+          csrf_token: "verified-mfa-csrf",
+          expires_at: "2026-12-20T00:00:00Z",
+          mfa_enabled: mfaEnabled,
+          mfa_verified: true,
+        });
+      }
+      if (url.endsWith("/api/v1/orgs") && method === "GET") {
+        return jsonResponse([
+          {
+            id: "org-mfa",
+            name: "MFA Security Co",
+            industry: "saas",
+            status: "active",
+            plan: "free",
+            role: "owner",
+            membership_status: "active",
+            created_at: "2026-01-01T00:00:00Z",
+            updated_at: "2026-01-01T00:00:00Z",
+          },
+        ]);
+      }
+      if (url.endsWith("/api/v1/me/mfa") && method === "GET") {
+        return jsonResponse({
+          enabled: mfaEnabled,
+          recovery_codes_remaining: mfaEnabled ? 2 : 0,
+          step_up_verified: mfaEnabled,
+        });
+      }
+      if (url.endsWith("/api/v1/me/mfa/enroll") && method === "POST") {
+        return jsonResponse({
+          secret: demoKey,
+          otpauth_uri: `otpauth://totp/CONVORA:mfa@acme.example?secret=${demoKey}`,
+          key_id: "dek-v1",
+        });
+      }
+      if (url.endsWith("/api/v1/me/mfa/confirm") && method === "POST") {
+        mfaEnabled = true;
+        return jsonResponse({
+          recovery_codes: ["ABCD-EFGH", "JKLM-NPQR"],
+        });
+      }
+      return jsonResponse({ detail: "Not mocked" }, 404);
+    });
+
+    window.history.pushState({}, "", "/login");
+    const loginRender = render(<App />);
+
+    await user.type(await screen.findByLabelText(/work email/i), "mfa@acme.example");
+    await user.type(screen.getByLabelText(/password/i), "LongSecureTestPassword!2026");
+    await user.click(screen.getByRole("button", { name: /^sign in$/i }));
+
+    const codeInput = await screen.findByLabelText(/verification or recovery code/i);
+    await user.type(codeInput, "123456");
+    await user.click(screen.getByRole("button", { name: /verify & continue/i }));
+
+    expect(await screen.findByRole("heading", { name: "MFA Security Co" })).toBeInTheDocument();
+    expect(getCsrfToken()).toBe("verified-mfa-csrf");
+    expect(screen.getByText("Configure MFA")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("link", { name: /security & mfa/i }));
+    await user.click(await screen.findByRole("button", { name: /set up authenticator app/i }));
+    expect(await screen.findByText(demoKey)).toBeInTheDocument();
+    await waitFor(() => {
+      const qrImg = screen.getByAltText("Authenticator TOTP QR code") as HTMLImageElement;
+      expect(qrImg.src).toMatch(/^data:image\/png;base64,/);
+    });
+
+    await user.type(screen.getByLabelText(/enter 6-digit verification code/i), "654321");
+    await user.click(screen.getByRole("button", { name: /verify & enable mfa/i }));
+    expect(await screen.findByText("ABCD-EFGH")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("link", { name: /^Dashboard$/i }));
+    expect(await screen.findByText("MFA enabled")).toBeInTheDocument();
+    loginRender.unmount();
+
+    // P0-3: AcceptInvitePage renders MFA verification step when session.mfa_required=true
+    mfaDone = false;
+    window.history.pushState({}, "", "/accept-invite?token=invite-mfa-tok");
+    render(<App />);
+    await user.type(await screen.findByLabelText(/Set account password/i), "ExistingPassword!2026");
+    await user.click(screen.getByRole("button", { name: /Accept invitation/i }));
+
+    const inviteCode = await screen.findByLabelText(/Verification or recovery code/i);
+    await user.type(inviteCode, "654321");
+    await user.click(screen.getByRole("button", { name: /Verify & enter workspace/i }));
+    expect(await screen.findByRole("heading", { name: "MFA Security Co" })).toBeInTheDocument();
   });
 });

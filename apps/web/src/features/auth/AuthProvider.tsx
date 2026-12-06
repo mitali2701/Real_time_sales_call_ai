@@ -7,6 +7,7 @@ import {
   logoutAllSessions,
   logoutSession,
   switchActiveOrg,
+  verifyMfaChallenge,
 } from "../../api/endpoints";
 import type { LoginIn, MeOut, SessionOut } from "../../api/types";
 import { clearCsrfToken } from "../../lib/csrf";
@@ -23,7 +24,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         return await fetchCurrentUser();
       } catch (err) {
-        if (err instanceof ApiError && err.status === 401) {
+        if (
+          err instanceof ApiError &&
+          (err.status === 401 || (err.status === 403 && err.problemType.endsWith("/mfa-required")))
+        ) {
           clearCsrfToken();
           return null;
         }
@@ -52,6 +56,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback(
     async (payload: LoginIn): Promise<SessionOut> => {
       const session = await loginWithPassword(payload);
+      if (session.mfa_required) {
+        return session;
+      }
+      queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== "auth" });
+      const me = await fetchCurrentUser();
+      queryClient.setQueryData(CURRENT_USER_KEY, me);
+      return session;
+    },
+    [queryClient],
+  );
+
+  const verifyMfa = useCallback(
+    async (code: string): Promise<SessionOut> => {
+      const session = await verifyMfaChallenge(code);
       queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== "auth" });
       const me = await fetchCurrentUser();
       queryClient.setQueryData(CURRENT_USER_KEY, me);
@@ -90,12 +108,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isLoading: meQuery.isLoading,
       isAuthenticated: Boolean(meQuery.data),
       login,
+      verifyMfa,
       logout,
       logoutAll,
       switchOrganization,
       refreshUser,
     }),
-    [meQuery.data, meQuery.isLoading, login, logout, logoutAll, switchOrganization, refreshUser],
+    [
+      meQuery.data,
+      meQuery.isLoading,
+      login,
+      verifyMfa,
+      logout,
+      logoutAll,
+      switchOrganization,
+      refreshUser,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

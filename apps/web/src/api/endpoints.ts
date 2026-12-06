@@ -12,6 +12,9 @@ import type {
   MemberUpdateIn,
   MeOut,
   MessageOut,
+  MfaEnrollOut,
+  MfaRecoveryCodesOut,
+  MfaStatusOut,
   OrgCreateIn,
   OrgMembershipSummaryOut,
   OrgOut,
@@ -144,4 +147,45 @@ export async function listAuditLogs(params: {
     method: "GET",
     query: params,
   });
+}
+
+export async function verifyMfaChallenge(code: string): Promise<SessionOut> {
+  const session = await apiRequest<SessionOut>("/auth/mfa/verify", {
+    method: "POST",
+    body: { code },
+  });
+  setCsrfToken(session.csrf_token);
+  return session;
+}
+
+export async function getMfaStatus(): Promise<MfaStatusOut> {
+  return apiRequest<MfaStatusOut>("/me/mfa", { method: "GET" });
+}
+
+export async function enrollMfa(): Promise<MfaEnrollOut> {
+  return apiRequest<MfaEnrollOut>("/me/mfa/enroll", { method: "POST" });
+}
+
+export async function confirmMfa(code: string): Promise<MfaRecoveryCodesOut> {
+  return apiRequest<MfaRecoveryCodesOut>("/me/mfa/confirm", {
+    method: "POST",
+    body: { code },
+  });
+}
+
+export async function stepUpMfa(code: string): Promise<MessageOut> {
+  return apiRequest<MessageOut>("/me/mfa/step-up", {
+    method: "POST",
+    body: { code },
+  });
+}
+
+export async function regenerateRecoveryCodes(): Promise<MfaRecoveryCodesOut> {
+  return apiRequest<MfaRecoveryCodesOut>("/me/mfa/recovery-codes/regenerate", {
+    method: "POST",
+  });
+}
+
+export async function disableMfa(): Promise<MessageOut> {
+  return apiRequest<MessageOut>("/me/mfa/disable", { method: "POST" });
 }
