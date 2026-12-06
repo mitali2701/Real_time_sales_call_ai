@@ -50,11 +50,11 @@ jobs:
           set -euo pipefail
           tmp_dir="$(mktemp -d)"
           trap 'rm -rf "$tmp_dir"' EXIT
-          # Construct synthetic patterns at runtime so no secret literal lives in git history.
-          fake_aws="AKIA""IOSFODNN7EXAMPLE"
-          fake_ghp="ghp_""1234567890abcdefghijklmnopqrstuvwxyz"
-          printf 'AWS_ACCESS_KEY_ID=%s\nGITHUB_TOKEN=%s\n' "$fake_aws" "$fake_ghp" > "$tmp_dir/planted.env"
-          if "$HOME/.local/bin/gitleaks" dir "$tmp_dir" --no-banner --redact; then
+          # Construct high-entropy synthetic patterns at runtime so no secret literal lives in git history.
+          fake_ghp="ghp_""Z9kM4xP7qL2vR8nW5tY3bZ6cF1hJ0sD4gE8aK"
+          fake_pem_hdr="-----BEGIN ""RSA PRIVATE KEY-----"
+          printf 'GITHUB_TOKEN=%s\n%s\nMIIEpAIBAAKCAQEAt7x9mP4qR2vW8nK5yZ1cB6hJ0sD4gE8aK9L3xV\n-----END RSA PRIVATE KEY-----\n' "$fake_ghp" "$fake_pem_hdr" > "$tmp_dir/planted.env"
+          if "$HOME/.local/bin/gitleaks" dir "$tmp_dir" --config .gitleaks.toml --no-banner --redact; then
             echo "ERROR: gitleaks failed to detect synthetic planted secrets!" >&2
             exit 1
           fi
