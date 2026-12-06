@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, Protocol
 
 from sqlalchemy import select, text, update
@@ -266,7 +266,15 @@ class SqlAuthRepository:
             ip_hash=ip_hash,
             diff_summary={"purpose": "verify_email", "role": "owner"},
         )
+        from app.business.templates.repository import seed_default_org_settings_row
+
         self._session.add_all([membership, email_token, audit_row])
+        await seed_default_org_settings_row(
+            self._session,
+            org_id=org.id,
+            industry=industry,
+            now=datetime.now(UTC),
+        )
         await self._session.flush()
         return user.id, org.id
 

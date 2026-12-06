@@ -177,3 +177,91 @@ export interface AuditPageOut {
   items: AuditLogOut[];
   next_cursor: number | null;
 }
+
+export type TemplateSupportClass = "class_a" | "class_b";
+
+export interface IndustryTemplateSummaryOut {
+  id: string;
+  slug: string;
+  version: string;
+  name: string;
+  description: string;
+  support_class: TemplateSupportClass;
+  schema_version: string;
+  intent_count: number;
+  product_field_count: number;
+  compliance_notice?: string | null;
+}
+
+export interface ProductPropertySchemaSpec {
+  type: "string" | "number" | "integer" | "boolean" | "array";
+  title: string;
+  description?: string;
+  enum?: string[];
+  minimum?: number;
+  maximum?: number;
+  minLength?: number;
+  items_type?: "string" | "number";
+}
+
+export interface EffectiveProductSchema {
+  $schema?: string;
+  type: string;
+  properties: Record<string, ProductPropertySchemaSpec>;
+  required: string[];
+  additionalProperties?: boolean;
+}
+
+export interface TemplateDisclaimerOut {
+  code: string;
+  severity: "info" | "warning" | "compliance";
+  text: string;
+}
+
+export interface IndustryTemplateDefinitionOut {
+  schema_version: string;
+  slug: string;
+  version: string;
+  name: string;
+  description: string;
+  support_class: TemplateSupportClass;
+  compliance_notice?: string | null;
+  intents: Array<{ code: string; label: string; description: string; category: string }>;
+  product_schema: EffectiveProductSchema;
+  entity_types: Array<{ name: string; label: string; value_type: string; required_for_summary: boolean }>;
+  pipeline_stages: Array<{ key: string; label: string; order: number; terminal: boolean }>;
+  disclaimers: TemplateDisclaimerOut[];
+}
+
+export interface IndustryTemplateDetailOut {
+  id: string;
+  slug: string;
+  version: string;
+  name: string;
+  description: string;
+  support_class: TemplateSupportClass;
+  schema_version: string;
+  definition: IndustryTemplateDefinitionOut;
+  json_schema?: Record<string, unknown> | null;
+}
+
+export interface OrgTemplateApplyIn {
+  slug: string;
+  version?: string;
+  preserve_overrides?: boolean;
+  custom_overrides?: Record<string, unknown>;
+}
+
+export interface OrgTemplateStateOut {
+  org_id: string;
+  template_slug: string;
+  template_version: string;
+  latest_available_version: string;
+  upgrade_available: boolean;
+  template_snapshot: IndustryTemplateDefinitionOut;
+  effective_template: IndustryTemplateDefinitionOut;
+  effective_product_schema: EffectiveProductSchema;
+  custom_overrides: Record<string, unknown>;
+  updated_at: string;
+}
+

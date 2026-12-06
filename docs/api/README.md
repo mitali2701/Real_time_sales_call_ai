@@ -73,10 +73,10 @@ Canonical system roles (`roles` table & [`apps/api/app/core/permissions.py`](../
 | `POST` | `/api/v1/invitations/accept` | Public + single-use token + `org_invite_accept` rate limit | `200 SessionOut` | Atomically consumes token, creates/verifies/activates membership, sets session cookie. |
 | `POST` | `/api/v1/invitations/reject` | Public + single-use token + `org_invite_accept` rate limit | `204` | Atomically marks pending invitation rejected (`403` if signed in as mismatched user). |
 
-## Tenant Isolation Guarantees (`CNV-012`)
+## Tenant Isolation Guarantees (`CNV-012` + `CNV-016`)
 
 - [`apps/api/app/core/tenancy.py`](../../apps/api/app/core/tenancy.py) enforces server-derived `TenantContext` strictly from authenticated session memberships (`TenantContextMiddleware`, `resolve_tenant_context`, `require_tenant_context`) and rejects conflicting client `X-Org-Id`, `X-Tenant-Id`, or `?org_id=` overrides with `403 tenant-context-invalid`.
-- All tables carrying `org_id` (`organization_memberships`, `invitations`, `audit_logs`) are registered in `TENANT_TABLE_CATALOGUE`, enforce `ENABLE` + `FORCE ROW LEVEL SECURITY` in PostgreSQL via migrations `0001` and `0005`, and return 0 rows when `app.org_id` is unset.
+- All tables carrying `org_id` (`organization_memberships`, `invitations`, `audit_logs`, `organization_settings`) are registered in `TENANT_TABLE_CATALOGUE`, enforce `ENABLE` + `FORCE ROW LEVEL SECURITY` in PostgreSQL via migrations `0001`, `0005`, and `0008`, and return 0 rows when `app.org_id` is unset.
 - `TenantScopedRepository` and AST check `find_raw_tenant_text_queries()` ban un-scoped queries and raw SQL `text()` calls on tenant tables.
 
 ## Audit Logging Endpoints (`CNV-013`)
@@ -101,8 +101,19 @@ TOTP secrets are envelope-encrypted at rest (`AES-256-GCM` with `DATA_ENCRYPTION
 | `POST` | `/api/v1/me/mfa/recovery-codes/regenerate` | Cookie session + CSRF + fresh step-up | `200 MfaRecoveryCodesOut` | Atomically rotates all 10 single-use recovery codes. |
 | `POST` | `/api/v1/me/mfa/disable` | Cookie session + CSRF + fresh step-up | `200 MessageOut` | Removes TOTP MFA credential cleanly. |
 
+## Industry Templates & Tenant Snapshot Settings (`CNV-016`)
+
+Global versioned template definitions live in `industry_templates` ([`apps/api/app/business/templates/`](../../apps/api/app/business/templates/)), while each tenant stores an isolated snapshot + `custom_overrides` inside RLS-protected `organization_settings`. Updating a global template version never mutates existing organizations until explicitly applied.
+
+| Method | Path | Auth / Permission | Success | Notes |
+|---|---|---|---|---|
+| `GET` | `/api/v1/industry-templates` | Cookie session (`USER_SESSION_ROUTES`) | `200 IndustryTemplateSummaryOut[]` | Lists all 10 active industry templates (3 Class A full + 7 Class B seeded). |
+| `GET` | `/api/v1/industry-templates/{slug}` | Cookie session (`USER_SESSION_ROUTES`) | `200 IndustryTemplateDetailOut` | Returns complete validated definition across all 12 Section 10.1 keys plus JSON Schema (`version` query optional). |
+| `GET` | `/api/v1/org/template` | `org:read` (`owner`/`admin`/`manager`) | `200 OrgTemplateStateOut` | Returns tenant snapshot, merged effective template & `product_schema`, `custom_overrides`, and `upgrade_available`. |
+| `POST` | `/api/v1/org/template/apply` | `org:write` (`owner`/`admin`) + CSRF | `200 OrgTemplateStateOut` | Copies validated global snapshot into `organization_settings`, optionally preserves `custom_overrides`, and logs `org.template.applied` / `org.template.upgraded`. |
+
 ## Migrations (`apps/api/`)
 ```powershell
-alembic upgrade head   # applies 0001 -> 0002 -> 0003 -> 0004 -> 0005 -> 0006 -> 0007
+alembic upgrade head   # applies 0001 -> 0002 -> 0003 -> 0004 -> 0005 -> 0006 -> 0007 -> 0008
 alembic check          # verifies zero ORM/schema drift
 ```
