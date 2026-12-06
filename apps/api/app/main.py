@@ -1,29 +1,80 @@
-"""FastAPI application entrypoint and liveness endpoints."""
+"""FastAPI application entrypoint, lifecycle wiring, and health/auth routes."""
 
 from __future__ import annotations
 
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.auth.email import build_email_sender
+from app.auth.router import auth_router, me_router
 from app.config import Settings, get_settings
-from app.deps import get_app_settings
-from app.errors import ProblemError, handle_problem_error
+from app.core.db import create_async_db_engine, create_session_factory
+from app.deps import get_app_settings, get_request_id
+from app.errors import PROBLEM_BASE_URL, ProblemError, handle_problem_error, problem_response
+
+
+async def _handle_validation_error(
+    request: Request,
+    exc: Exception,
+) -> JSONResponse:
+    """Render FastAPI/Pydantic validation errors as RFC 9457 application/problem+json (B-15)."""
+    detail = "Invalid request payload or query parameters."
+    if isinstance(exc, RequestValidationError):
+        parts: list[str] = []
+        for err in exc.errors()[:5]:
+            loc = ".".join(str(segment) for segment in err.get("loc", ()) if segment != "body")
+            msg = str(err.get("msg", "invalid value"))
+            parts.append(f"{loc}: {msg}" if loc else msg)
+        if parts:
+            detail = "; ".join(parts)
+    return problem_response(
+        status=422,
+        title="Validation failed",
+        detail=detail,
+        problem_type=f"{PROBLEM_BASE_URL}/validation",
+        request_id=get_request_id(request),
+    )
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Construct and configure the CONVORA AI FastAPI application."""
     resolved = settings or get_settings()
+    _ = resolved.validated_secret_key
+    _ = resolved.effective_cookie_secure
+    email_sender = build_email_sender(resolved)
+
+    @asynccontextmanager
+    async def lifespan(application: FastAPI) -> AsyncIterator[None]:
+        engine = None
+        if resolved.database_url.strip():
+            engine = create_async_db_engine(
+                resolved.database_url,
+                app_env=resolved.app_env,
+                echo=resolved.db_echo,
+            )
+            application.state.db_engine = engine
+            application.state.db_session_factory = create_session_factory(engine)
+        try:
+            yield
+        finally:
+            if engine is not None:
+                await engine.dispose()
+
     application = FastAPI(
         title=resolved.app_name,
         version=resolved.app_version,
         docs_url="/docs",
         redoc_url="/redoc",
         openapi_url="/openapi.json",
+        lifespan=lifespan,
     )
+    application.state.email_sender = email_sender
     if settings is not None:
         application.dependency_overrides[get_app_settings] = lambda: resolved
 
@@ -47,6 +98,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return response
 
     application.add_exception_handler(ProblemError, handle_problem_error)
+    application.add_exception_handler(RequestValidationError, _handle_validation_error)
+
+    application.include_router(auth_router, prefix=resolved.api_v1_prefix)
+    application.include_router(me_router, prefix=resolved.api_v1_prefix)
 
     @application.get("/health", tags=["system"])
     @application.get(f"{resolved.api_v1_prefix}/health", tags=["system"])
