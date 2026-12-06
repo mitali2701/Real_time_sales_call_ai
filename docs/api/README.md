@@ -85,7 +85,7 @@ Canonical system roles (`roles` table & [`apps/api/app/core/permissions.py`](../
 
 | Method | Path | Auth / Permission | Success | Notes |
 |---|---|---|---|---|
-| `GET` | `/api/v1/audit-logs` | `audit:read` (`owner`/`admin`/`manager`) | `200 AuditPageOut` | Lists newest-first tenant-scoped append-only audit logs with `before_id` cursor and `limit <= 100`. |
+| `GET` | `/api/v1/audit-logs` | `audit:read` (`owner`/`admin`) | `200 AuditPageOut` | Lists newest-first tenant-scoped append-only audit logs with `before_id` cursor and `limit <= 100`. |
 
 ## Migrations (`apps/api/`)
 ```powershell

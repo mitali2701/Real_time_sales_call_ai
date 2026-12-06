@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.csrf import verify_csrf_and_origin
 from app.auth.email import EmailSender
-from app.auth.repository import AuditEventInput, AuthRepository, SqlAuthRepository
+from app.auth.repository import AuthRepository, SqlAuthRepository
 from app.auth.schemas import (
     LoginIn,
     MeOut,
@@ -22,7 +22,6 @@ from app.auth.schemas import (
 from app.auth.security import (
     PasswordService,
     extract_client_ip,
-    hash_metadata,
     hash_token,
     normalize_email,
 )
@@ -124,20 +123,21 @@ async def _record_rate_limit_audit(
     policy_group: str,
     client_ip: str,
 ) -> None:
-    await repo.record_audit_event(
-        AuditEventInput(
-            org_id=None,
-            actor_user_id=None,
-            action="auth.rate_limited",
-            target_type="rate_limit",
-            target_id=policy_group,
-            result="denied",
-            request_id=get_request_id(request),
-            ip_hash=hash_metadata(client_ip, settings.validated_secret_key),
-            diff_summary={"policy_group": policy_group},
-        )
+    from app.core.audit import AuditService, RepositoryAuditAdapter
+
+    await AuditService(settings=settings).record_security_event(
+        RepositoryAuditAdapter(repo),
+        org_id=None,
+        actor_user_id=None,
+        action="auth.rate_limited",
+        target_type="rate_limit",
+        target_id=policy_group,
+        result="denied",
+        request_id=get_request_id(request),
+        client_ip=client_ip,
+        diff_summary={"policy_group": policy_group},
+        auto_commit=True,
     )
-    await repo.commit()
 
 
 async def _enforce_or_audit(
