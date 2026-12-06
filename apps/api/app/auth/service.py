@@ -1,0 +1,384 @@
+"""Business logic for CNV-009 registration, verification, login, logout, and sessions."""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from urllib.parse import quote
+
+from app.auth.email import EmailDeliveryError, EmailSender
+from app.auth.repository import AuditEventInput, AuthRepository, SessionRecord, UserRecord
+from app.auth.security import (
+    PasswordService,
+    derive_session_csrf_token,
+    generate_opaque_token,
+    hash_metadata,
+    hash_token,
+    normalize_email,
+    validate_password_policy,
+)
+from app.config import Settings
+from app.errors import ProblemError
+
+_REGISTER_MESSAGE = (
+    "Registration accepted. If the email is eligible, check your configured "
+    "verification delivery channel to activate your account."
+)
+
+
+@dataclass(frozen=True, slots=True)
+class AuthenticatedSession:
+    """Validated request authentication context derived from server-side session."""
+
+    session: SessionRecord
+    user: UserRecord
+    active_org_id: uuid.UUID | None
+    role: str | None
+    csrf_token: str
+
+
+def _auth_failed_error(detail: str = "Invalid credentials or unverified account.") -> ProblemError:
+    return ProblemError(
+        status=401,
+        title="Authentication failed",
+        detail=detail,
+        problem_type="auth-failed",
+    )
+
+
+def _auth_required_error() -> ProblemError:
+    return ProblemError(
+        status=401,
+        title="Authentication required",
+        detail="A valid active session is required.",
+        problem_type="auth-required",
+    )
+
+
+class AuthService:
+    """Orchestrates registration, email verification, session lifecycle, and audit logging."""
+
+    def __init__(
+        self,
+        *,
+        settings: Settings,
+        password_service: PasswordService,
+        email_sender: EmailSender,
+    ) -> None:
+        self._settings = settings
+        self._password_service = password_service
+        self._email_sender = email_sender
+
+    async def register_owner(
+        self,
+        *,
+        repo: AuthRepository,
+        email: str,
+        password: str,
+        organization_name: str,
+        industry: str,
+        request_id: str,
+        client_ip: str | None,
+    ) -> str:
+        """Register an owner and organization atomically without enumerating existing emails."""
+        normalized_email = normalize_email(email)
+        validate_password_policy(password)
+        cleaned_org = organization_name.strip()
+        if len(cleaned_org) < 2:
+            raise ProblemError(
+                status=422,
+                title="Validation failed",
+                detail="organization_name: must contain at least 2 non-whitespace characters",
+                problem_type="validation",
+            )
+        cleaned_industry = industry.strip() or "general"
+        ip_hash = hash_metadata(client_ip, self._settings.validated_secret_key)
+
+        existing = await repo.get_user_by_email(normalized_email)
+        if existing is not None:
+            # Equalize password-hashing work and never create a duplicate account (B-02).
+            self._password_service.dummy_verify(password)
+            org_id, _ = await repo.resolve_default_org_and_role(user_id=existing.id)
+            await repo.record_audit_event(
+                AuditEventInput(
+                    org_id=org_id,
+                    actor_user_id=existing.id,
+                    action="auth.register.duplicate",
+                    target_type="user",
+                    target_id=str(existing.id),
+                    result="failure",
+                    request_id=request_id,
+                    ip_hash=ip_hash,
+                    diff_summary={},
+                )
+            )
+            await repo.commit()
+            return _REGISTER_MESSAGE
+
+        password_hash = self._password_service.hash_password(password)
+        raw_token = generate_opaque_token()
+        token_hash = hash_token(raw_token)
+        expires_at = datetime.now(UTC) + timedelta(
+            hours=self._settings.email_verification_ttl_hours
+        )
+
+        await repo.create_owner_registration(
+            org_name=cleaned_org,
+            industry=cleaned_industry,
+            email=normalized_email,
+            password_hash=password_hash,
+            token_hash=token_hash,
+            token_expires_at=expires_at,
+            request_id=request_id,
+            ip_hash=ip_hash,
+        )
+
+        base_url = self._settings.app_base_url.rstrip("/")
+        verification_url = f"{base_url}/verify-email?token={quote(raw_token, safe='')}"
+        try:
+            await self._email_sender.send_verification_email(
+                to_email=normalized_email,
+                verification_url=verification_url,
+                expires_at=expires_at,
+            )
+        except EmailDeliveryError as exc:
+            raise ProblemError(
+                status=503,
+                title="Verification delivery unavailable",
+                detail="Unable to dispatch verification message; please retry later.",
+                problem_type="email-delivery-failed",
+            ) from exc
+
+        await repo.commit()
+        return _REGISTER_MESSAGE
+
+    async def verify_email(
+        self,
+        *,
+        repo: AuthRepository,
+        token: str,
+        request_id: str,
+        client_ip: str | None,
+    ) -> None:
+        """Consume a single-use expiring verification token and activate email login."""
+        cleaned_token = token.strip()
+        ip_hash = hash_metadata(client_ip, self._settings.validated_secret_key)
+        now = datetime.now(UTC)
+
+        user_id: uuid.UUID | None = None
+        if cleaned_token:
+            user_id = await repo.claim_email_verification_token(
+                token_hash=hash_token(cleaned_token),
+                now=now,
+            )
+
+        if user_id is None:
+            await repo.record_audit_event(
+                AuditEventInput(
+                    org_id=None,
+                    actor_user_id=None,
+                    action="auth.verify_email",
+                    target_type="email_token",
+                    target_id=None,
+                    result="failure",
+                    request_id=request_id,
+                    ip_hash=ip_hash,
+                    diff_summary={},
+                )
+            )
+            await repo.commit()
+            raise ProblemError(
+                status=400,
+                title="Verification failed",
+                detail="Verification link is invalid or has expired.",
+                problem_type="verification-invalid",
+            )
+
+        org_id, _ = await repo.resolve_default_org_and_role(user_id=user_id)
+        await repo.record_audit_event(
+            AuditEventInput(
+                org_id=org_id,
+                actor_user_id=user_id,
+                action="auth.verify_email",
+                target_type="user",
+                target_id=str(user_id),
+                result="success",
+                request_id=request_id,
+                ip_hash=ip_hash,
+                diff_summary={},
+            )
+        )
+        await repo.commit()
+
+    async def login(
+        self,
+        *,
+        repo: AuthRepository,
+        email: str,
+        password: str,
+        prior_raw_session_id: str | None,
+        request_id: str,
+        client_ip: str | None,
+        user_agent: str | None,
+    ) -> tuple[SessionRecord, UserRecord, uuid.UUID | None, str | None, str, str]:
+        """Verify credentials, prevent session fixation, and issue a server-side session."""
+        normalized_email = normalize_email(email)
+        secret_key = self._settings.validated_secret_key
+        ip_hash = hash_metadata(client_ip, secret_key)
+        ua_hash = hash_metadata(user_agent, secret_key)
+        now = datetime.now(UTC)
+
+        user = await repo.get_user_by_email(normalized_email)
+        if user is None:
+            self._password_service.dummy_verify(password)
+            await repo.record_audit_event(
+                AuditEventInput(
+                    org_id=None,
+                    actor_user_id=None,
+                    action="auth.login",
+                    target_type="user",
+                    target_id=None,
+                    result="failure",
+                    request_id=request_id,
+                    ip_hash=ip_hash,
+                    diff_summary={"reason": "invalid_credentials"},
+                )
+            )
+            await repo.commit()
+            raise _auth_failed_error()
+
+        password_ok = self._password_service.verify_password(user.password_hash, password)
+        if not password_ok or user.email_verified_at is None:
+            org_id, _ = await repo.resolve_default_org_and_role(user_id=user.id)
+            await repo.record_audit_event(
+                AuditEventInput(
+                    org_id=org_id,
+                    actor_user_id=user.id,
+                    action="auth.login",
+                    target_type="user",
+                    target_id=str(user.id),
+                    result="failure",
+                    request_id=request_id,
+                    ip_hash=ip_hash,
+                    diff_summary={
+                        "reason": "unverified_email" if password_ok else "invalid_credentials"
+                    },
+                )
+            )
+            await repo.commit()
+            raise _auth_failed_error()
+
+        if self._password_service.needs_rehash(user.password_hash):
+            await repo.update_user_password_hash(
+                user.id,
+                self._password_service.hash_password(password),
+            )
+
+        # Mitigate session fixation (S-06): revoke any session presented on login and rotate ID.
+        if prior_raw_session_id:
+            prior_session = await repo.get_session_by_token_hash(hash_token(prior_raw_session_id))
+            if prior_session is not None and prior_session.revoked_at is None:
+                await repo.revoke_session(prior_session.id, now)
+
+        active_org_id, role_name = await repo.resolve_default_org_and_role(user_id=user.id)
+        raw_session_id = generate_opaque_token()
+        raw_csrf_token = derive_session_csrf_token(raw_session_id, secret_key)
+        expires_at = now + timedelta(hours=self._settings.session_absolute_hours)
+
+        session_row = await repo.create_session(
+            token_hash=hash_token(raw_session_id),
+            user_id=user.id,
+            active_org_id=active_org_id,
+            csrf_token_hash=hash_token(raw_csrf_token),
+            now=now,
+            expires_at=expires_at,
+            ip_hash=ip_hash,
+            user_agent_hash=ua_hash,
+        )
+        await repo.record_audit_event(
+            AuditEventInput(
+                org_id=active_org_id,
+                actor_user_id=user.id,
+                action="auth.login",
+                target_type="session",
+                target_id=str(session_row.id),
+                result="success",
+                request_id=request_id,
+                ip_hash=ip_hash,
+                diff_summary={},
+            )
+        )
+        await repo.commit()
+        return session_row, user, active_org_id, role_name, raw_session_id, raw_csrf_token
+
+    async def authenticate_session(
+        self,
+        *,
+        repo: AuthRepository,
+        raw_session_id: str | None,
+    ) -> AuthenticatedSession:
+        """Validate session cookie, revocation, idle timeout, and absolute lifetime."""
+        if not raw_session_id or not raw_session_id.strip():
+            raise _auth_required_error()
+
+        cleaned_sid = raw_session_id.strip()
+        session_row = await repo.get_session_by_token_hash(hash_token(cleaned_sid))
+        if session_row is None or session_row.revoked_at is not None:
+            raise _auth_required_error()
+
+        now = datetime.now(UTC)
+        idle_cutoff = now - timedelta(minutes=self._settings.session_idle_minutes)
+        if session_row.expires_at <= now or session_row.last_seen_at < idle_cutoff:
+            await repo.revoke_session(session_row.id, now)
+            await repo.commit()
+            raise _auth_required_error()
+
+        user = await repo.get_user_by_id(session_row.user_id)
+        if user is None or user.email_verified_at is None:
+            raise _auth_required_error()
+
+        active_org_id, role_name = await repo.resolve_default_org_and_role(
+            user_id=user.id,
+            org_id=session_row.active_org_id,
+        )
+        await repo.touch_session(session_row.id, now)
+        await repo.commit()
+        csrf_token = derive_session_csrf_token(
+            cleaned_sid,
+            self._settings.validated_secret_key,
+        )
+        return AuthenticatedSession(
+            session=session_row,
+            user=user,
+            active_org_id=active_org_id,
+            role=role_name,
+            csrf_token=csrf_token,
+        )
+
+    async def logout(
+        self,
+        *,
+        repo: AuthRepository,
+        auth: AuthenticatedSession,
+        request_id: str,
+        client_ip: str | None,
+    ) -> None:
+        """Immediately revoke the current server-side session and emit an audit entry."""
+        now = datetime.now(UTC)
+        ip_hash = hash_metadata(client_ip, self._settings.validated_secret_key)
+        await repo.revoke_session(auth.session.id, now)
+        await repo.record_audit_event(
+            AuditEventInput(
+                org_id=auth.active_org_id,
+                actor_user_id=auth.user.id,
+                action="auth.logout",
+                target_type="session",
+                target_id=str(auth.session.id),
+                result="success",
+                request_id=request_id,
+                ip_hash=ip_hash,
+                diff_summary={},
+            )
+        )
+        await repo.commit()

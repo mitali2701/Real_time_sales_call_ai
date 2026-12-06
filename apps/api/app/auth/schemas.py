@@ -1,0 +1,59 @@
+"""Pydantic v2 request and response schemas for CNV-009 auth endpoints."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class _StrictModel(BaseModel):
+    """Base schema rejecting unexpected client fields (Blueprint Section 15.2 B-15)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class RegisterIn(_StrictModel):
+    """Owner & organization registration payload."""
+
+    email: str = Field(min_length=3, max_length=320)
+    password: str = Field(min_length=12, max_length=128)
+    organization_name: str = Field(min_length=2, max_length=200)
+    industry: str = Field(default="general", min_length=2, max_length=100)
+
+
+class MessageOut(_StrictModel):
+    """Generic non-enumerating acknowledgment returned by registration."""
+
+    message: str
+
+
+class LoginIn(_StrictModel):
+    """Email and password credentials for session authentication."""
+
+    email: str = Field(min_length=3, max_length=320)
+    password: str = Field(min_length=1, max_length=128)
+
+
+class SessionOut(_StrictModel):
+    """Authenticated session summary delivered alongside the HttpOnly session cookie."""
+
+    user_id: uuid.UUID
+    email: str
+    active_org_id: uuid.UUID | None
+    role: str | None
+    csrf_token: str
+    expires_at: datetime
+
+
+class MeOut(_StrictModel):
+    """Current authenticated user, role, active organization, and CSRF token."""
+
+    user_id: uuid.UUID
+    email: str
+    active_org_id: uuid.UUID | None
+    role: str | None
+    csrf_token: str
+    email_verified_at: datetime
+    expires_at: datetime

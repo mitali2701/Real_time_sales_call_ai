@@ -16,13 +16,14 @@ dependencies = [
     "asyncpg>=0.30,<1",
     "alembic>=1.14,<2",
     "greenlet>=3.1,<4",
+    "argon2-cffi>=23.1,<26",
+    "httpx>=0.27,<1",
 ]
 
 [project.optional-dependencies]
 dev = [
     "pytest>=8,<10",
     "pytest-cov>=6,<8",
-    "httpx>=0.27,<1",
     "ruff>=0.8,<1",
     "mypy>=1.13,<2",
     "pip-audit>=2.7,<3",
@@ -44,7 +45,7 @@ ignore = ["B008"]
 known-first-party = ["app"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101"]
+"tests/**" = ["S101", "S105", "S106"]
 
 [tool.mypy]
 python_version = "3.12"

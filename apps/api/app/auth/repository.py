@@ -1,0 +1,405 @@
+"""Auth persistence models, repository protocol, and PostgreSQL implementation."""
+
+from __future__ import annotations
+
+import json
+import uuid
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any, Protocol
+
+from sqlalchemy import select, text, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.db import set_tenant_context
+from app.core.models import (
+    AuditLog,
+    EmailToken,
+    Organization,
+    OrganizationMembership,
+    Role,
+    Session,
+    User,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class UserRecord:
+    """Internal projection of a stored user identity."""
+
+    id: uuid.UUID
+    email: str
+    password_hash: str
+    email_verified_at: datetime | None
+    is_platform_admin: bool
+
+
+@dataclass(frozen=True, slots=True)
+class SessionRecord:
+    """Internal projection of a server-side session row."""
+
+    id: uuid.UUID
+    token_hash: str
+    user_id: uuid.UUID
+    active_org_id: uuid.UUID | None
+    csrf_token_hash: str
+    created_at: datetime
+    last_seen_at: datetime
+    expires_at: datetime
+    revoked_at: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class AuditEventInput:
+    """Non-sensitive audit record payload."""
+
+    org_id: uuid.UUID | None
+    actor_user_id: uuid.UUID | None
+    action: str
+    target_type: str
+    target_id: str | None
+    result: str
+    request_id: str
+    ip_hash: str | None
+    diff_summary: dict[str, Any] = field(default_factory=dict)
+
+
+class AuthRepository(Protocol):
+    """Persistence contract for authentication, verification tokens, sessions, and audit logs."""
+
+    async def get_user_by_email(self, email: str) -> UserRecord | None:
+        """Fetch user identity by normalized lowercase email."""
+
+    async def get_user_by_id(self, user_id: uuid.UUID) -> UserRecord | None:
+        """Fetch user identity by primary key."""
+
+    async def update_user_password_hash(self, user_id: uuid.UUID, password_hash: str) -> None:
+        """Persist upgraded Argon2id hash after transparent rehash."""
+
+    async def create_owner_registration(
+        self,
+        *,
+        org_name: str,
+        industry: str,
+        email: str,
+        password_hash: str,
+        token_hash: str,
+        token_expires_at: datetime,
+        request_id: str,
+        ip_hash: str | None,
+    ) -> tuple[uuid.UUID, uuid.UUID]:
+        """Atomically create org, user, owner membership, verification token, and audit row."""
+
+    async def claim_email_verification_token(
+        self,
+        *,
+        token_hash: str,
+        now: datetime,
+    ) -> uuid.UUID | None:
+        """Atomically consume a valid unused email verification token and mark user verified."""
+
+    async def resolve_default_org_and_role(
+        self,
+        *,
+        user_id: uuid.UUID,
+        org_id: uuid.UUID | None = None,
+    ) -> tuple[uuid.UUID | None, str | None]:
+        """Resolve active organization ID (via SECURITY DEFINER helper if needed) and role."""
+
+    async def create_session(
+        self,
+        *,
+        token_hash: str,
+        user_id: uuid.UUID,
+        active_org_id: uuid.UUID | None,
+        csrf_token_hash: str,
+        now: datetime,
+        expires_at: datetime,
+        ip_hash: str | None,
+        user_agent_hash: str | None,
+    ) -> SessionRecord:
+        """Insert a new hashed server-side session row."""
+
+    async def get_session_by_token_hash(self, token_hash: str) -> SessionRecord | None:
+        """Look up a server-side session by token hash."""
+
+    async def touch_session(self, session_id: uuid.UUID, now: datetime) -> None:
+        """Refresh last_seen_at for idle-timeout enforcement."""
+
+    async def revoke_session(self, session_id: uuid.UUID, now: datetime) -> None:
+        """Mark session revoked_at immediately."""
+
+    async def record_audit_event(self, event: AuditEventInput) -> None:
+        """Write an append-only audit event cleanly inside RLS or global audit helper."""
+
+    async def commit(self) -> None:
+        """Commit the current unit of work."""
+
+
+def _to_user_record(row: User) -> UserRecord:
+    return UserRecord(
+        id=row.id,
+        email=row.email,
+        password_hash=row.password_hash,
+        email_verified_at=row.email_verified_at,
+        is_platform_admin=row.is_platform_admin,
+    )
+
+
+def _to_session_record(row: Session) -> SessionRecord:
+    return SessionRecord(
+        id=row.id,
+        token_hash=row.token_hash,
+        user_id=row.user_id,
+        active_org_id=row.active_org_id,
+        csrf_token_hash=row.csrf_token_hash,
+        created_at=row.created_at,
+        last_seen_at=row.last_seen_at,
+        expires_at=row.expires_at,
+        revoked_at=row.revoked_at,
+    )
+
+
+class SqlAuthRepository:
+    """Async SQLAlchemy repository backed by PostgreSQL + RLS."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def get_user_by_email(self, email: str) -> UserRecord | None:
+        """Fetch user identity by normalized lowercase email."""
+        row = (
+            await self._session.execute(select(User).where(User.email == email))
+        ).scalar_one_or_none()
+        return _to_user_record(row) if row is not None else None
+
+    async def get_user_by_id(self, user_id: uuid.UUID) -> UserRecord | None:
+        """Fetch user identity by primary key."""
+        row = (
+            await self._session.execute(select(User).where(User.id == user_id))
+        ).scalar_one_or_none()
+        return _to_user_record(row) if row is not None else None
+
+    async def update_user_password_hash(self, user_id: uuid.UUID, password_hash: str) -> None:
+        """Persist upgraded Argon2id hash after transparent rehash."""
+        await self._session.execute(
+            update(User).where(User.id == user_id).values(password_hash=password_hash)
+        )
+
+    async def create_owner_registration(
+        self,
+        *,
+        org_name: str,
+        industry: str,
+        email: str,
+        password_hash: str,
+        token_hash: str,
+        token_expires_at: datetime,
+        request_id: str,
+        ip_hash: str | None,
+    ) -> tuple[uuid.UUID, uuid.UUID]:
+        """Atomically create org, user, owner membership, verification token, and audit row."""
+        org = Organization(name=org_name, industry=industry)
+        self._session.add(org)
+        await self._session.flush()
+
+        await set_tenant_context(self._session, org.id)
+
+        user = User(email=email, password_hash=password_hash)
+        self._session.add(user)
+        await self._session.flush()
+
+        owner_role = (
+            await self._session.execute(select(Role).where(Role.name == "owner"))
+        ).scalar_one()
+
+        membership = OrganizationMembership(
+            org_id=org.id,
+            user_id=user.id,
+            role_id=owner_role.id,
+            status="active",
+        )
+        email_token = EmailToken(
+            user_id=user.id,
+            token_hash=token_hash,
+            purpose="verify_email",
+            expires_at=token_expires_at,
+        )
+        audit_row = AuditLog(
+            org_id=org.id,
+            actor_user_id=user.id,
+            action="auth.register",
+            target_type="user",
+            target_id=str(user.id),
+            result="success",
+            request_id=request_id,
+            ip_hash=ip_hash,
+            diff_summary={"purpose": "verify_email", "role": "owner"},
+        )
+        self._session.add_all([membership, email_token, audit_row])
+        await self._session.flush()
+        return user.id, org.id
+
+    async def claim_email_verification_token(
+        self,
+        *,
+        token_hash: str,
+        now: datetime,
+    ) -> uuid.UUID | None:
+        """Atomically mark an unused non-expired verify_email token used and verify user."""
+        stmt = (
+            update(EmailToken)
+            .where(
+                EmailToken.token_hash == token_hash,
+                EmailToken.purpose == "verify_email",
+                EmailToken.used_at.is_(None),
+                EmailToken.expires_at > now,
+            )
+            .values(used_at=now)
+            .returning(EmailToken.user_id)
+        )
+        user_id = (await self._session.execute(stmt)).scalar_one_or_none()
+        if user_id is None:
+            return None
+
+        user = (
+            await self._session.execute(select(User).where(User.id == user_id))
+        ).scalar_one_or_none()
+        if user is None:
+            return None
+        if user.email_verified_at is None:
+            user.email_verified_at = now
+        await self._session.flush()
+        return user_id
+
+    async def resolve_default_org_and_role(
+        self,
+        *,
+        user_id: uuid.UUID,
+        org_id: uuid.UUID | None = None,
+    ) -> tuple[uuid.UUID | None, str | None]:
+        """Resolve active organization ID safely under RLS and return role name."""
+        target_org_id = org_id
+        if target_org_id is None:
+            target_org_id = (
+                await self._session.execute(
+                    text("SELECT convora_resolve_user_default_org(CAST(:user_id AS uuid))"),
+                    {"user_id": user_id},
+                )
+            ).scalar_one_or_none()
+
+        if target_org_id is None:
+            return None, None
+
+        await set_tenant_context(self._session, target_org_id)
+        role_name = (
+            await self._session.execute(
+                select(Role.name)
+                .join(OrganizationMembership, OrganizationMembership.role_id == Role.id)
+                .where(
+                    OrganizationMembership.org_id == target_org_id,
+                    OrganizationMembership.user_id == user_id,
+                    OrganizationMembership.status == "active",
+                )
+            )
+        ).scalar_one_or_none()
+        if role_name is None:
+            return None, None
+        return target_org_id, role_name
+
+    async def create_session(
+        self,
+        *,
+        token_hash: str,
+        user_id: uuid.UUID,
+        active_org_id: uuid.UUID | None,
+        csrf_token_hash: str,
+        now: datetime,
+        expires_at: datetime,
+        ip_hash: str | None,
+        user_agent_hash: str | None,
+    ) -> SessionRecord:
+        """Insert a new hashed server-side session row."""
+        row = Session(
+            token_hash=token_hash,
+            user_id=user_id,
+            active_org_id=active_org_id,
+            csrf_token_hash=csrf_token_hash,
+            created_at=now,
+            last_seen_at=now,
+            expires_at=expires_at,
+            ip_hash=ip_hash,
+            user_agent_hash=user_agent_hash,
+        )
+        self._session.add(row)
+        await self._session.flush()
+        return _to_session_record(row)
+
+    async def get_session_by_token_hash(self, token_hash: str) -> SessionRecord | None:
+        """Look up a server-side session by token hash."""
+        row = (
+            await self._session.execute(select(Session).where(Session.token_hash == token_hash))
+        ).scalar_one_or_none()
+        return _to_session_record(row) if row is not None else None
+
+    async def touch_session(self, session_id: uuid.UUID, now: datetime) -> None:
+        """Refresh last_seen_at for idle-timeout enforcement."""
+        await self._session.execute(
+            update(Session).where(Session.id == session_id).values(last_seen_at=now)
+        )
+        await self._session.flush()
+
+    async def revoke_session(self, session_id: uuid.UUID, now: datetime) -> None:
+        """Mark session revoked_at immediately."""
+        await self._session.execute(
+            update(Session).where(Session.id == session_id).values(revoked_at=now)
+        )
+        await self._session.flush()
+
+    async def record_audit_event(self, event: AuditEventInput) -> None:
+        """Write an append-only audit event inside tenant RLS or global audit helper."""
+        if event.org_id is not None:
+            await set_tenant_context(self._session, event.org_id)
+            self._session.add(
+                AuditLog(
+                    org_id=event.org_id,
+                    actor_user_id=event.actor_user_id,
+                    action=event.action,
+                    target_type=event.target_type,
+                    target_id=event.target_id,
+                    result=event.result,
+                    request_id=event.request_id,
+                    ip_hash=event.ip_hash,
+                    diff_summary=event.diff_summary,
+                )
+            )
+            await self._session.flush()
+            return
+
+        await self._session.execute(
+            text(
+                "SELECT convora_record_global_audit("
+                "CAST(:actor_user_id AS uuid), "
+                "CAST(:action AS varchar), "
+                "CAST(:target_type AS varchar), "
+                "CAST(:target_id AS varchar), "
+                "CAST(:result AS varchar), "
+                "CAST(:request_id AS varchar), "
+                "CAST(:ip_hash AS varchar), "
+                "CAST(:diff_summary AS jsonb))"
+            ),
+            {
+                "actor_user_id": event.actor_user_id,
+                "action": event.action,
+                "target_type": event.target_type,
+                "target_id": event.target_id,
+                "result": event.result,
+                "request_id": event.request_id,
+                "ip_hash": event.ip_hash,
+                "diff_summary": json.dumps(event.diff_summary),
+            },
+        )
+
+    async def commit(self) -> None:
+        """Commit the current transaction."""
+        await self._session.commit()

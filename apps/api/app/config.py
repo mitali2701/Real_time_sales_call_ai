@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import secrets
 from functools import lru_cache
+from typing import Any
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -21,10 +23,23 @@ class Settings(BaseSettings):
     app_version: str = "0.1.0"
     app_env: str = Field(default="local")
     api_v1_prefix: str = "/api/v1"
+    app_base_url: str = "http://localhost:5173"
     allowed_origins: str = "http://127.0.0.1:5173,http://localhost:5173"
     database_url: str = ""
     database_url_migrations: str = ""
     db_echo: bool = False
+    secret_key: str = ""
+    session_idle_minutes: int = 60
+    session_absolute_hours: int = 12
+    session_cookie_secure: bool | None = None
+    email_transport: str = "console"
+    email_api_url: str = ""
+    email_api_key: str = ""
+    email_from: str = "noreply@convora.example"
+    email_verification_ttl_hours: int = 24
+    argon2_time_cost: int = 2
+    argon2_memory_cost: int = 19456
+    argon2_parallelism: int = 1
 
     @property
     def cors_origins(self) -> list[str]:
@@ -35,6 +50,49 @@ class Settings(BaseSettings):
     def is_local_or_test(self) -> bool:
         """Return True only for local development or automated test environments."""
         return self.app_env.strip().lower() in {"local", "test"}
+
+    @property
+    def effective_cookie_secure(self) -> bool:
+        """Enforce Secure cookies outside local/test; fail closed if disabled."""
+        if not self.is_local_or_test:
+            if self.session_cookie_secure is False:
+                raise ValueError(
+                    "Session cookies must be Secure outside local/test environments."
+                )
+            return True
+        if self.session_cookie_secure is not None:
+            return self.session_cookie_secure
+        return True
+
+    @property
+    def session_cookie_name(self) -> str:
+        """Return __Host-prefixed cookie name when Secure is active, dev fallback otherwise."""
+        return "__Host-convora_sid" if self.effective_cookie_secure else "convora_sid"
+
+    @property
+    def validated_secret_key(self) -> str:
+        """Return signing secret, rejecting missing or placeholder keys outside local/test."""
+        cleaned = self.secret_key.strip()
+        lowered = cleaned.lower()
+        is_placeholder = (
+            len(cleaned) < 32
+            or lowered.startswith("local-dev-only")
+            or lowered.startswith("replace-with")
+        )
+        if not self.is_local_or_test and is_placeholder:
+            raise ValueError(
+                "A non-placeholder SECRET_KEY (>= 32 chars) is required outside local/test."
+            )
+        if not cleaned:
+            ephemeral = secrets.token_hex(32)
+            self.secret_key = ephemeral
+            return ephemeral
+        return self.secret_key
+
+    def model_post_init(self, __context: Any) -> None:
+        """Populate an ephemeral signing secret for unconfigured local/test runs."""
+        if self.is_local_or_test and not self.secret_key.strip():
+            self.secret_key = secrets.token_hex(32)
 
 
 @lru_cache
