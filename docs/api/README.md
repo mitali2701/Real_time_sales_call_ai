@@ -79,8 +79,16 @@ Canonical system roles (`roles` table & [`apps/api/app/core/permissions.py`](../
 - All tables carrying `org_id` (`organization_memberships`, `invitations`, `audit_logs`) are registered in `TENANT_TABLE_CATALOGUE`, enforce `ENABLE` + `FORCE ROW LEVEL SECURITY` in PostgreSQL via migrations `0001` and `0005`, and return 0 rows when `app.org_id` is unset.
 - `TenantScopedRepository` and AST check `find_raw_tenant_text_queries()` ban un-scoped queries and raw SQL `text()` calls on tenant tables.
 
+## Audit Logging Endpoints (`CNV-013`)
+
+[`apps/api/app/core/audit.py`](../../apps/api/app/core/audit.py) provides `AuditService` (sanitizing PII, tokens, secrets, and raw transcripts from `diff_summary`, attaching `X-Request-ID`, and failing closed with `503 audit-write-failed` on security-critical write failures).
+
+| Method | Path | Auth / Permission | Success | Notes |
+|---|---|---|---|---|
+| `GET` | `/api/v1/audit-logs` | `audit:read` (`owner`/`admin`) | `200 AuditPageOut` | Lists newest-first tenant-scoped append-only audit logs with `before_id` cursor and `limit <= 100`. |
+
 ## Migrations (`apps/api/`)
 ```powershell
-alembic upgrade head   # applies 0001 -> 0002 -> 0003 -> 0004 -> 0005
+alembic upgrade head   # applies 0001 -> 0002 -> 0003 -> 0004 -> 0005 -> 0006
 alembic check          # verifies zero ORM/schema drift
 ```
