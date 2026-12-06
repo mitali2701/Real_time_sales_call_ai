@@ -3,6 +3,8 @@ import { apiRequest } from "./client";
 import type {
   AuditPageOut,
   AuditResult,
+  IndustryTemplateDetailOut,
+  IndustryTemplateSummaryOut,
   InvitationAcceptIn,
   InvitationCreateIn,
   InvitationOut,
@@ -18,6 +20,8 @@ import type {
   OrgCreateIn,
   OrgMembershipSummaryOut,
   OrgOut,
+  OrgTemplateApplyIn,
+  OrgTemplateStateOut,
   OrgUpdateIn,
   PasswordResetConfirmIn,
   PasswordResetRequestIn,
@@ -189,3 +193,29 @@ export async function regenerateRecoveryCodes(): Promise<MfaRecoveryCodesOut> {
 export async function disableMfa(): Promise<MessageOut> {
   return apiRequest<MessageOut>("/me/mfa/disable", { method: "POST" });
 }
+
+export async function listIndustryTemplates(): Promise<IndustryTemplateSummaryOut[]> {
+  return apiRequest<IndustryTemplateSummaryOut[]>("/industry-templates", { method: "GET" });
+}
+
+export async function getIndustryTemplate(
+  slug: string,
+  version?: string,
+): Promise<IndustryTemplateDetailOut> {
+  return apiRequest<IndustryTemplateDetailOut>(`/industry-templates/${encodeURIComponent(slug)}`, {
+    method: "GET",
+    query: version ? { version } : undefined,
+  });
+}
+
+export async function getActiveOrgTemplate(): Promise<OrgTemplateStateOut> {
+  return apiRequest<OrgTemplateStateOut>("/org/template", { method: "GET" });
+}
+
+export async function applyOrgTemplate(payload: OrgTemplateApplyIn): Promise<OrgTemplateStateOut> {
+  return apiRequest<OrgTemplateStateOut>("/org/template/apply", {
+    method: "POST",
+    body: payload,
+  });
+}
+

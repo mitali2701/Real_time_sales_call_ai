@@ -46,6 +46,7 @@ class TenantTableSpec:
 
 TENANT_TABLE_CATALOGUE: tuple[TenantTableSpec, ...] = (
     TenantTableSpec(table_name="organization_memberships"),
+    TenantTableSpec(table_name="organization_settings"),
     TenantTableSpec(table_name="invitations"),
     TenantTableSpec(table_name="audit_logs", nullable_org_id=True),
 )

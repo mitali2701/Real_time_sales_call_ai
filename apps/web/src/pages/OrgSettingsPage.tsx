@@ -3,7 +3,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
-import { getActiveOrganization, updateActiveOrganization } from "../api/endpoints";
+import {
+  applyOrgTemplate,
+  getActiveOrganization,
+  getActiveOrgTemplate,
+  listIndustryTemplates,
+  updateActiveOrganization,
+} from "../api/endpoints";
 import { Alert } from "../components/ui/Alert";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
@@ -25,10 +31,25 @@ export function OrgSettingsPage() {
   const orgId = user?.active_org_id ?? "";
   const canEdit = hasPermission(user?.role, "org:write");
   const [saved, setSaved] = useState(false);
+  const [templateSaved, setTemplateSaved] = useState<string | null>(null);
+  const [selectedSlug, setSelectedSlug] = useState("");
+  const [preserveOverrides, setPreserveOverrides] = useState(true);
 
   const orgQuery = useQuery({
     queryKey: ["org", orgId, "profile"],
     queryFn: getActiveOrganization,
+    enabled: Boolean(orgId),
+  });
+
+  const templatesQuery = useQuery({
+    queryKey: ["industry-templates"],
+    queryFn: listIndustryTemplates,
+    enabled: Boolean(orgId),
+  });
+
+  const orgTemplateQuery = useQuery({
+    queryKey: ["org", orgId, "template"],
+    queryFn: getActiveOrgTemplate,
     enabled: Boolean(orgId),
   });
 
@@ -48,10 +69,26 @@ export function OrgSettingsPage() {
     }
   }, [orgQuery.data, reset]);
 
+  useEffect(() => {
+    if (orgTemplateQuery.data) {
+      setSelectedSlug(orgTemplateQuery.data.template_slug);
+    }
+  }, [orgTemplateQuery.data]);
+
   const updateMutation = useMutation({
     mutationFn: updateActiveOrganization,
     onSuccess: async () => {
       setSaved(true);
+      await queryClient.invalidateQueries({ queryKey: ["org", orgId, "profile"] });
+      await queryClient.invalidateQueries({ queryKey: ["user", user?.user_id, "orgs"] });
+    },
+  });
+
+  const applyTemplateMutation = useMutation({
+    mutationFn: applyOrgTemplate,
+    onSuccess: async (updated) => {
+      setTemplateSaved(`${updated.template_slug} v${updated.template_version}`);
+      await queryClient.invalidateQueries({ queryKey: ["org", orgId, "template"] });
       await queryClient.invalidateQueries({ queryKey: ["org", orgId, "profile"] });
       await queryClient.invalidateQueries({ queryKey: ["user", user?.user_id, "orgs"] });
     },
@@ -120,6 +157,187 @@ export function OrgSettingsPage() {
           </p>
         )}
       </form>
+
+      <section
+        aria-label="Industry Template Configuration"
+        className="space-y-4 rounded-xl border border-slate-200 bg-white p-6"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-900">
+              Industry Template &amp; Snapshot
+            </h2>
+            <p className="mt-1 text-xs text-slate-600">
+              Tenant settings store an isolated snapshot copied from the global catalogue.
+            </p>
+          </div>
+          {orgTemplateQuery.data ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone="brand">
+                {orgTemplateQuery.data.effective_template.name} (v
+                {orgTemplateQuery.data.template_version})
+              </Badge>
+              <Badge
+                tone={
+                  orgTemplateQuery.data.effective_template.support_class === "class_a"
+                    ? "success"
+                    : "neutral"
+                }
+              >
+                {orgTemplateQuery.data.effective_template.support_class === "class_a"
+                  ? "Class A — Full"
+                  : "Class B — Seeded"}
+              </Badge>
+              {orgTemplateQuery.data.upgrade_available ? (
+                <Badge tone="warning">
+                  Upgrade available: v{orgTemplateQuery.data.latest_available_version}
+                </Badge>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+
+        {orgTemplateQuery.isLoading ? (
+          <LoadingState label="Loading active industry template..." />
+        ) : null}
+        {orgTemplateQuery.error ? (
+          <Alert error={orgTemplateQuery.error} onRetry={() => void orgTemplateQuery.refetch()} />
+        ) : null}
+        {templatesQuery.error ? <Alert error={templatesQuery.error} /> : null}
+        {applyTemplateMutation.error ? <Alert error={applyTemplateMutation.error} /> : null}
+
+        {templateSaved ? (
+          <Alert variant="success" title="Industry template applied">
+            Active tenant snapshot updated to {templateSaved}.
+          </Alert>
+        ) : null}
+
+        {orgTemplateQuery.data?.effective_template.compliance_notice ? (
+          <Alert variant="warning" title="Regulated Vertical Notice">
+            {orgTemplateQuery.data.effective_template.compliance_notice}
+          </Alert>
+        ) : null}
+
+        {templatesQuery.data && orgTemplateQuery.data ? (
+          <div className="space-y-4">
+            <div className="grid gap-3 md:grid-cols-2">
+              <label className="block text-sm font-medium text-slate-700">
+                <span>Select Industry Template</span>
+                <select
+                  aria-label="Industry template selector"
+                  className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none disabled:bg-slate-100"
+                  disabled={!canEdit || applyTemplateMutation.isPending}
+                  value={selectedSlug || orgTemplateQuery.data.template_slug}
+                  onChange={(e) => {
+                    setTemplateSaved(null);
+                    setSelectedSlug(e.target.value);
+                  }}
+                >
+                  {templatesQuery.data.map((tpl) => (
+                    <option key={`${tpl.slug}-${tpl.version}`} value={tpl.slug}>
+                      {tpl.name} ({tpl.support_class === "class_a" ? "Class A" : "Class B"} — v
+                      {tpl.version}, {tpl.product_field_count} fields)
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <div className="flex flex-col justify-end gap-2">
+                <label className="inline-flex items-center gap-2 text-xs text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={preserveOverrides}
+                    disabled={!canEdit || applyTemplateMutation.isPending}
+                    onChange={(e) => setPreserveOverrides(e.target.checked)}
+                    className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                  />
+                  Preserve existing custom overrides when applying/upgrading
+                </label>
+                {canEdit ? (
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      isLoading={applyTemplateMutation.isPending}
+                      onClick={() => {
+                        setTemplateSaved(null);
+                        applyTemplateMutation.mutate({
+                          slug: selectedSlug || orgTemplateQuery.data.template_slug,
+                          preserve_overrides: preserveOverrides,
+                        });
+                      }}
+                    >
+                      Apply industry template
+                    </Button>
+                    {orgTemplateQuery.data.upgrade_available ? (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        isLoading={applyTemplateMutation.isPending}
+                        onClick={() => {
+                          setTemplateSaved(null);
+                          applyTemplateMutation.mutate({
+                            slug: orgTemplateQuery.data.template_slug,
+                            version: orgTemplateQuery.data.latest_available_version,
+                            preserve_overrides: true,
+                          });
+                        }}
+                      >
+                        Upgrade snapshot to v{orgTemplateQuery.data.latest_available_version}
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            </div>
+
+            <div>
+              <h3 className="text-sm font-medium text-slate-800">
+                Active Product Schema Preview (
+                {Object.keys(orgTemplateQuery.data.effective_product_schema.properties).length}{" "}
+                fields)
+              </h3>
+              <ul className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {Object.entries(orgTemplateQuery.data.effective_product_schema.properties).map(
+                  ([key, prop]) => {
+                    const isRequired =
+                      orgTemplateQuery.data.effective_product_schema.required.includes(key);
+                    return (
+                      <li
+                        key={key}
+                        className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2 font-medium text-slate-900">
+                          <span>{prop.title || key}</span>
+                          <span className="text-[11px] uppercase text-slate-500">
+                            {prop.type}
+                            {isRequired ? " • required" : ""}
+                          </span>
+                        </div>
+                        {prop.enum?.length ? (
+                          <p className="mt-1 text-[11px] text-slate-600">
+                            Options: {prop.enum.join(", ")}
+                          </p>
+                        ) : null}
+                      </li>
+                    );
+                  },
+                )}
+              </ul>
+            </div>
+
+            <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+              <p>
+                <strong>7-Step Business Onboarding Wizard:</strong> Not yet available (scheduled in
+                CNV-017).
+              </p>
+              <p className="mt-1">
+                <strong>Structured Product Catalogue Management:</strong> Not yet available
+                (scheduled in CNV-018).
+              </p>
+            </div>
+          </div>
+        ) : null}
+      </section>
     </div>
   );
 }
