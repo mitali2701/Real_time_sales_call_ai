@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hmac
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
@@ -11,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.auth.email import ConsoleEmailSink
+from app.auth.mfa import MfaCredentialRecord, get_mfa_repository
 from app.auth.repository import AuditEventInput, SessionRecord, UserRecord
 from app.auth.router import get_auth_repository
 from app.auth.security import PasswordService
@@ -266,6 +268,7 @@ class InMemoryAuthRepository:
     email_tokens: dict[str, InMemoryEmailToken] = field(default_factory=dict)
     invitations: dict[uuid.UUID, InvitationRecord] = field(default_factory=dict)
     sessions: dict[uuid.UUID, SessionRecord] = field(default_factory=dict)
+    mfa_credentials: dict[uuid.UUID, MfaCredentialRecord] = field(default_factory=dict)
     audit_logs: list[AuditEventInput] = field(default_factory=list)
     commits: int = 0
 
@@ -419,6 +422,8 @@ class InMemoryAuthRepository:
         expires_at: datetime,
         ip_hash: str | None,
         user_agent_hash: str | None,
+        mfa_pending: bool = False,
+        mfa_verified_at: datetime | None = None,
     ) -> SessionRecord:
         record = SessionRecord(
             id=uuid.uuid4(),
@@ -430,9 +435,15 @@ class InMemoryAuthRepository:
             last_seen_at=now,
             expires_at=expires_at,
             revoked_at=None,
+            mfa_pending=mfa_pending,
+            mfa_verified_at=mfa_verified_at,
         )
         self.sessions[record.id] = record
         return record
+
+    async def has_enabled_mfa(self, user_id: uuid.UUID) -> bool:
+        cred = self.mfa_credentials.get(user_id)
+        return cred is not None and cred.enabled_at is not None
 
     async def get_session_by_token_hash(self, token_hash: str) -> SessionRecord | None:
         for row in self.sessions.values():
@@ -912,6 +923,140 @@ class InMemoryAuditRepository:
 
 
 @dataclass
+class InMemoryMfaRepository:
+    """In-memory MfaRepository double backed by InMemoryAuthRepository."""
+
+    _auth: InMemoryAuthRepository
+
+    async def get_credential_by_user(self, user_id: uuid.UUID) -> MfaCredentialRecord | None:
+        return self._auth.mfa_credentials.get(user_id)
+
+    async def upsert_pending_credential(
+        self,
+        *,
+        user_id: uuid.UUID,
+        secret_ciphertext: str,
+        key_id: str,
+        now: datetime,
+    ) -> MfaCredentialRecord:
+        existing = self._auth.mfa_credentials.get(user_id)
+        rec = MfaCredentialRecord(
+            id=existing.id if existing else uuid.uuid4(),
+            user_id=user_id,
+            secret_ciphertext=secret_ciphertext,
+            key_id=key_id,
+            recovery_code_hashes=(),
+            last_totp_step=None,
+            enabled_at=None,
+            created_at=existing.created_at if existing else now,
+            updated_at=now,
+        )
+        self._auth.mfa_credentials[user_id] = rec
+        return rec
+
+    async def confirm_credential(
+        self,
+        *,
+        user_id: uuid.UUID,
+        recovery_code_hashes: list[str],
+        last_totp_step: int,
+        now: datetime,
+    ) -> MfaCredentialRecord:
+        existing = self._auth.mfa_credentials[user_id]
+        rec = replace(
+            existing,
+            recovery_code_hashes=tuple(recovery_code_hashes),
+            last_totp_step=last_totp_step,
+            enabled_at=now,
+            updated_at=now,
+        )
+        self._auth.mfa_credentials[user_id] = rec
+        return rec
+
+    async def consume_totp_step(
+        self,
+        *,
+        user_id: uuid.UUID,
+        totp_step: int,
+        now: datetime,
+    ) -> bool:
+        rec = self._auth.mfa_credentials.get(user_id)
+        if rec is None or rec.enabled_at is None:
+            return False
+        if rec.last_totp_step is not None and rec.last_totp_step >= totp_step:
+            return False
+        self._auth.mfa_credentials[user_id] = replace(rec, last_totp_step=totp_step, updated_at=now)
+        return True
+
+    async def consume_recovery_code(
+        self,
+        *,
+        user_id: uuid.UUID,
+        code_hash: str,
+        now: datetime,
+    ) -> bool:
+        rec = self._auth.mfa_credentials.get(user_id)
+        if rec is None or rec.enabled_at is None:
+            return False
+        hashes_list = list(rec.recovery_code_hashes)
+        matched = next(
+            (
+                i
+                for i, candidate in enumerate(hashes_list)
+                if hmac.compare_digest(candidate, code_hash)
+            ),
+            None,
+        )
+        if matched is None:
+            return False
+        hashes_list.pop(matched)
+        self._auth.mfa_credentials[user_id] = replace(
+            rec, recovery_code_hashes=tuple(hashes_list), updated_at=now
+        )
+        return True
+
+    async def replace_recovery_codes(
+        self,
+        *,
+        user_id: uuid.UUID,
+        recovery_code_hashes: list[str],
+        now: datetime,
+    ) -> None:
+        rec = self._auth.mfa_credentials.get(user_id)
+        if rec is not None and rec.enabled_at is not None:
+            self._auth.mfa_credentials[user_id] = replace(
+                rec, recovery_code_hashes=tuple(recovery_code_hashes), updated_at=now
+            )
+
+    async def delete_credential(self, user_id: uuid.UUID) -> None:
+        self._auth.mfa_credentials.pop(user_id, None)
+
+    async def complete_session_mfa(
+        self,
+        *,
+        session_id: uuid.UUID,
+        new_token_hash: str,
+        new_csrf_token_hash: str,
+        now: datetime,
+    ) -> None:
+        sess = self._auth.sessions.get(session_id)
+        if sess is not None:
+            self._auth.sessions[session_id] = replace(
+                sess,
+                token_hash=new_token_hash,
+                csrf_token_hash=new_csrf_token_hash,
+                mfa_pending=False,
+                mfa_verified_at=now,
+                last_seen_at=now,
+            )
+
+    async def mark_session_step_up(self, *, session_id: uuid.UUID, now: datetime) -> None:
+        sess = self._auth.sessions.get(session_id)
+        if sess is not None:
+            self._auth.sessions[session_id] = replace(sess, mfa_verified_at=now, last_seen_at=now)
+
+
+@dataclass
 class StubClock:
     """Mutable UTC test clock avoiding flaky real-time sleeps in rate-limit tests."""
 
@@ -941,6 +1086,7 @@ class AuthTestHarness:
     recorded_delays: list[float]
     org_repo: InMemoryOrgRepository
     audit_repo: InMemoryAuditRepository
+    mfa_repo: InMemoryMfaRepository
 
     def new_client(self, *, cookies: dict[str, str] | None = None) -> TestClient:
         """Create a separate HTTPS TestClient sharing app state and repos cleanly."""
@@ -969,6 +1115,7 @@ def auth_harness() -> AuthTestHarness:
     repo = InMemoryAuthRepository()
     org_repo = InMemoryOrgRepository(repo)
     audit_repo = InMemoryAuditRepository(repo)
+    mfa_repo = InMemoryMfaRepository(repo)
     rate_limits = InMemoryRateLimitBackend()
     email_sink = ConsoleEmailSink()
     password_service = PasswordService(time_cost=2, memory_cost=19456, parallelism=1)
@@ -982,6 +1129,7 @@ def auth_harness() -> AuthTestHarness:
     app.dependency_overrides[get_auth_repository] = lambda: repo
     app.dependency_overrides[get_org_repository] = lambda: org_repo
     app.dependency_overrides[get_audit_repository] = lambda: audit_repo
+    app.dependency_overrides[get_mfa_repository] = lambda: mfa_repo
     app.dependency_overrides[get_rate_limit_backend] = lambda: rate_limits
 
     client = TestClient(app, base_url="https://testserver")
@@ -990,6 +1138,7 @@ def auth_harness() -> AuthTestHarness:
         repo=repo,
         org_repo=org_repo,
         audit_repo=audit_repo,
+        mfa_repo=mfa_repo,
         rate_limits=rate_limits,
         email_sink=email_sink,
         settings=settings,

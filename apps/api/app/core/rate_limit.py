@@ -537,6 +537,11 @@ def policy_for(name: str, settings: Settings) -> RateLimitPolicy:
             limit=settings.rate_limit_reset_confirm_limit,
             window_seconds=settings.rate_limit_reset_confirm_window_seconds,
         ),
+        "auth_mfa_verify": RateLimitPolicy(
+            name="auth_mfa_verify",
+            limit=settings.rate_limit_mfa_limit,
+            window_seconds=settings.rate_limit_mfa_window_seconds,
+        ),
         "upload": RateLimitPolicy(
             name="upload",
             limit=settings.rate_limit_upload_limit,

@@ -13,6 +13,7 @@ import { LoginPage } from "./pages/LoginPage";
 import { OrgSettingsPage } from "./pages/OrgSettingsPage";
 import { RegisterPage } from "./pages/RegisterPage";
 import { ResetPasswordPage } from "./pages/ResetPasswordPage";
+import { SecurityPage } from "./pages/SecurityPage";
 import { TeamSettingsPage } from "./pages/TeamSettingsPage";
 import { VerifyEmailPage } from "./pages/VerifyEmailPage";
 
@@ -36,6 +37,7 @@ export function AppRoutes() {
           <Route path="/settings/team" element={<TeamSettingsPage />} />
           <Route path="/settings/org" element={<OrgSettingsPage />} />
           <Route path="/settings/audit" element={<AuditLogsPage />} />
+          <Route path="/settings/security" element={<SecurityPage />} />
         </Route>
       </Route>
 

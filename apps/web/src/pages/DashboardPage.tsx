@@ -67,7 +67,13 @@ export function DashboardPage() {
             <div>
               <p className="text-sm font-semibold text-slate-900">Verified Identity</p>
               <p className="text-xs text-slate-600">
-                {user?.email_verified ? "Email address verified." : "Verification pending."}
+                {user?.email_verified_at || user?.email_verified
+                  ? "Email address verified."
+                  : "Verification pending."}
+                {" "}
+                <Link to="/settings/security" className="font-medium text-indigo-600 hover:underline">
+                  {user?.mfa_enabled ? "MFA enabled" : "Configure MFA"}
+                </Link>
               </p>
             </div>
           </div>

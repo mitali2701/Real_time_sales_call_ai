@@ -12,8 +12,12 @@ const loginSchema = z.object({
   password: z.string().min(1, "Enter your password."),
 });
 
+const mfaCodeSchema = z.object({
+  code: z.string().trim().min(4, "Enter a 6-digit authenticator code or recovery code."),
+});
+
 export function LoginPage() {
-  const { login } = useAuth();
+  const { login, verifyMfa } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const redirectTarget =
@@ -21,7 +25,13 @@ export function LoginPage() {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string }>({});
+  const [mfaStep, setMfaStep] = useState(false);
+  const [mfaCode, setMfaCode] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<{
+    email?: string;
+    password?: string;
+    code?: string;
+  }>({});
   const [submitError, setSubmitError] = useState<unknown>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -41,7 +51,31 @@ export function LoginPage() {
     setFieldErrors({});
     setIsSubmitting(true);
     try {
-      await login({ email: parsed.data.email, password: parsed.data.password });
+      const session = await login({ email: parsed.data.email, password: parsed.data.password });
+      if (session.mfa_required) {
+        setMfaStep(true);
+        return;
+      }
+      navigate(redirectTarget, { replace: true });
+    } catch (err) {
+      setSubmitError(err);
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  async function handleMfaSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setSubmitError(null);
+    const parsed = mfaCodeSchema.safeParse({ code: mfaCode });
+    if (!parsed.success) {
+      setFieldErrors({ code: parsed.error.issues[0]?.message });
+      return;
+    }
+    setFieldErrors({});
+    setIsSubmitting(true);
+    try {
+      await verifyMfa(parsed.data.code);
       navigate(redirectTarget, { replace: true });
     } catch (err) {
       setSubmitError(err);
@@ -52,8 +86,12 @@ export function LoginPage() {
 
   return (
     <AuthLayout
-      title="Sign in to your workspace"
-      subtitle="Access your organization's conversation workspace."
+      title={mfaStep ? "Two-factor verification" : "Sign in to your workspace"}
+      subtitle={
+        mfaStep
+          ? "Enter your 6-digit authenticator code or a single-use recovery code."
+          : "Access your organization's conversation workspace."
+      }
       footer={
         <span>
           New to CONVORA AI?{" "}
@@ -63,40 +101,69 @@ export function LoginPage() {
         </span>
       }
     >
-      <form onSubmit={(e) => void handleSubmit(e)} noValidate className="space-y-4">
-        {submitError ? <Alert error={submitError} /> : null}
-        <Input
-          label="Work email"
-          type="email"
-          name="email"
-          autoComplete="email"
-          placeholder="you@company.com"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          error={fieldErrors.email}
-        />
-        <Input
-          label="Password"
-          type="password"
-          name="password"
-          autoComplete="current-password"
-          placeholder="Enter your password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          error={fieldErrors.password}
-        />
-        <div className="flex items-center justify-end">
-          <Link
-            to="/forgot-password"
-            className="text-xs font-medium text-indigo-600 hover:text-indigo-700"
+      {mfaStep ? (
+        <form onSubmit={(e) => void handleMfaSubmit(e)} noValidate className="space-y-4">
+          {submitError ? <Alert error={submitError} /> : null}
+          <Input
+            label="Verification or recovery code"
+            name="mfaCode"
+            autoComplete="one-time-code"
+            placeholder="123456 or ABCD-EFGH"
+            value={mfaCode}
+            onChange={(e) => setMfaCode(e.target.value)}
+            error={fieldErrors.code}
+          />
+          <Button type="submit" isLoading={isSubmitting} className="w-full">
+            Verify &amp; continue
+          </Button>
+          <Button
+            variant="ghost"
+            onClick={() => {
+              setMfaStep(false);
+              setMfaCode("");
+              setSubmitError(null);
+            }}
+            className="w-full"
           >
-            Forgot password?
-          </Link>
-        </div>
-        <Button type="submit" isLoading={isSubmitting} className="w-full">
-          Sign in
-        </Button>
-      </form>
+            Back to password sign in
+          </Button>
+        </form>
+      ) : (
+        <form onSubmit={(e) => void handleSubmit(e)} noValidate className="space-y-4">
+          {submitError ? <Alert error={submitError} /> : null}
+          <Input
+            label="Work email"
+            type="email"
+            name="email"
+            autoComplete="email"
+            placeholder="you@company.com"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            error={fieldErrors.email}
+          />
+          <Input
+            label="Password"
+            type="password"
+            name="password"
+            autoComplete="current-password"
+            placeholder="Enter your password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            error={fieldErrors.password}
+          />
+          <div className="flex items-center justify-end">
+            <Link
+              to="/forgot-password"
+              className="text-xs font-medium text-indigo-600 hover:text-indigo-700"
+            >
+              Forgot password?
+            </Link>
+          </div>
+          <Button type="submit" isLoading={isSubmitting} className="w-full">
+            Sign in
+          </Button>
+        </form>
+      )}
     </AuthLayout>
   );
 }

@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.auth.email import build_email_sender
+from app.auth.mfa import me_mfa_router, mfa_auth_router
 from app.auth.router import auth_router, me_router
 from app.config import Settings, get_settings
 from app.core.audit import audit_router
@@ -105,7 +106,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.add_exception_handler(RequestValidationError, _handle_validation_error)
 
     application.include_router(auth_router, prefix=resolved.api_v1_prefix)
+    application.include_router(mfa_auth_router, prefix=resolved.api_v1_prefix)
     application.include_router(me_router, prefix=resolved.api_v1_prefix)
+    application.include_router(me_mfa_router, prefix=resolved.api_v1_prefix)
     application.include_router(org_auth_router, prefix=resolved.api_v1_prefix)
     application.include_router(orgs_router, prefix=resolved.api_v1_prefix)
     application.include_router(org_router, prefix=resolved.api_v1_prefix)
