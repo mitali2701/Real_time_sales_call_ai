@@ -60,8 +60,6 @@ def test_cnv012_postgres_catalogue_rls_and_pool_reset() -> None:
         user_b = uuid.uuid4()
         inv_a = uuid.uuid4()
         inv_b = uuid.uuid4()
-        audit_a = uuid.uuid4()
-        audit_b = uuid.uuid4()
         now = datetime.now(UTC)
 
         try:
@@ -170,13 +168,13 @@ def test_cnv012_postgres_catalogue_rls_and_pool_reset() -> None:
                 )
                 s.add(
                     AuditLog(
-                        id=audit_a,
                         org_id=org_a,
                         actor_user_id=user_a,
                         action="org.created",
                         target_type="organization",
                         target_id=str(org_a),
                         result="success",
+                        request_id="rls-seed-a",
                         diff_summary={},
                     )
                 )
@@ -204,13 +202,13 @@ def test_cnv012_postgres_catalogue_rls_and_pool_reset() -> None:
                 )
                 s.add(
                     AuditLog(
-                        id=audit_b,
                         org_id=org_b,
                         actor_user_id=user_b,
                         action="org.created",
                         target_type="organization",
                         target_id=str(org_b),
                         result="success",
+                        request_id="rls-seed-b",
                         diff_summary={},
                     )
                 )
@@ -277,8 +275,10 @@ def test_cnv012_postgres_catalogue_rls_and_pool_reset() -> None:
                     await s.execute(
                         text(
                             "INSERT INTO audit_logs "
-                            "(org_id, action, target_type, target_id, result, diff_summary) "
-                            "VALUES (:ob, 'tamper', 'org', :ob_s, 'denied', '{}'::jsonb)"
+                            "(org_id, action, target_type, target_id, result, "
+                            "request_id, diff_summary) "
+                            "VALUES (:ob, 'tamper', 'org', :ob_s, 'denied', "
+                            "'rls-tamper', '{}'::jsonb)"
                         ),
                         {"ob": org_b, "ob_s": str(org_b)},
                     )
