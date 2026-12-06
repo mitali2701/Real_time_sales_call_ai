@@ -205,7 +205,9 @@ def test_b08_canonical_permission_matrix_and_resource_ownership(
         assert r_members.status_code == (200 if role in {"owner", "admin", "manager"} else 403)
 
         r_invs = client.get("/api/v1/org/invitations")
-        assert r_invs.status_code == (200 if role in {"owner", "admin", "manager"} else 403)
+        assert r_invs.status_code == (200 if role in {"owner", "admin"} else 403)
+        if r_invs.status_code == 403:
+            assert "users:write" in r_invs.json()["detail"]
 
         r_invite = client.post(
             "/api/v1/org/invitations",
@@ -223,6 +225,15 @@ def test_b08_canonical_permission_matrix_and_resource_ownership(
 
         r_del_missing = client.delete(f"/api/v1/org/members/{dummy_member}", headers=headers)
         assert r_del_missing.status_code == (404 if role in {"owner", "admin"} else 403)
+
+    # Sales role cannot access /org or /org/invitations, and 403 denials are audited.
+    denied_before = [e for e in auth_harness.repo.audit_logs if e.result == "denied"]
+    assert role_clients["manager"][0].get("/api/v1/org/members").status_code == 200
+    assert role_clients["manager"][0].get("/api/v1/org/invitations").status_code == 403
+    denied_after = [e for e in auth_harness.repo.audit_logs if e.result == "denied"]
+    assert len(denied_after) > len(denied_before)
+    assert denied_after[-1].action == "authz.denied"
+    assert denied_after[-1].diff_summary.get("required_permission") == "users:write"
 
     # Confirm org name ends valid and active.
     assert owner_c.get("/api/v1/org").json()["id"] == str(org_id)
@@ -421,7 +432,7 @@ def test_invitations_single_use_expiry_reject_revoke_and_concurrency(
         auth_harness, email="inviter@acme.example", password=owner_pw, org_name="Invite Org"
     )
     other_pw = f"other-usr-{secrets.token_hex(8)}"
-    other_c, _, _, _ = _register_and_login(
+    other_c, other_csrf, _, _ = _register_and_login(
         auth_harness, email="stranger@other.example", password=other_pw, org_name="Stranger Org"
     )
 
@@ -458,15 +469,34 @@ def test_invitations_single_use_expiry_reject_revoke_and_concurrency(
         == 409
     )
 
-    # Unrelated signed-in user cannot hijack or reject someone else's invitation (403).
+    # Active signed-in session without CSRF header fails Origin/CSRF guard (P3-3).
+    no_csrf_acc = other_c.post(
+        "/api/v1/invitations/accept",
+        json={"token": raw_tok, "password": f"newpw-{secrets.token_hex(8)}"},
+    )
+    assert no_csrf_acc.status_code == 403
+    assert "csrf-failed" in no_csrf_acc.json()["type"]
+    no_csrf_rej = other_c.post("/api/v1/invitations/reject", json={"token": raw_tok})
+    assert no_csrf_rej.status_code == 403
+    assert "csrf-failed" in no_csrf_rej.json()["type"]
+
+    # Signed-in unrelated user WITH CSRF still cannot hijack/reject someone else's invite (403).
     assert (
         other_c.post(
             "/api/v1/invitations/accept",
             json={"token": raw_tok, "password": f"newpw-{secrets.token_hex(8)}"},
+            headers=_csrf_headers(other_csrf),
         ).status_code
         == 403
     )
-    assert other_c.post("/api/v1/invitations/reject", json={"token": raw_tok}).status_code == 403
+    assert (
+        other_c.post(
+            "/api/v1/invitations/reject",
+            json={"token": raw_tok},
+            headers=_csrf_headers(other_csrf),
+        ).status_code
+        == 403
+    )
 
     # Target user declines invitation; replay fails 400.
     assert auth_harness.new_client().post(
@@ -519,7 +549,7 @@ def test_invitations_single_use_expiry_reject_revoke_and_concurrency(
 
     # Existing verified account invited to another org requires password or matching session.
     ext_pw = f"ext-user-{secrets.token_hex(8)}"
-    ext_c, _, _, _ = _register_and_login(
+    ext_c, ext_csrf, _, _ = _register_and_login(
         auth_harness, email="existing@partner.example", password=ext_pw, org_name="Partner Org"
     )
     inv_ext = owner_c.post(
@@ -537,7 +567,11 @@ def test_invitations_single_use_expiry_reject_revoke_and_concurrency(
         .status_code
         == 401
     )
-    acc_ext = ext_c.post("/api/v1/invitations/accept", json={"token": ext_tok})
+    acc_ext = ext_c.post(
+        "/api/v1/invitations/accept",
+        json={"token": ext_tok},
+        headers=_csrf_headers(ext_csrf),
+    )
     assert acc_ext.status_code == 200
     assert acc_ext.json()["active_org_id"] == str(org_id)
     assert acc_ext.json()["role"] == "analyst"
