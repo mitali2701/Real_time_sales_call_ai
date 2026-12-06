@@ -138,12 +138,36 @@ async def _verify_postgres_foundation(dsn: str) -> None:
         await engine.dispose()
 
 
+async def _verify_tables_dropped(dsn: str) -> None:
+    engine = create_async_db_engine(dsn, app_env="test")
+    try:
+        async with engine.connect() as conn:
+            remaining = (
+                await conn.execute(
+                    text(
+                        "SELECT tablename FROM pg_tables WHERE schemaname = 'public' "
+                        "AND tablename IN ('organizations', 'users', 'roles', "
+                        "'organization_memberships', 'sessions', 'audit_logs')"
+                    )
+                )
+            ).all()
+            assert remaining == []
+    finally:
+        await engine.dispose()
+
+
 def test_b14_migrations_roles_extensions_and_rls_on_postgres() -> None:
-    """Verify B-14 migration state, extensions, non-owner app role, and fail-closed RLS."""
+    """Verify B-14 upgrade, reversibility, alembic check, extensions, roles, and RLS."""
     dsn = _get_migration_dsn()
 
     alembic_cfg = Config(str(API_ROOT / "alembic.ini"))
     alembic_cfg.set_main_option("script_location", str(API_ROOT / "alembic"))
+    command.upgrade(alembic_cfg, "head")
+    command.check(alembic_cfg)
+
+    command.downgrade(alembic_cfg, "base")
+    asyncio.run(_verify_tables_dropped(dsn))
+
     command.upgrade(alembic_cfg, "head")
     command.check(alembic_cfg)
 
