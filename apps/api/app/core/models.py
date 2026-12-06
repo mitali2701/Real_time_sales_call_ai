@@ -406,7 +406,7 @@ class IndustryTemplate(Base):
 
     __tablename__ = "industry_templates"
     __table_args__ = (
-        UniqueConstraint("slug", "version", name="slug_version"),
+        UniqueConstraint("slug", "version", name="uq_industry_templates_slug_version"),
         CheckConstraint("support_class IN ('class_a', 'class_b')", name="support_class_valid"),
         Index("ix_industry_templates_slug_active", "slug", "is_active"),
     )
@@ -441,7 +441,7 @@ class OrganizationSettings(Base):
     """Per-organization configuration, template snapshot, and overrides (Section 11.3)."""
 
     __tablename__ = "organization_settings"
-    __table_args__ = (UniqueConstraint("org_id", name="org_id"),)
+    __table_args__ = (UniqueConstraint("org_id", name="uq_organization_settings_org_id"),)
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),

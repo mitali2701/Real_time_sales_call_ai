@@ -68,7 +68,7 @@ def upgrade() -> None:
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_industry_templates")),
         sa.UniqueConstraint(
-            "slug", "version", name=op.f("uq_industry_templates_slug_version")
+            "slug", "version", name="uq_industry_templates_slug_version"
         ),
     )
     op.create_index(
@@ -175,7 +175,7 @@ def upgrade() -> None:
             ondelete="CASCADE",
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_organization_settings")),
-        sa.UniqueConstraint("org_id", name=op.f("uq_organization_settings_org_id")),
+        sa.UniqueConstraint("org_id", name="uq_organization_settings_org_id"),
     )
     op.execute(
         "GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE organization_settings TO convora_app"
