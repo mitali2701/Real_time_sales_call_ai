@@ -19,12 +19,14 @@ class ProblemError(Exception):
         title: str,
         detail: str,
         problem_type: str = "error",
+        headers: dict[str, str] | None = None,
     ) -> None:
         super().__init__(detail)
         self.status = status
         self.title = title
         self.detail = detail
         self.problem_type = f"{PROBLEM_BASE_URL}/{problem_type}"
+        self.headers = headers
 
 
 def problem_response(
@@ -34,11 +36,13 @@ def problem_response(
     detail: str,
     problem_type: str,
     request_id: str,
+    headers: dict[str, str] | None = None,
 ) -> JSONResponse:
     """Build a safe RFC 9457 JSONResponse without internal trace details."""
     return JSONResponse(
         status_code=status,
         media_type=PROBLEM_MEDIA_TYPE,
+        headers=headers,
         content={
             "type": problem_type,
             "title": title,
@@ -59,6 +63,7 @@ async def handle_problem_error(request: Request, exc: Exception) -> JSONResponse
             detail=exc.detail,
             problem_type=exc.problem_type,
             request_id=request_id,
+            headers=exc.headers,
         )
     return problem_response(
         status=500,
