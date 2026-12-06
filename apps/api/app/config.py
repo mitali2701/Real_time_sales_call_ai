@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import ipaddress
 import secrets
 from functools import lru_cache
+from ipaddress import IPv4Network, IPv6Network
 from typing import Any
 
 from pydantic import Field
@@ -37,9 +39,39 @@ class Settings(BaseSettings):
     email_api_key: str = ""
     email_from: str = "noreply@convora.example"
     email_verification_ttl_hours: int = 24
+    email_reset_ttl_minutes: int = 15
+    trusted_proxies: str = ""
+    rate_limit_register_limit: int = 5
+    rate_limit_register_window_seconds: int = 300
+    rate_limit_login_ip_limit: int = 20
+    rate_limit_login_ip_window_seconds: int = 300
+    rate_limit_login_failure_threshold: int = 5
+    rate_limit_login_failure_window_seconds: int = 900
+    rate_limit_login_lockout_seconds: int = 60
+    rate_limit_login_delay_base_seconds: float = 0.25
+    rate_limit_login_delay_max_seconds: float = 2.0
+    rate_limit_reset_request_limit: int = 3
+    rate_limit_reset_request_window_seconds: int = 900
+    rate_limit_reset_confirm_limit: int = 5
+    rate_limit_reset_confirm_window_seconds: int = 900
+    rate_limit_upload_limit: int = 20
+    rate_limit_upload_window_seconds: int = 60
+    rate_limit_ai_limit: int = 30
+    rate_limit_ai_window_seconds: int = 60
     argon2_time_cost: int = 2
     argon2_memory_cost: int = 19456
     argon2_parallelism: int = 1
+
+    @property
+    def trusted_proxy_networks(self) -> tuple[IPv4Network | IPv6Network, ...]:
+        """Parse comma-separated trusted proxy IPs or CIDRs, failing closed if invalid."""
+        networks: list[IPv4Network | IPv6Network] = []
+        for entry in self.trusted_proxies.split(","):
+            cleaned = entry.strip()
+            if not cleaned:
+                continue
+            networks.append(ipaddress.ip_network(cleaned, strict=False))
+        return tuple(networks)
 
     @property
     def cors_origins(self) -> list[str]:

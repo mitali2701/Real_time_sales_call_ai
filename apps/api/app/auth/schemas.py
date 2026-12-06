@@ -36,6 +36,19 @@ class LoginIn(_StrictModel):
     password: str = Field(min_length=1, max_length=128)
 
 
+class PasswordResetRequestIn(_StrictModel):
+    """Password reset request payload (never reveals whether email exists)."""
+
+    email: str = Field(min_length=3, max_length=320)
+
+
+class PasswordResetConfirmIn(_StrictModel):
+    """Password reset confirmation payload requiring single-use token and strong password."""
+
+    token: str = Field(min_length=1, max_length=256)
+    new_password: str = Field(min_length=12, max_length=128)
+
+
 class SessionOut(_StrictModel):
     """Authenticated session summary delivered alongside the HttpOnly session cookie."""
 

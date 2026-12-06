@@ -12,8 +12,9 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 from fastapi import Request
 from fastapi.testclient import TestClient
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy import event, text
+from sqlalchemy.engine import Connection
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.auth.email import ConsoleEmailSink
 from app.auth.security import PasswordService, hash_token
@@ -51,11 +52,19 @@ def test_cnv009_postgres_rls_end_to_end_auth_lifecycle() -> None:
     app.state.email_sender = sink
     app.state.password_service = PasswordService(time_cost=2, memory_cost=19456, parallelism=1)
 
+    hooked_engines: set[int] = set()
+
     async def _convora_app_db_session(request: Request) -> AsyncIterator[AsyncSession]:
+        engine = cast(AsyncEngine, request.app.state.db_engine)
+        if id(engine.sync_engine) not in hooked_engines:
+            hooked_engines.add(id(engine.sync_engine))
+
+            @event.listens_for(engine.sync_engine, "begin")
+            def _enforce_convora_role(conn: Connection) -> None:
+                conn.execute(text("SET LOCAL ROLE convora_app"))
+
         factory = cast(async_sessionmaker[AsyncSession], request.app.state.db_session_factory)
         async with session_scope(factory) as session:
-            # Drop to non-owner, NOBYPASSRLS convora_app role inside every API transaction.
-            await session.execute(text("SET LOCAL ROLE convora_app"))
             yield session
 
     app.dependency_overrides[get_db_session] = _convora_app_db_session

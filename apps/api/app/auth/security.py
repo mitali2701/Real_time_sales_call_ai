@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import ipaddress
 import re
 import secrets
+from collections.abc import Sequence
+from ipaddress import IPv4Network, IPv6Network
 from typing import Final
 
 from argon2 import PasswordHasher, Type
@@ -127,16 +130,40 @@ def hash_metadata(value: str | None, secret_key: str) -> str | None:
     ).hexdigest()
 
 
-def extract_client_ip(request: Request) -> str | None:
-    """Extract peer IP (or first forwarded address) for non-plaintext audit hashing."""
+def extract_client_ip(
+    request: Request,
+    trusted_proxies: Sequence[IPv4Network | IPv6Network] = (),
+) -> str | None:
+    """Resolve client IP honoring X-Forwarded-For only when immediate peer is a trusted proxy."""
+    if request.client is None or not request.client.host:
+        return None
+    peer_host = request.client.host.strip()
+    if not peer_host:
+        return None
+
+    try:
+        peer_addr = ipaddress.ip_address(peer_host)
+    except ValueError:
+        # Non-IP peer hosts (e.g. test harnesses) never match trusted proxy CIDRs.
+        return peer_host
+
+    if not trusted_proxies or not any(peer_addr in net for net in trusted_proxies):
+        return str(peer_addr)
+
     forwarded = request.headers.get("X-Forwarded-For", "").strip()
-    if forwarded:
-        first_hop = forwarded.split(",", 1)[0].strip()
-        if first_hop:
-            return first_hop
-    if request.client is not None and request.client.host:
-        return request.client.host
-    return None
+    if not forwarded:
+        return str(peer_addr)
+
+    hops = [part.strip() for part in forwarded.split(",") if part.strip()]
+    # Walk right-to-left skipping verified trusted proxies; stop at first untrusted hop.
+    for hop in reversed(hops):
+        try:
+            hop_addr = ipaddress.ip_address(hop)
+        except ValueError:
+            return str(peer_addr)
+        if not any(hop_addr in net for net in trusted_proxies):
+            return str(hop_addr)
+    return str(peer_addr)
 
 
 class PasswordService:
