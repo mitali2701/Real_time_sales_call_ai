@@ -37,6 +37,17 @@ class OutboundPasswordResetEmail:
     expires_at: datetime
 
 
+@dataclass(frozen=True, slots=True)
+class OutboundInvitationEmail:
+    """In-transit organization invitation message payload delivered to the email transport."""
+
+    to_email: str
+    organization_name: str
+    role_name: str
+    invitation_url: str
+    expires_at: datetime
+
+
 class EmailSender(Protocol):
     """Abstract email transport for verification and transactional messages."""
 
@@ -58,6 +69,17 @@ class EmailSender(Protocol):
     ) -> None:
         """Send a single-use password reset link without logging tokens or credentials."""
 
+    async def send_invitation_email(
+        self,
+        *,
+        to_email: str,
+        organization_name: str,
+        role_name: str,
+        invitation_url: str,
+        expires_at: datetime,
+    ) -> None:
+        """Send a single-use organization invitation link without logging tokens."""
+
 
 @dataclass
 class ConsoleEmailSink:
@@ -65,6 +87,7 @@ class ConsoleEmailSink:
 
     outbox: list[OutboundVerificationEmail] = field(default_factory=list)
     reset_outbox: list[OutboundPasswordResetEmail] = field(default_factory=list)
+    invitation_outbox: list[OutboundInvitationEmail] = field(default_factory=list)
 
     async def send_verification_email(
         self,
@@ -99,6 +122,27 @@ class ConsoleEmailSink:
             )
         )
         logger.info("Password reset message recorded by development console email sink.")
+
+    async def send_invitation_email(
+        self,
+        *,
+        to_email: str,
+        organization_name: str,
+        role_name: str,
+        invitation_url: str,
+        expires_at: datetime,
+    ) -> None:
+        """Record outbound invitation message in memory and log a token-free notice."""
+        self.invitation_outbox.append(
+            OutboundInvitationEmail(
+                to_email=to_email,
+                organization_name=organization_name,
+                role_name=role_name,
+                invitation_url=invitation_url,
+                expires_at=expires_at,
+            )
+        )
+        logger.info("Invitation message recorded by development console email sink.")
 
 
 class HttpsEmailSender:
@@ -183,6 +227,26 @@ class HttpsEmailSender:
             ),
         )
         logger.info("Password reset email accepted by HTTPS email provider.")
+
+    async def send_invitation_email(
+        self,
+        *,
+        to_email: str,
+        organization_name: str,
+        role_name: str,
+        invitation_url: str,
+        expires_at: datetime,
+    ) -> None:
+        """Dispatch organization invitation link via HTTPS POST with bearer API auth."""
+        await self._post_email(
+            to_email=to_email,
+            subject=f"You are invited to join {organization_name} on CONVORA AI",
+            text_body=(
+                f"Accept your {role_name} invitation to {organization_name} "
+                f"(valid until {expires_at.isoformat()}): {invitation_url}"
+            ),
+        )
+        logger.info("Invitation email accepted by HTTPS email provider.")
 
 
 def build_email_sender(settings: Settings) -> EmailSender:

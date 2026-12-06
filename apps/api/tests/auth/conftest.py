@@ -23,6 +23,13 @@ from app.core.rate_limit import (
     get_rate_limit_backend,
 )
 from app.main import create_app
+from app.orgs.repository import (
+    InvitationRecord,
+    OrgMemberRecord,
+    OrgRecord,
+    UserOrgMembershipRecord,
+)
+from app.orgs.router import get_org_repository
 
 
 @dataclass
@@ -33,6 +40,9 @@ class InMemoryOrg:
     name: str
     industry: str
     status: str = "active"
+    plan: str = "free"
+    created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
 
 @dataclass
@@ -44,6 +54,8 @@ class InMemoryMembership:
     user_id: uuid.UUID
     role: str
     status: str = "active"
+    created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
 
 @dataclass
@@ -246,6 +258,7 @@ class InMemoryAuthRepository:
     users: dict[uuid.UUID, UserRecord] = field(default_factory=dict)
     memberships: list[InMemoryMembership] = field(default_factory=list)
     email_tokens: dict[str, InMemoryEmailToken] = field(default_factory=dict)
+    invitations: dict[uuid.UUID, InvitationRecord] = field(default_factory=dict)
     sessions: dict[uuid.UUID, SessionRecord] = field(default_factory=dict)
     audit_logs: list[AuditEventInput] = field(default_factory=list)
     commits: int = 0
@@ -381,6 +394,9 @@ class InMemoryAuthRepository:
         for membership in self.memberships:
             if membership.user_id != user_id or membership.status != "active":
                 continue
+            org = self.orgs.get(membership.org_id)
+            if org is None or org.status != "active":
+                continue
             if org_id is not None and membership.org_id != org_id:
                 continue
             return membership.org_id, membership.role
@@ -449,6 +465,376 @@ class InMemoryAuthRepository:
             token.expires_at = past
 
 
+class InMemoryOrgRepository:
+    """In-memory OrgRepository double sharing state with InMemoryAuthRepository."""
+
+    def __init__(self, auth_repo: InMemoryAuthRepository) -> None:
+        self._auth = auth_repo
+
+    async def create_organization_with_owner(
+        self,
+        *,
+        user_id: uuid.UUID,
+        name: str,
+        industry: str,
+        now: datetime,
+    ) -> OrgRecord:
+        org = InMemoryOrg(
+            id=uuid.uuid4(),
+            name=name,
+            industry=industry,
+            created_at=now,
+            updated_at=now,
+        )
+        self._auth.orgs[org.id] = org
+        self._auth.memberships.append(
+            InMemoryMembership(
+                id=uuid.uuid4(),
+                org_id=org.id,
+                user_id=user_id,
+                role="owner",
+                created_at=now,
+                updated_at=now,
+            )
+        )
+        return OrgRecord(
+            id=org.id,
+            name=org.name,
+            industry=org.industry,
+            status=org.status,
+            plan=org.plan,
+            created_at=org.created_at,
+            updated_at=org.updated_at,
+        )
+
+    async def list_user_organizations(self, user_id: uuid.UUID) -> list[UserOrgMembershipRecord]:
+        items: list[UserOrgMembershipRecord] = []
+        for m in self._auth.memberships:
+            if m.user_id != user_id:
+                continue
+            org = self._auth.orgs.get(m.org_id)
+            if org is None:
+                continue
+            items.append(
+                UserOrgMembershipRecord(
+                    org_id=org.id,
+                    name=org.name,
+                    industry=org.industry,
+                    status=org.status,
+                    plan=org.plan,
+                    role=m.role,
+                    membership_status=m.status,
+                    created_at=org.created_at,
+                    updated_at=org.updated_at,
+                )
+            )
+        return items
+
+    async def get_organization(self, org_id: uuid.UUID) -> OrgRecord | None:
+        org = self._auth.orgs.get(org_id)
+        if org is None:
+            return None
+        return OrgRecord(
+            id=org.id,
+            name=org.name,
+            industry=org.industry,
+            status=org.status,
+            plan=org.plan,
+            created_at=org.created_at,
+            updated_at=org.updated_at,
+        )
+
+    async def update_organization(
+        self,
+        *,
+        org_id: uuid.UUID,
+        name: str | None,
+        industry: str | None,
+        status: str | None,
+        now: datetime,
+    ) -> OrgRecord | None:
+        org = self._auth.orgs.get(org_id)
+        if org is None:
+            return None
+        if name is not None:
+            org.name = name
+        if industry is not None:
+            org.industry = industry
+        if status is not None:
+            org.status = status
+        org.updated_at = now
+        return await self.get_organization(org_id)
+
+    async def list_members(self, org_id: uuid.UUID) -> list[OrgMemberRecord]:
+        members: list[OrgMemberRecord] = []
+        for m in self._auth.memberships:
+            if m.org_id != org_id:
+                continue
+            user = self._auth.users.get(m.user_id)
+            if user is None:
+                continue
+            members.append(
+                OrgMemberRecord(
+                    id=m.id,
+                    org_id=m.org_id,
+                    user_id=m.user_id,
+                    email=user.email,
+                    role=m.role,
+                    status=m.status,
+                    created_at=m.created_at,
+                    updated_at=m.updated_at,
+                )
+            )
+        return members
+
+    async def get_member(
+        self, *, org_id: uuid.UUID, member_id: uuid.UUID
+    ) -> OrgMemberRecord | None:
+        for item in await self.list_members(org_id):
+            if item.id == member_id:
+                return item
+        return None
+
+    async def get_member_by_user(
+        self, *, org_id: uuid.UUID, user_id: uuid.UUID
+    ) -> OrgMemberRecord | None:
+        for item in await self.list_members(org_id):
+            if item.user_id == user_id:
+                return item
+        return None
+
+    async def count_active_owners(self, org_id: uuid.UUID) -> int:
+        return sum(
+            1
+            for m in self._auth.memberships
+            if m.org_id == org_id and m.status == "active" and m.role == "owner"
+        )
+
+    async def update_member(
+        self,
+        *,
+        org_id: uuid.UUID,
+        member_id: uuid.UUID,
+        role_name: str | None,
+        status: str | None,
+        now: datetime,
+    ) -> OrgMemberRecord | None:
+        for m in self._auth.memberships:
+            if m.org_id == org_id and m.id == member_id:
+                if role_name is not None:
+                    m.role = role_name
+                if status is not None:
+                    m.status = status
+                m.updated_at = now
+                return await self.get_member(org_id=org_id, member_id=member_id)
+        return None
+
+    async def remove_member(self, *, org_id: uuid.UUID, member_id: uuid.UUID) -> bool:
+        for idx, m in enumerate(self._auth.memberships):
+            if m.org_id == org_id and m.id == member_id:
+                self._auth.memberships.pop(idx)
+                return True
+        return False
+
+    async def detach_org_sessions(
+        self,
+        *,
+        org_id: uuid.UUID,
+        user_id: uuid.UUID | None,
+        now: datetime,
+    ) -> int:
+        count = 0
+        for sid, row in list(self._auth.sessions.items()):
+            if row.active_org_id != org_id or row.revoked_at is not None:
+                continue
+            if user_id is not None and row.user_id != user_id:
+                continue
+            self._auth.sessions[sid] = replace(row, revoked_at=now)
+            count += 1
+        return count
+
+    async def list_invitations(self, org_id: uuid.UUID) -> list[InvitationRecord]:
+        return [
+            inv for inv in reversed(list(self._auth.invitations.values())) if inv.org_id == org_id
+        ]
+
+    async def get_invitation_by_id(
+        self, *, org_id: uuid.UUID, invitation_id: uuid.UUID
+    ) -> InvitationRecord | None:
+        inv = self._auth.invitations.get(invitation_id)
+        if inv is None or inv.org_id != org_id:
+            return None
+        return inv
+
+    async def has_pending_invitation(
+        self, *, org_id: uuid.UUID, email: str, now: datetime
+    ) -> bool:
+        for inv_id, inv in list(self._auth.invitations.items()):
+            if inv.org_id == org_id and inv.email == email and inv.status == "pending":
+                if inv.expires_at <= now:
+                    self._auth.invitations[inv_id] = replace(inv, status="revoked")
+                else:
+                    return True
+        return False
+
+    async def create_invitation(
+        self,
+        *,
+        org_id: uuid.UUID,
+        email: str,
+        role_name: str,
+        token_hash: str,
+        invited_by: uuid.UUID,
+        expires_at: datetime,
+    ) -> InvitationRecord:
+        org = self._auth.orgs[org_id]
+        inv = InvitationRecord(
+            id=uuid.uuid4(),
+            org_id=org_id,
+            organization_name=org.name,
+            email=email,
+            role_id=uuid.uuid4(),
+            role=role_name,
+            token_hash=token_hash,
+            status="pending",
+            invited_by=invited_by,
+            expires_at=expires_at,
+            accepted_at=None,
+            created_at=datetime.now(UTC),
+        )
+        self._auth.invitations[inv.id] = inv
+        return inv
+
+    async def revoke_invitation(
+        self, *, org_id: uuid.UUID, invitation_id: uuid.UUID
+    ) -> InvitationRecord | None:
+        inv = self._auth.invitations.get(invitation_id)
+        if inv is None or inv.org_id != org_id or inv.status != "pending":
+            return None
+        updated = replace(inv, status="revoked")
+        self._auth.invitations[inv.id] = updated
+        return updated
+
+    async def lookup_invitation_by_token_hash(
+        self, token_hash: str
+    ) -> InvitationRecord | None:
+        for inv in self._auth.invitations.values():
+            if inv.token_hash == token_hash:
+                return inv
+        return None
+
+    async def claim_invitation_acceptance(
+        self,
+        *,
+        org_id: uuid.UUID,
+        token_hash: str,
+        user_id: uuid.UUID,
+        role_id: uuid.UUID,
+        invited_by: uuid.UUID | None,
+        now: datetime,
+    ) -> bool:
+        _ = role_id, invited_by
+        for inv_id, inv in list(self._auth.invitations.items()):
+            if (
+                inv.org_id == org_id
+                and inv.token_hash == token_hash
+                and inv.status == "pending"
+                and inv.expires_at > now
+            ):
+                self._auth.invitations[inv_id] = replace(
+                    inv, status="accepted", accepted_at=now
+                )
+                for m in self._auth.memberships:
+                    if m.org_id == org_id and m.user_id == user_id:
+                        m.role = inv.role
+                        m.status = "active"
+                        m.updated_at = now
+                        return True
+                self._auth.memberships.append(
+                    InMemoryMembership(
+                        id=uuid.uuid4(),
+                        org_id=org_id,
+                        user_id=user_id,
+                        role=inv.role,
+                        status="active",
+                        created_at=now,
+                        updated_at=now,
+                    )
+                )
+                return True
+        return False
+
+    async def claim_invitation_rejection(
+        self, *, org_id: uuid.UUID, token_hash: str, now: datetime
+    ) -> bool:
+        for inv_id, inv in list(self._auth.invitations.items()):
+            if (
+                inv.org_id == org_id
+                and inv.token_hash == token_hash
+                and inv.status == "pending"
+                and inv.expires_at > now
+            ):
+                self._auth.invitations[inv_id] = replace(inv, status="rejected")
+                return True
+        return False
+
+    async def create_verified_user(
+        self, *, email: str, password_hash: str, now: datetime
+    ) -> uuid.UUID:
+        uid = uuid.uuid4()
+        self._auth.users[uid] = UserRecord(
+            id=uid,
+            email=email,
+            password_hash=password_hash,
+            email_verified_at=now,
+            is_platform_admin=False,
+        )
+        return uid
+
+    async def mark_user_verified_if_needed(self, *, user_id: uuid.UUID, now: datetime) -> None:
+        u = self._auth.users.get(user_id)
+        if u is not None and u.email_verified_at is None:
+            self._auth.users[user_id] = replace(u, email_verified_at=now)
+
+    async def rotate_session_for_org_switch(
+        self,
+        *,
+        old_session_id: uuid.UUID,
+        user_id: uuid.UUID,
+        new_org_id: uuid.UUID,
+        new_token_hash: str,
+        new_csrf_hash: str,
+        expires_at: datetime,
+        ip_hash: str | None,
+        user_agent_hash: str | None,
+        now: datetime,
+    ) -> datetime:
+        await self._auth.revoke_session(old_session_id, now)
+        sess = await self._auth.create_session(
+            token_hash=new_token_hash,
+            user_id=user_id,
+            active_org_id=new_org_id,
+            csrf_token_hash=new_csrf_hash,
+            now=now,
+            expires_at=expires_at,
+            ip_hash=ip_hash,
+            user_agent_hash=user_agent_hash,
+        )
+        return sess.expires_at
+
+    async def record_audit_event(self, event: AuditEventInput) -> None:
+        await self._auth.record_audit_event(event)
+
+    async def commit(self) -> None:
+        await self._auth.commit()
+
+    def expire_all_invitations(self) -> None:
+        """Test helper simulating invitation expiry."""
+        past = datetime(2020, 1, 1, tzinfo=UTC)
+        for inv_id, inv in list(self._auth.invitations.items()):
+            self._auth.invitations[inv_id] = replace(inv, expires_at=past)
+
+
 @dataclass
 class StubClock:
     """Mutable UTC test clock avoiding flaky real-time sleeps in rate-limit tests."""
@@ -467,7 +853,7 @@ class StubClock:
 
 @dataclass
 class AuthTestHarness:
-    """Bundled TestClient, in-memory repo, rate-limit double, clock, delays, and settings."""
+    """Bundled TestClient, in-memory repos, rate-limit double, clock, delays, and settings."""
 
     client: TestClient
     repo: InMemoryAuthRepository
@@ -477,6 +863,7 @@ class AuthTestHarness:
     password_service: PasswordService
     clock: StubClock
     recorded_delays: list[float]
+    org_repo: InMemoryOrgRepository
 
     def new_client(self, *, cookies: dict[str, str] | None = None) -> TestClient:
         """Create a separate HTTPS TestClient sharing app state and repos cleanly."""
@@ -503,6 +890,7 @@ def auth_harness() -> AuthTestHarness:
     )
     app = create_app(settings)
     repo = InMemoryAuthRepository()
+    org_repo = InMemoryOrgRepository(repo)
     rate_limits = InMemoryRateLimitBackend()
     email_sink = ConsoleEmailSink()
     password_service = PasswordService(time_cost=2, memory_cost=19456, parallelism=1)
@@ -514,12 +902,14 @@ def auth_harness() -> AuthTestHarness:
     app.state.rate_limit_clock = clock.now
     app.state.rate_limit_delay_fn = _noop_delay_recorder(recorded_delays)
     app.dependency_overrides[get_auth_repository] = lambda: repo
+    app.dependency_overrides[get_org_repository] = lambda: org_repo
     app.dependency_overrides[get_rate_limit_backend] = lambda: rate_limits
 
     client = TestClient(app, base_url="https://testserver")
     return AuthTestHarness(
         client=client,
         repo=repo,
+        org_repo=org_repo,
         rate_limits=rate_limits,
         email_sink=email_sink,
         settings=settings,
