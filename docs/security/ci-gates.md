@@ -15,8 +15,8 @@ Documents the automated CI and security workflows introduced under `.github/work
 All third-party GitHub Actions are pinned to verified full 40-character commit SHAs rather than mutable version tags, and `.github/dependabot.yml` schedules weekly update checks targeting `dev`.
 
 ## Required Branch Protection Status Checks (Post-Merge Operator Step)
-Per project governance rules (`CNV-002`, Blueprint Section 17.2), do **not** attach required status checks to `dev` or `main` until these workflows are merged to `dev` and have completed green runs on `dev`. Once merged, configure required status checks for:
-- `legacy` (`test`)
-- `ci-api` (`test`)
-- `ci-web` (`test`)
-- `security` (`gitleaks`, `dependency-review`, `codeql`)
+Per project governance rules (`CNV-002`, Blueprint Section 17.2) and repository authorization boundaries, branch protection rules on `dev` and `main` are **not** modified before these workflows merge to `dev` and record green runs on `dev`.
+
+Once `CNV-005` (`PR #110`) and `CNV-006` (`PR #111`) are merged to `dev`:
+1. Attach `security` job contexts (`Secret scan (gitleaks + planted-secret test)`, `Dependency review`, `CodeQL`) as required status checks on `dev` and `main` (runs unconditionally on every PR).
+2. Note on path-filtered workflows: `legacy.yml` (`legacy/**`), `ci-api.yml` (`apps/api/**`), and `ci-web.yml` (`apps/web/**`) match Blueprint Section 14.5 path filters and only execute when files under those paths change. If configuring them as mandatory GitHub branch-protection required checks on `dev`, convert their triggers to `pull_request` with `dorny/paths-filter` (so every PR still reports a completed check status) before adding their check contexts to branch protection.
