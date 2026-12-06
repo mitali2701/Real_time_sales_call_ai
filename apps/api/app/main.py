@@ -15,6 +15,7 @@ from app.auth.email import build_email_sender
 from app.auth.router import auth_router, me_router
 from app.config import Settings, get_settings
 from app.core.db import create_async_db_engine, create_session_factory
+from app.core.tenancy import TenantContextMiddleware
 from app.deps import get_app_settings, get_request_id
 from app.errors import PROBLEM_BASE_URL, ProblemError, handle_problem_error, problem_response
 from app.orgs.router import invitations_router, org_auth_router, org_router, orgs_router
@@ -79,6 +80,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     if settings is not None:
         application.dependency_overrides[get_app_settings] = lambda: resolved
 
+    application.add_middleware(TenantContextMiddleware)
     application.add_middleware(
         CORSMiddleware,
         allow_origins=resolved.cors_origins,
