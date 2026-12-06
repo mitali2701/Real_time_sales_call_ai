@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.csrf import verify_csrf_and_origin
 from app.auth.email import EmailSender
+from app.auth.mfa import require_step_up_if_mfa_enabled
 from app.auth.repository import AuthRepository
 from app.auth.router import (
     _resolved_ip,
@@ -133,6 +134,8 @@ async def switch_org(
         role=role_name,
         csrf_token=new_csrf,
         expires_at=expires_at,
+        mfa_required=False,
+        mfa_verified=auth.session.mfa_verified_at is not None,
     )
 
 
@@ -256,6 +259,7 @@ async def update_current_org(
     payload: OrgUpdateIn,
     request: Request,
     auth: AuthenticatedSession = Depends(require_permission("org:write")),
+    auth_repo: AuthRepository = Depends(get_auth_repository),
     org_repo: OrgRepository = Depends(get_org_repository),
     org_service: OrgService = Depends(get_org_service),
     settings: Settings = Depends(get_app_settings),
@@ -266,6 +270,8 @@ async def update_current_org(
         expected_csrf_hash=auth.session.csrf_token_hash,
         settings=settings,
     )
+    if payload.status == "suspended":
+        await require_step_up_if_mfa_enabled(auth=auth, auth_repo=auth_repo, settings=settings)
     org = await org_service.update_current_organization(
         repo=org_repo,
         auth=auth,
@@ -554,6 +560,8 @@ async def accept_invitation(
         role=role_name,
         csrf_token=csrf_tok,
         expires_at=sess.expires_at,
+        mfa_required=sess.mfa_pending,
+        mfa_verified=sess.mfa_verified_at is not None,
     )
 
 

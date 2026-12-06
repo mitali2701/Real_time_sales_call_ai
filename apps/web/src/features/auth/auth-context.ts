@@ -6,6 +6,7 @@ export interface AuthContextValue {
   isLoading: boolean;
   isAuthenticated: boolean;
   login: (payload: LoginIn) => Promise<SessionOut>;
+  verifyMfa: (code: string) => Promise<SessionOut>;
   logout: () => Promise<void>;
   logoutAll: () => Promise<void>;
   switchOrganization: (orgId: string) => Promise<SessionOut>;

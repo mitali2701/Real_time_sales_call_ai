@@ -41,6 +41,11 @@ class Settings(BaseSettings):
     email_verification_ttl_hours: int = 24
     email_reset_ttl_minutes: int = 15
     invitation_ttl_hours: int = 168
+    data_encryption_key: str = ""
+    mfa_issuer: str = "CONVORA AI"
+    mfa_step_up_ttl_seconds: int = 300
+    rate_limit_mfa_limit: int = 5
+    rate_limit_mfa_window_seconds: int = 300
     trusted_proxies: str = ""
     rate_limit_register_limit: int = 5
     rate_limit_register_window_seconds: int = 300
@@ -121,6 +126,16 @@ class Settings(BaseSettings):
             self.secret_key = ephemeral
             return ephemeral
         return self.secret_key
+
+    @property
+    def validated_data_encryption_key(self) -> str:
+        """Return envelope encryption key, rejecting missing/short keys outside local/test."""
+        cleaned = self.data_encryption_key.strip()
+        if not self.is_local_or_test and len(cleaned) < 32:
+            raise ValueError(
+                "DATA_ENCRYPTION_KEY (>= 32 chars) is required outside local/test."
+            )
+        return cleaned or self.validated_secret_key
 
     def model_post_init(self, __context: Any) -> None:
         """Populate an ephemeral signing secret for unconfigured local/test runs."""

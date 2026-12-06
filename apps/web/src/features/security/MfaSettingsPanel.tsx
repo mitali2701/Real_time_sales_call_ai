@@ -1,0 +1,280 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import QRCode from "qrcode";
+import { type FormEvent, useState } from "react";
+import {
+  confirmMfa,
+  disableMfa,
+  enrollMfa,
+  getMfaStatus,
+  regenerateRecoveryCodes,
+  stepUpMfa,
+} from "../../api/endpoints";
+import type { MfaEnrollOut } from "../../api/types";
+import { Alert } from "../../components/ui/Alert";
+import { Badge } from "../../components/ui/Badge";
+import { Button } from "../../components/ui/Button";
+import { Input } from "../../components/ui/Input";
+import { LoadingState } from "../../components/ui/LoadingState";
+
+export function MfaSettingsPanel() {
+  const queryClient = useQueryClient();
+  const [enrollment, setEnrollment] = useState<MfaEnrollOut | null>(null);
+  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  const [confirmCode, setConfirmCode] = useState("");
+  const [confirmFieldError, setConfirmFieldError] = useState<string | undefined>(undefined);
+  const [stepUpCode, setStepUpCode] = useState("");
+  const [stepUpFieldError, setStepUpFieldError] = useState<string | undefined>(undefined);
+  const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const statusQuery = useQuery({
+    queryKey: ["auth", "mfa-status"],
+    queryFn: getMfaStatus,
+  });
+
+  const enrollMutation = useMutation({
+    mutationFn: enrollMfa,
+    onSuccess: async (data) => {
+      setError(null);
+      setNotice(null);
+      setEnrollment(data);
+      try {
+        const uri = await QRCode.toDataURL(data.otpauth_uri, { width: 176, margin: 1 });
+        setQrDataUrl(uri);
+      } catch {
+        setQrDataUrl(null);
+      }
+    },
+    onError: (err) => setError(err),
+  });
+
+  const confirmMutation = useMutation({
+    mutationFn: (code: string) => confirmMfa(code),
+    onSuccess: async (res) => {
+      setError(null);
+      setConfirmFieldError(undefined);
+      setEnrollment(null);
+      setQrDataUrl(null);
+      setConfirmCode("");
+      setRecoveryCodes(res.recovery_codes);
+      setNotice("Two-factor authentication is now enabled. Save your recovery codes securely.");
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["auth", "mfa-status"] }),
+        queryClient.invalidateQueries({ queryKey: ["auth", "me"] }),
+      ]);
+    },
+    onError: (err) => setError(err),
+  });
+
+  const stepUpMutation = useMutation({
+    mutationFn: (code: string) => stepUpMfa(code),
+    onSuccess: async (res) => {
+      setError(null);
+      setStepUpFieldError(undefined);
+      setStepUpCode("");
+      setNotice(res.message);
+      await queryClient.invalidateQueries({ queryKey: ["auth", "mfa-status"] });
+    },
+    onError: (err) => setError(err),
+  });
+
+  const regenMutation = useMutation({
+    mutationFn: regenerateRecoveryCodes,
+    onSuccess: async (res) => {
+      setError(null);
+      setRecoveryCodes(res.recovery_codes);
+      setNotice("Recovery codes regenerated. Previous codes are invalidated.");
+      await queryClient.invalidateQueries({ queryKey: ["auth", "mfa-status"] });
+    },
+    onError: (err) => setError(err),
+  });
+
+  const disableMutation = useMutation({
+    mutationFn: disableMfa,
+    onSuccess: async (res) => {
+      setError(null);
+      setRecoveryCodes(null);
+      setNotice(res.message);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["auth", "mfa-status"] }),
+        queryClient.invalidateQueries({ queryKey: ["auth", "me"] }),
+      ]);
+    },
+    onError: (err) => setError(err),
+  });
+
+  if (statusQuery.isLoading) {
+    return <LoadingState label="Loading multi-factor security status..." />;
+  }
+
+  const mfa = statusQuery.data;
+
+  function handleConfirm(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const trimmed = confirmCode.trim();
+    if (trimmed.length < 6) {
+      setConfirmFieldError("Enter your 6-digit authenticator verification code.");
+      return;
+    }
+    setConfirmFieldError(undefined);
+    confirmMutation.mutate(trimmed);
+  }
+
+  function handleStepUp(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const trimmed = stepUpCode.trim();
+    if (trimmed.length < 4) {
+      setStepUpFieldError("Enter your 6-digit authenticator code or recovery code.");
+      return;
+    }
+    setStepUpFieldError(undefined);
+    stepUpMutation.mutate(trimmed);
+  }
+
+  return (
+    <div className="space-y-6 rounded-xl border border-slate-200 bg-white p-6">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-base font-semibold text-slate-900">
+            Authenticator App (TOTP MFA)
+          </h2>
+          <p className="mt-1 text-sm text-slate-600">
+            Protect your account with a time-based 6-digit code and single-use recovery codes.
+          </p>
+        </div>
+        <Badge tone={mfa?.enabled ? "success" : "neutral"}>
+          {mfa?.enabled ? "Enabled" : "Not enabled"}
+        </Badge>
+      </div>
+
+      {error ? <Alert error={error} /> : null}
+      {statusQuery.error ? (
+        <Alert error={statusQuery.error} onRetry={() => void statusQuery.refetch()} />
+      ) : null}
+      {notice ? (
+        <Alert variant="success" title="Security updated">
+          {notice}
+        </Alert>
+      ) : null}
+
+      {recoveryCodes ? (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 p-4">
+          <p className="text-sm font-semibold text-amber-950">
+            Single-use recovery codes (shown once)
+          </p>
+          <p className="mt-1 text-xs text-amber-900">
+            Store these codes safely offline. Each code works only one time.
+          </p>
+          <ul className="mt-3 grid grid-cols-2 gap-2 font-mono text-xs text-slate-900 sm:grid-cols-5">
+            {recoveryCodes.map((code) => (
+              <li key={code} className="rounded bg-white px-2 py-1 text-center shadow-2xs">
+                {code}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      {!mfa?.enabled ? (
+        <div className="space-y-4">
+          {!enrollment ? (
+            <Button onClick={() => enrollMutation.mutate()} isLoading={enrollMutation.isPending}>
+              Set up authenticator app
+            </Button>
+          ) : (
+            <div className="space-y-4 rounded-lg border border-slate-200 bg-slate-50 p-4">
+              <p className="text-sm font-medium text-slate-900">
+                1. Scan this QR code or enter the setup key in your authenticator app
+              </p>
+              {qrDataUrl ? (
+                <div
+                  data-testid="mfa-qr-code"
+                  className="inline-block rounded-lg border border-slate-200 bg-white p-3"
+                >
+                  <img
+                    src={qrDataUrl}
+                    alt="Authenticator TOTP QR code"
+                    width={176}
+                    height={176}
+                    className="h-44 w-44"
+                  />
+                </div>
+              ) : null}
+              <p className="font-mono text-sm font-semibold break-all text-indigo-700">
+                {enrollment.secret}
+              </p>
+              <p className="font-mono text-xs break-all text-slate-500">
+                {enrollment.otpauth_uri}
+              </p>
+              <form onSubmit={handleConfirm} className="flex flex-wrap items-end gap-3">
+                <div className="min-w-48 flex-1">
+                  <Input
+                    label="2. Enter 6-digit verification code"
+                    placeholder="123456"
+                    value={confirmCode}
+                    error={confirmFieldError}
+                    onChange={(e) => setConfirmCode(e.target.value)}
+                  />
+                </div>
+                <Button type="submit" isLoading={confirmMutation.isPending}>
+                  Verify &amp; enable MFA
+                </Button>
+              </form>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-5">
+          <div className="flex flex-wrap items-center gap-4 text-sm text-slate-700">
+            <span>
+              Remaining recovery codes:{" "}
+              <strong className="font-semibold text-slate-900">
+                {mfa.recovery_codes_remaining}
+              </strong>
+            </span>
+            <Badge tone={mfa.step_up_verified ? "success" : "warning"}>
+              {mfa.step_up_verified ? "Step-up verified" : "Step-up needed for sensitive actions"}
+            </Badge>
+          </div>
+
+          {!mfa.step_up_verified ? (
+            <form onSubmit={handleStepUp} className="flex flex-wrap items-end gap-3">
+              <div className="min-w-48 flex-1">
+                <Input
+                  label="Verify code for step-up access"
+                  placeholder="6-digit code or XXXX-XXXX recovery code"
+                  value={stepUpCode}
+                  error={stepUpFieldError}
+                  onChange={(e) => setStepUpCode(e.target.value)}
+                />
+              </div>
+              <Button type="submit" isLoading={stepUpMutation.isPending}>
+                Confirm step-up
+              </Button>
+            </form>
+          ) : null}
+
+          <div className="flex flex-wrap gap-3">
+            <Button
+              variant="secondary"
+              onClick={() => regenMutation.mutate()}
+              isLoading={regenMutation.isPending}
+              disabled={!mfa.step_up_verified}
+            >
+              Regenerate recovery codes
+            </Button>
+            <Button
+              variant="danger"
+              onClick={() => disableMutation.mutate()}
+              isLoading={disableMutation.isPending}
+              disabled={!mfa.step_up_verified}
+            >
+              Disable MFA
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

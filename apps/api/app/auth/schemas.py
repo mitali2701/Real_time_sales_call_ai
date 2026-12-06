@@ -58,6 +58,8 @@ class SessionOut(_StrictModel):
     role: str | None
     csrf_token: str
     expires_at: datetime
+    mfa_required: bool = False
+    mfa_verified: bool = False
 
 
 class MeOut(_StrictModel):
@@ -70,3 +72,5 @@ class MeOut(_StrictModel):
     csrf_token: str
     email_verified_at: datetime
     expires_at: datetime
+    mfa_enabled: bool = False
+    mfa_verified: bool = False

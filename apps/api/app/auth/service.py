@@ -299,6 +299,7 @@ class AuthService:
                 await repo.revoke_session(prior_session.id, now)
 
         active_org_id, role_name = await repo.resolve_default_org_and_role(user_id=user.id)
+        mfa_required = await repo.has_enabled_mfa(user.id)
         raw_session_id = generate_opaque_token()
         raw_csrf_token = derive_session_csrf_token(raw_session_id, secret_key)
         expires_at = now + timedelta(hours=self._settings.session_absolute_hours)
@@ -312,6 +313,8 @@ class AuthService:
             expires_at=expires_at,
             ip_hash=ip_hash,
             user_agent_hash=ua_hash,
+            mfa_pending=mfa_required,
+            mfa_verified_at=None,
         )
         await self._record_audit(
             repo,
@@ -324,7 +327,7 @@ class AuthService:
                 result="success",
                 request_id=request_id,
                 ip_hash=ip_hash,
-                diff_summary={},
+                diff_summary={"mfa_required": mfa_required},
             )
         )
         await repo.commit()
@@ -335,6 +338,7 @@ class AuthService:
         *,
         repo: AuthRepository,
         raw_session_id: str | None,
+        allow_mfa_pending: bool = False,
     ) -> AuthenticatedSession:
         """Validate session cookie, revocation, idle timeout, and absolute lifetime."""
         if not raw_session_id or not raw_session_id.strip():
@@ -355,6 +359,14 @@ class AuthService:
         user = await repo.get_user_by_id(session_row.user_id)
         if user is None or user.email_verified_at is None:
             raise _auth_required_error()
+
+        if session_row.mfa_pending and not allow_mfa_pending:
+            raise ProblemError(
+                status=403,
+                title="MFA required",
+                detail="Multi-factor authentication verification is required.",
+                problem_type="mfa-required",
+            )
 
         active_org_id, role_name = await repo.resolve_default_org_and_role(
             user_id=user.id,

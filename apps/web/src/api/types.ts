@@ -32,6 +32,8 @@ export interface SessionOut {
   role: string | null;
   csrf_token: string;
   expires_at: string;
+  mfa_required?: boolean;
+  mfa_verified?: boolean;
 }
 
 export interface MeOut {
@@ -42,6 +44,24 @@ export interface MeOut {
   csrf_token: string;
   email_verified_at: string;
   expires_at: string;
+  mfa_enabled?: boolean;
+  mfa_verified?: boolean;
+}
+
+export interface MfaStatusOut {
+  enabled: boolean;
+  recovery_codes_remaining: number;
+  step_up_verified: boolean;
+}
+
+export interface MfaEnrollOut {
+  secret: string;
+  otpauth_uri: string;
+  key_id: string;
+}
+
+export interface MfaRecoveryCodesOut {
+  recovery_codes: string[];
 }
 
 export interface RegisterIn {

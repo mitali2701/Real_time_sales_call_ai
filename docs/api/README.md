@@ -87,8 +87,22 @@ Canonical system roles (`roles` table & [`apps/api/app/core/permissions.py`](../
 |---|---|---|---|---|
 | `GET` | `/api/v1/audit-logs` | `audit:read` (`owner`/`admin`) | `200 AuditPageOut` | Lists newest-first tenant-scoped append-only audit logs with `before_id` cursor and `limit <= 100`. |
 
+## Multi-Factor Authentication Endpoints (`CNV-015`)
+
+TOTP secrets are envelope-encrypted at rest (`AES-256-GCM` with `DATA_ENCRYPTION_KEY` + user-bound AAD in [`apps/api/app/auth/mfa.py`](../../apps/api/app/auth/mfa.py)). Challenges enforce TOTP time-step replay prevention and `auth_mfa_verify` rate limits (`5 / 300s`).
+
+| Method | Path | Auth | Success | Notes |
+|---|---|---|---|---|
+| `POST` | `/api/v1/auth/mfa/verify` | MFA-pending cookie + CSRF | `200 SessionOut` | Verifies TOTP or single-use recovery code; rotates session ID & CSRF. |
+| `GET` | `/api/v1/me/mfa` | Cookie session | `200 MfaStatusOut` | Returns enrollment state, recovery count, and step-up freshness. |
+| `POST` | `/api/v1/me/mfa/enroll` | Cookie session + CSRF | `200 MfaEnrollOut` | Generates encrypted pending TOTP secret + `otpauth://` URI. |
+| `POST` | `/api/v1/me/mfa/confirm` | Cookie session + CSRF + rate limit | `200 MfaRecoveryCodesOut` | Confirms TOTP, activates MFA, returns 10 single-use recovery codes once. |
+| `POST` | `/api/v1/me/mfa/step-up` | Cookie session + CSRF + rate limit | `200 MessageOut` | Refreshes `mfa_verified_at` for step-up operations (e.g., org suspension). |
+| `POST` | `/api/v1/me/mfa/recovery-codes/regenerate` | Cookie session + CSRF + fresh step-up | `200 MfaRecoveryCodesOut` | Atomically rotates all 10 single-use recovery codes. |
+| `POST` | `/api/v1/me/mfa/disable` | Cookie session + CSRF + fresh step-up | `200 MessageOut` | Removes TOTP MFA credential cleanly. |
+
 ## Migrations (`apps/api/`)
 ```powershell
-alembic upgrade head   # applies 0001 -> 0002 -> 0003 -> 0004 -> 0005 -> 0006
+alembic upgrade head   # applies 0001 -> 0002 -> 0003 -> 0004 -> 0005 -> 0006 -> 0007
 alembic check          # verifies zero ORM/schema drift
 ```
