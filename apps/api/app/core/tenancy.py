@@ -261,8 +261,11 @@ async def tenant_session_scope(
         await set_tenant_context(session, org_id)
         try:
             yield session
-        finally:
-            if session.in_transaction():
+        except BaseException:
+            await session.rollback()
+            raise
+        else:
+            if session.is_active and session.in_transaction():
                 await clear_tenant_context(session)
 
 
