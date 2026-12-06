@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -446,47 +445,9 @@ class SqlAuthRepository:
 
     async def record_audit_event(self, event: AuditEventInput) -> None:
         """Write an append-only audit event inside tenant RLS or global audit helper."""
-        if event.org_id is not None:
-            await set_tenant_context(self._session, event.org_id)
-            self._session.add(
-                AuditLog(
-                    org_id=event.org_id,
-                    actor_user_id=event.actor_user_id,
-                    action=event.action,
-                    target_type=event.target_type,
-                    target_id=event.target_id,
-                    result=event.result,
-                    request_id=event.request_id,
-                    ip_hash=event.ip_hash,
-                    diff_summary=event.diff_summary,
-                )
-            )
-            await self._session.flush()
-            return
+        from app.core.audit import SqlAuditRepository
 
-        await self._session.execute(
-            text(
-                "SELECT convora_record_global_audit("
-                "CAST(:actor_user_id AS uuid), "
-                "CAST(:action AS varchar), "
-                "CAST(:target_type AS varchar), "
-                "CAST(:target_id AS varchar), "
-                "CAST(:result AS varchar), "
-                "CAST(:request_id AS varchar), "
-                "CAST(:ip_hash AS varchar), "
-                "CAST(:diff_summary AS jsonb))"
-            ),
-            {
-                "actor_user_id": event.actor_user_id,
-                "action": event.action,
-                "target_type": event.target_type,
-                "target_id": event.target_id,
-                "result": event.result,
-                "request_id": event.request_id,
-                "ip_hash": event.ip_hash,
-                "diff_summary": json.dumps(event.diff_summary),
-            },
-        )
+        await SqlAuditRepository(self._session).append_event(event)
 
     async def commit(self) -> None:
         """Commit the current transaction."""

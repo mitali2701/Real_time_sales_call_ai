@@ -284,34 +284,48 @@ async def record_denied_audit_event(
     target_id: str | None,
     diff_summary: dict[str, Any],
 ) -> None:
-    """Persist a 403 denial audit entry safely in an isolated DB session when available."""
-    from app.auth.repository import AuditEventInput, SqlAuthRepository
+    """Persist a 403 denial audit entry via AuditService in an isolated DB session."""
     from app.auth.router import get_auth_repository
-    from app.auth.security import extract_client_ip, hash_metadata
+    from app.auth.security import extract_client_ip
+    from app.core.audit import AuditService, RepositoryAuditAdapter, SqlAuditRepository
     from app.core.db import session_scope
     from app.deps import get_request_id
 
     client_ip = extract_client_ip(request, settings.trusted_proxy_networks) or "unknown"
-    event = AuditEventInput(
+    audit_service = AuditService(settings=settings)
+    request_id = get_request_id(request)
+
+    factory = getattr(request.app.state, "db_session_factory", None)
+    if factory is not None and get_auth_repository not in request.app.dependency_overrides:
+        async with session_scope(factory) as iso_session:
+            await audit_service.record_security_event(
+                SqlAuditRepository(iso_session),
+                org_id=org_id,
+                actor_user_id=actor_user_id,
+                action=action,
+                target_type=target_type,
+                target_id=target_id,
+                result="denied",
+                request_id=request_id,
+                client_ip=client_ip,
+                diff_summary=diff_summary,
+                auto_commit=True,
+            )
+        return
+
+    await audit_service.record_security_event(
+        RepositoryAuditAdapter(auth_repo),
         org_id=org_id,
         actor_user_id=actor_user_id,
         action=action,
         target_type=target_type,
         target_id=target_id,
         result="denied",
-        request_id=get_request_id(request),
-        ip_hash=hash_metadata(client_ip, settings.validated_secret_key),
+        request_id=request_id,
+        client_ip=client_ip,
         diff_summary=diff_summary,
+        auto_commit=True,
     )
-    factory = getattr(request.app.state, "db_session_factory", None)
-    if factory is not None and get_auth_repository not in request.app.dependency_overrides:
-        async with session_scope(factory) as iso_session:
-            await SqlAuthRepository(iso_session).record_audit_event(event)
-            await iso_session.commit()
-        return
-
-    await auth_repo.record_audit_event(event)
-    await auth_repo.commit()
 
 
 def require_permission(

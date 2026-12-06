@@ -2,15 +2,16 @@
 
 Modular-monolith backend service built with FastAPI, Pydantic v2, SQLAlchemy 2 (async), and Alembic.
 
-## Current Milestone State (`CNV-012`)
-- **Implemented (`CNV-007` + `CNV-009` + `CNV-010` + `CNV-011` + `CNV-012`):**
+## Current Milestone State (`CNV-013`)
+- **Implemented (`CNV-007` + `CNV-009` + `CNV-010` + `CNV-011` + `CNV-012` + `CNV-013`):**
   - FastAPI application wiring (`app/main.py`, `app/config.py`, `app/errors.py`, `app/deps.py`).
-  - PostgreSQL foundation, RLS, and reversible Alembic migrations `0001_core_foundation`, `0002_auth_email_tokens`, `0003_auth_rate_limits`, `0004_org_invitations`, and `0005_tenant_rls_policies`.
+  - PostgreSQL foundation, RLS, and reversible Alembic migrations `0001_core_foundation`, `0002_auth_email_tokens`, `0003_auth_rate_limits`, `0004_org_invitations`, `0005_tenant_rls_policies`, and `0006_audit_append_only`.
   - Authentication lifecycle (`POST /api/v1/auth/register`, `GET /api/v1/auth/verify`, `POST /api/v1/auth/login`, `POST /api/v1/auth/switch-org`, `POST /api/v1/auth/password-reset/request` & `/forgot-password`, `POST /api/v1/auth/password-reset/confirm` & `/reset-password`, `POST /api/v1/auth/logout`, `POST /api/v1/auth/logout-all`, `GET /api/v1/me`).
   - Organizations, memberships, single-use hashed invitations, and canonical Section 6.3 7-role RBAC permission matrix (`app/orgs/*`, `app/core/permissions.py`) with automated unprotected-route CI guard.
   - Tenant isolation middleware, server-derived `TenantContext`, transaction-local `app.org_id` binding, `TenantScopedRepository` base class, catalogue-driven forced RLS policies, and AST raw-`text()` SQL guard (`app/core/tenancy.py`, `tests/tenancy/*`).
+  - Append-only security & compliance audit logging service (`app/core/audit.py`) with metadata PII/secret redaction, fail-closed persistence for security events, and tenant-scoped `GET /api/v1/audit-logs` (`audit:read`).
   - Shared atomic PostgreSQL rate limiter (`app/core/rate_limit.py`) with right-to-left `TRUSTED_PROXIES` client IP validation plus reusable `rate_limit_dependency("upload" | "ai")` hooks.
-- **Audit service (`CNV-013`), web auth UI (`CNV-014`), MFA (`CNV-015`), AI/RAG/CRM:** Scheduled in subsequent issues.
+- **Web auth UI (`CNV-014`), MFA (`CNV-015`), AI/RAG/CRM:** Scheduled in subsequent issues.
 
 See [`docs/api/README.md`](../../docs/api/README.md) for endpoint contracts, error responses, and configurable rate-limit defaults.
 
