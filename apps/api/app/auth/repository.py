@@ -129,6 +129,27 @@ class AuthRepository(Protocol):
     async def revoke_session(self, session_id: uuid.UUID, now: datetime) -> None:
         """Mark session revoked_at immediately."""
 
+    async def revoke_all_user_sessions(self, *, user_id: uuid.UUID, now: datetime) -> int:
+        """Revoke all active sessions belonging to user_id and return count updated."""
+
+    async def create_password_reset_token(
+        self,
+        *,
+        user_id: uuid.UUID,
+        token_hash: str,
+        expires_at: datetime,
+    ) -> None:
+        """Store a hashed single-use expiring password_reset token."""
+
+    async def claim_password_reset_token_and_update_password(
+        self,
+        *,
+        token_hash: str,
+        new_password_hash: str,
+        now: datetime,
+    ) -> uuid.UUID | None:
+        """Atomically claim reset token, update Argon2id hash, and revoke all user sessions."""
+
     async def record_audit_event(self, event: AuditEventInput) -> None:
         """Write an append-only audit event cleanly inside RLS or global audit helper."""
 
@@ -355,6 +376,71 @@ class SqlAuthRepository:
             update(Session).where(Session.id == session_id).values(revoked_at=now)
         )
         await self._session.flush()
+
+    async def revoke_all_user_sessions(self, *, user_id: uuid.UUID, now: datetime) -> int:
+        """Revoke all active sessions belonging to user_id and return count updated."""
+        stmt = (
+            update(Session)
+            .where(Session.user_id == user_id, Session.revoked_at.is_(None))
+            .values(revoked_at=now)
+        )
+        result = await self._session.execute(stmt)
+        await self._session.flush()
+        return int(getattr(result, "rowcount", 0) or 0)
+
+    async def create_password_reset_token(
+        self,
+        *,
+        user_id: uuid.UUID,
+        token_hash: str,
+        expires_at: datetime,
+    ) -> None:
+        """Store a hashed single-use expiring password_reset token."""
+        row = EmailToken(
+            user_id=user_id,
+            token_hash=token_hash,
+            purpose="password_reset",
+            expires_at=expires_at,
+        )
+        self._session.add(row)
+        await self._session.flush()
+
+    async def claim_password_reset_token_and_update_password(
+        self,
+        *,
+        token_hash: str,
+        new_password_hash: str,
+        now: datetime,
+    ) -> uuid.UUID | None:
+        """Atomically claim reset token, update Argon2id hash, and revoke all user sessions."""
+        claim_stmt = (
+            update(EmailToken)
+            .where(
+                EmailToken.token_hash == token_hash,
+                EmailToken.purpose == "password_reset",
+                EmailToken.used_at.is_(None),
+                EmailToken.expires_at > now,
+            )
+            .values(used_at=now)
+            .returning(EmailToken.user_id)
+        )
+        user_id = (await self._session.execute(claim_stmt)).scalar_one_or_none()
+        if user_id is None:
+            return None
+
+        user_upd = await self._session.execute(
+            update(User).where(User.id == user_id).values(password_hash=new_password_hash)
+        )
+        if not getattr(user_upd, "rowcount", 0):
+            return None
+
+        await self._session.execute(
+            update(Session)
+            .where(Session.user_id == user_id, Session.revoked_at.is_(None))
+            .values(revoked_at=now)
+        )
+        await self._session.flush()
+        return user_id
 
     async def record_audit_event(self, event: AuditEventInput) -> None:
         """Write an append-only audit event inside tenant RLS or global audit helper."""

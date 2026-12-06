@@ -25,6 +25,10 @@ _REGISTER_MESSAGE = (
     "Registration accepted. If the email is eligible, check your configured "
     "verification delivery channel to activate your account."
 )
+_RESET_REQUEST_MESSAGE = (
+    "If an eligible account exists for this email address, password reset "
+    "instructions have been dispatched via the configured email channel."
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -375,6 +379,171 @@ class AuthService:
                 action="auth.logout",
                 target_type="session",
                 target_id=str(auth.session.id),
+                result="success",
+                request_id=request_id,
+                ip_hash=ip_hash,
+                diff_summary={},
+            )
+        )
+        await repo.commit()
+
+    async def logout_all(
+        self,
+        *,
+        repo: AuthRepository,
+        auth: AuthenticatedSession,
+        request_id: str,
+        client_ip: str | None,
+    ) -> int:
+        """Immediately revoke all sessions belonging to the authenticated user."""
+        now = datetime.now(UTC)
+        ip_hash = hash_metadata(client_ip, self._settings.validated_secret_key)
+        revoked_count = await repo.revoke_all_user_sessions(user_id=auth.user.id, now=now)
+        await repo.record_audit_event(
+            AuditEventInput(
+                org_id=auth.active_org_id,
+                actor_user_id=auth.user.id,
+                action="auth.logout_all",
+                target_type="session",
+                target_id=str(auth.user.id),
+                result="success",
+                request_id=request_id,
+                ip_hash=ip_hash,
+                diff_summary={"revoked_count": revoked_count},
+            )
+        )
+        await repo.commit()
+        return revoked_count
+
+    async def request_password_reset(
+        self,
+        *,
+        repo: AuthRepository,
+        email: str,
+        request_id: str,
+        client_ip: str | None,
+    ) -> str:
+        """Issue a single-use 15-minute reset token if user exists without disclosing existence."""
+        normalized_email = normalize_email(email)
+        ip_hash = hash_metadata(client_ip, self._settings.validated_secret_key)
+        now = datetime.now(UTC)
+
+        user = await repo.get_user_by_email(normalized_email)
+        if user is None:
+            # Equalize hashing/lookup timing and never dispatch email for unknown addresses.
+            self._password_service.dummy_verify(normalized_email)
+            await repo.record_audit_event(
+                AuditEventInput(
+                    org_id=None,
+                    actor_user_id=None,
+                    action="auth.password_reset.request",
+                    target_type="user",
+                    target_id=None,
+                    result="success",
+                    request_id=request_id,
+                    ip_hash=ip_hash,
+                    diff_summary={},
+                )
+            )
+            await repo.commit()
+            return _RESET_REQUEST_MESSAGE
+
+        raw_token = generate_opaque_token()
+        expires_at = now + timedelta(minutes=self._settings.email_reset_ttl_minutes)
+        await repo.create_password_reset_token(
+            user_id=user.id,
+            token_hash=hash_token(raw_token),
+            expires_at=expires_at,
+        )
+
+        org_id, _ = await repo.resolve_default_org_and_role(user_id=user.id)
+        await repo.record_audit_event(
+            AuditEventInput(
+                org_id=org_id,
+                actor_user_id=user.id,
+                action="auth.password_reset.request",
+                target_type="user",
+                target_id=str(user.id),
+                result="success",
+                request_id=request_id,
+                ip_hash=ip_hash,
+                diff_summary={},
+            )
+        )
+
+        base_url = self._settings.app_base_url.rstrip("/")
+        reset_url = f"{base_url}/reset-password?token={quote(raw_token, safe='')}"
+        try:
+            await self._email_sender.send_password_reset_email(
+                to_email=user.email,
+                reset_url=reset_url,
+                expires_at=expires_at,
+            )
+        except EmailDeliveryError as exc:
+            raise ProblemError(
+                status=503,
+                title="Reset delivery unavailable",
+                detail="Unable to dispatch reset message; please retry later.",
+                problem_type="email-delivery-failed",
+            ) from exc
+
+        await repo.commit()
+        return _RESET_REQUEST_MESSAGE
+
+    async def confirm_password_reset(
+        self,
+        *,
+        repo: AuthRepository,
+        token: str,
+        new_password: str,
+        request_id: str,
+        client_ip: str | None,
+    ) -> None:
+        """Consume reset token atomically, update Argon2id password, and revoke all sessions."""
+        validate_password_policy(new_password)
+        cleaned_token = token.strip()
+        ip_hash = hash_metadata(client_ip, self._settings.validated_secret_key)
+        now = datetime.now(UTC)
+
+        new_password_hash = self._password_service.hash_password(new_password)
+        user_id: uuid.UUID | None = None
+        if cleaned_token:
+            user_id = await repo.claim_password_reset_token_and_update_password(
+                token_hash=hash_token(cleaned_token),
+                new_password_hash=new_password_hash,
+                now=now,
+            )
+
+        if user_id is None:
+            await repo.record_audit_event(
+                AuditEventInput(
+                    org_id=None,
+                    actor_user_id=None,
+                    action="auth.password_reset.confirm",
+                    target_type="email_token",
+                    target_id=None,
+                    result="failure",
+                    request_id=request_id,
+                    ip_hash=ip_hash,
+                    diff_summary={},
+                )
+            )
+            await repo.commit()
+            raise ProblemError(
+                status=400,
+                title="Password reset failed",
+                detail="Password reset link is invalid or has expired.",
+                problem_type="reset-invalid",
+            )
+
+        org_id, _ = await repo.resolve_default_org_and_role(user_id=user_id)
+        await repo.record_audit_event(
+            AuditEventInput(
+                org_id=org_id,
+                actor_user_id=user_id,
+                action="auth.password_reset.confirm",
+                target_type="user",
+                target_id=str(user_id),
                 result="success",
                 request_id=request_id,
                 ip_hash=ip_hash,

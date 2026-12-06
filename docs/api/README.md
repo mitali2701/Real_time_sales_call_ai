@@ -1,5 +1,60 @@
 # API Documentation (`docs/api/`)
 
-Directory reserved for CONVORA AI OpenAPI snapshots, error schema documentation (`application/problem+json`), and integration notes.
+Interactive OpenAPI schema documentation for implemented endpoints is served at `/docs` and `/openapi.json`. Unimplemented blueprint endpoints (e.g. audio upload and AI inference routes) are **not** active until their respective M2/M3 issues land.
 
-When running the FastAPI skeleton locally, interactive OpenAPI documentation is served at `/docs` and `/openapi.json`.
+---
+
+## Implemented Authentication Endpoints (`CNV-009` + `CNV-010`)
+
+| Method | Path (Alias) | Auth / Guards | Success | Notes |
+|---|---|---|---|---|
+| `POST` | `/api/v1/auth/register` | Public + `auth_register` rate limit | `202 MessageOut` | Creates org, owner user, `verify_email` token (24 h TTL), audit event; non-enumerating on duplicates (`B-01`, `B-02`). |
+| `GET` | `/api/v1/auth/verify` | Public + single-use query `token` | `204` | Marks `email_verified_at`, rejects expired/reused/wrong-purpose tokens (`400`). |
+| `POST` | `/api/v1/auth/login` | Public + `auth_login_ip` & `auth_login_account` limits/backoff | `200 SessionOut` | Argon2id check, generic `401`, session rotation (`S-06`), sets `__Host-convora_sid` cookie. |
+| `POST` | `/api/v1/auth/password-reset/request` (`/api/v1/auth/forgot-password`) | Public + `auth_reset_request_ip` & `auth_reset_request_account` | `202 MessageOut` | Issues 15 min single-use `password_reset` token if user exists; identical `202` response regardless (`FR-AUTH-04`). |
+| `POST` | `/api/v1/auth/password-reset/confirm` (`/api/v1/auth/reset-password`) | Public + `auth_reset_confirm_ip` & `auth_reset_confirm_token` | `204` | Atomically consumes token, sets Argon2id hash, revokes **all** user sessions, clears cookie (`B-06`). |
+| `POST` | `/api/v1/auth/logout` | Cookie session + CSRF/Origin | `204` | Immediately revokes current session (`B-05`) and clears cookie. |
+| `POST` | `/api/v1/auth/logout-all` | Cookie session + CSRF/Origin | `204` | Revokes all active sessions for caller's `user_id` (`auth.logout_all`) and clears cookie. |
+| `GET` | `/api/v1/me` | Cookie session | `200 MeOut` | Returns user, active org, role, CSRF token (`B-07`). |
+
+### Error & Rate-Limit Response Contract (`RFC 9457 application/problem+json`)
+Rate-limited endpoints include `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset` (UNIX epoch seconds). Blocked requests return HTTP `429` with `Retry-After` and no internal keys, account indicators, or stack traces:
+
+```json
+{
+  "type": "https://api.convora.example/problems/rate-limited",
+  "title": "Too many requests",
+  "status": 429,
+  "detail": "Rate limit exceeded. Please retry later.",
+  "request_id": "550e8400-e29b-41d4-a716-446655440000"
+}
+```
+
+Database errors on `rate_limit_buckets` fail closed with HTTP `503` (`rate-limit-unavailable`).
+
+---
+
+## PostgreSQL Rate Limiting & Trusted Proxies (`CNV-010`)
+
+- **Shared Persistence & Algorithm:** [`apps/api/app/core/rate_limit.py`](../../apps/api/app/core/rate_limit.py) stores buckets in PostgreSQL `rate_limit_buckets` (`0003_auth_rate_limits`), keyed exclusively by `HMAC-SHA256(SECRET_KEY, policy:dimension:identifier)` so raw emails, IPs, and tokens are never stored. Quota increments and failure lockouts use single-statement atomic `INSERT ... ON CONFLICT (bucket_key) DO UPDATE ... RETURNING` row-locked operations, avoiding race conditions across multiple API workers.
+- **Trusted Proxy Boundary (`TRUSTED_PROXIES`):** Comma-separated CIDRs/IPs (empty by default). When empty or when the TCP peer is outside `TRUSTED_PROXIES`, `X-Forwarded-For` is ignored cleanly (`extract_client_ip`). When the immediate peer is trusted, hops are walked right-to-left until the first untrusted client IP.
+- **Upload & AI Route Integration (`S-05`):** Reusable dependency `rate_limit_dependency("upload" | "ai", scope="org_or_ip")` enforces PostgreSQL limits for upload and AI endpoints when those routes are added in Milestones `M2`/`M3`.
+
+### Configurable Rate-Limit Defaults (`apps/api/app/config.py`)
+*(Configurable via env vars; explicit practical defaults because the Blueprint leaves exact per-window numeric counts open except progressive login delay & 5-failure lockout `B-04` and 15 min reset TTL.)*
+
+| Policy | Setting Prefix | Default Limit | Window / Lockout | Dimensions |
+|---|---|---|---|---|
+| `auth_register` | `RATE_LIMIT_REGISTER_*` | `5` | `300 s` | IP |
+| `auth_login_ip` | `RATE_LIMIT_LOGIN_IP_*` | `20` | `300 s` | IP |
+| `auth_login_account` | `RATE_LIMIT_LOGIN_FAILURE_*`, `RATE_LIMIT_LOGIN_LOCKOUT_SECONDS`, `RATE_LIMIT_LOGIN_DELAY_*` | `5` failures (`0, 0.25, 0.5, 1.0, 2.0 s` progressive delay) | `900 s` window / `60 s` lockout | Normalized account email HMAC |
+| `auth_reset_request_*` | `RATE_LIMIT_RESET_REQUEST_*` | `3` | `900 s` | IP + account email HMAC |
+| `auth_reset_confirm_*` | `RATE_LIMIT_RESET_CONFIRM_*` | `5` | `900 s` | IP + token hash HMAC |
+| `upload` | `RATE_LIMIT_UPLOAD_*` | `20` | `60 s` | IP + org (when authenticated) |
+| `ai` | `RATE_LIMIT_AI_*` | `30` | `60 s` | IP + org (when authenticated) |
+
+## Migrations (`apps/api/`)
+```powershell
+alembic upgrade head   # applies 0001 -> 0002 -> 0003
+alembic check          # verifies zero ORM/schema drift
+```

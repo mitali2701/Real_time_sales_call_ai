@@ -28,6 +28,15 @@ class OutboundVerificationEmail:
     expires_at: datetime
 
 
+@dataclass(frozen=True, slots=True)
+class OutboundPasswordResetEmail:
+    """In-transit password-reset message payload delivered to the email transport."""
+
+    to_email: str
+    reset_url: str
+    expires_at: datetime
+
+
 class EmailSender(Protocol):
     """Abstract email transport for verification and transactional messages."""
 
@@ -40,12 +49,22 @@ class EmailSender(Protocol):
     ) -> None:
         """Send an account verification link without logging tokens or credentials."""
 
+    async def send_password_reset_email(
+        self,
+        *,
+        to_email: str,
+        reset_url: str,
+        expires_at: datetime,
+    ) -> None:
+        """Send a single-use password reset link without logging tokens or credentials."""
+
 
 @dataclass
 class ConsoleEmailSink:
     """Development-only email sink that captures outbound notices without logging secrets."""
 
     outbox: list[OutboundVerificationEmail] = field(default_factory=list)
+    reset_outbox: list[OutboundPasswordResetEmail] = field(default_factory=list)
 
     async def send_verification_email(
         self,
@@ -63,6 +82,23 @@ class ConsoleEmailSink:
             )
         )
         logger.info("Verification message recorded by development console email sink.")
+
+    async def send_password_reset_email(
+        self,
+        *,
+        to_email: str,
+        reset_url: str,
+        expires_at: datetime,
+    ) -> None:
+        """Record outbound reset message in memory and log a token-free notice."""
+        self.reset_outbox.append(
+            OutboundPasswordResetEmail(
+                to_email=to_email,
+                reset_url=reset_url,
+                expires_at=expires_at,
+            )
+        )
+        logger.info("Password reset message recorded by development console email sink.")
 
 
 class HttpsEmailSender:
@@ -91,22 +127,12 @@ class HttpsEmailSender:
         self._from_address = cleaned_from
         self._transport = transport
 
-    async def send_verification_email(
-        self,
-        *,
-        to_email: str,
-        verification_url: str,
-        expires_at: datetime,
-    ) -> None:
-        """Dispatch verification link via HTTPS POST with bearer API authentication."""
+    async def _post_email(self, *, to_email: str, subject: str, text_body: str) -> None:
         payload = {
             "from": self._from_address,
             "to": [to_email],
-            "subject": "Verify your CONVORA AI account",
-            "text": (
-                "Verify your CONVORA AI account using this link "
-                f"(valid until {expires_at.isoformat()}): {verification_url}"
-            ),
+            "subject": subject,
+            "text": text_body,
         }
         headers = {
             "Authorization": f"Bearer {self._api_key}",
@@ -121,7 +147,42 @@ class HttpsEmailSender:
                 )
         except httpx.HTTPError as exc:
             raise EmailDeliveryError("HTTPS email API request failed.") from exc
+
+    async def send_verification_email(
+        self,
+        *,
+        to_email: str,
+        verification_url: str,
+        expires_at: datetime,
+    ) -> None:
+        """Dispatch verification link via HTTPS POST with bearer API authentication."""
+        await self._post_email(
+            to_email=to_email,
+            subject="Verify your CONVORA AI account",
+            text_body=(
+                "Verify your CONVORA AI account using this link "
+                f"(valid until {expires_at.isoformat()}): {verification_url}"
+            ),
+        )
         logger.info("Verification email accepted by HTTPS email provider.")
+
+    async def send_password_reset_email(
+        self,
+        *,
+        to_email: str,
+        reset_url: str,
+        expires_at: datetime,
+    ) -> None:
+        """Dispatch password reset link via HTTPS POST with bearer API authentication."""
+        await self._post_email(
+            to_email=to_email,
+            subject="Reset your CONVORA AI password",
+            text_body=(
+                "Reset your CONVORA AI password using this single-use link "
+                f"(valid until {expires_at.isoformat()}): {reset_url}"
+            ),
+        )
+        logger.info("Password reset email accepted by HTTPS email provider.")
 
 
 def build_email_sender(settings: Settings) -> EmailSender:

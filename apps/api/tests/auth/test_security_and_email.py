@@ -143,7 +143,12 @@ async def test_https_email_sender_validates_https_and_posts_verification() -> No
         verification_url="https://app.convora.example/verify-email?token=abc",
         expires_at=datetime.now(UTC) + timedelta(hours=24),
     )
-    assert captured_auth == [f"Bearer {provider_token}"]
+    await sender.send_password_reset_email(
+        to_email="owner@example.com",
+        reset_url="https://app.convora.example/reset-password?token=def",
+        expires_at=datetime.now(UTC) + timedelta(minutes=15),
+    )
+    assert captured_auth == [f"Bearer {provider_token}", f"Bearer {provider_token}"]
 
     failing_sender = HttpsEmailSender(
         api_url="https://api.mail.example/v1/emails",
