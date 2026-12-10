@@ -132,6 +132,7 @@ class ConsentService:
             client_ip=client_ip,
             diff_summary={"channel": channel},
         )
+        await repo.commit()
         return conv
 
     async def get_authorized_conversation(
@@ -224,10 +225,11 @@ class ConsentService:
         )
 
         derived_deleted = False
+        blob_keys_to_remove: list[str] = []
         if not granted and delete_derived_data:
             deleted, blob_keys = await repo.delete_conversation_cascade(org_id, conv.id)
             if deleted:
-                self._delete_blobs_best_effort(org_id, blob_keys)
+                blob_keys_to_remove = blob_keys
                 derived_deleted = True
                 await self._audit.record_security_event(
                     self._audit_adapter(repo),
@@ -244,6 +246,10 @@ class ConsentService:
                         "blobs_removed": len(blob_keys),
                     },
                 )
+        # Commit DB writes & audit events BEFORE irreversible disk blob removal
+        await repo.commit()
+        if blob_keys_to_remove:
+            self._delete_blobs_best_effort(org_id, blob_keys_to_remove)
         return rec, derived_deleted
 
     async def effective_consent_map(
@@ -300,7 +306,6 @@ class ConsentService:
                 detail="Conversation not found in active organization.",
                 problem_type="not-found",
             )
-        self._delete_blobs_best_effort(conv.org_id, blob_keys)
         await self._audit.record_security_event(
             self._audit_adapter(repo),
             org_id=conv.org_id,
@@ -313,6 +318,8 @@ class ConsentService:
             client_ip=client_ip,
             diff_summary={"blobs_removed": len(blob_keys)},
         )
+        await repo.commit()
+        self._delete_blobs_best_effort(conv.org_id, blob_keys)
 
     async def delete_customer_cascade(
         self,
@@ -339,7 +346,6 @@ class ConsentService:
                 detail="Customer not found in active organization.",
                 problem_type="not-found",
             )
-        self._delete_blobs_best_effort(org_id, blob_keys)
         await self._audit.record_security_event(
             self._audit_adapter(repo),
             org_id=org_id,
@@ -355,6 +361,8 @@ class ConsentService:
                 "blobs_removed": len(blob_keys),
             },
         )
+        await repo.commit()
+        self._delete_blobs_best_effort(org_id, blob_keys)
         return conv_count, len(blob_keys)
 
     async def run_retention_purge_for_org(

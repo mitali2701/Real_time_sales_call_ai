@@ -332,3 +332,40 @@ async def test_def_m3_03_daily_retention_job_commits_before_blob_delete_and_isol
         f"commit:{org_ok}",
         f"delete_blob:{org_ok}:org/{org_ok}/audio/expired.wav",
     ]
+
+
+def test_def_m3_final_02_http_consent_writes_and_deletes_commit_transactions(
+    auth_harness: AuthTestHarness,
+) -> None:
+    """DEF-M3-FINAL-02: HTTP conversation create, consent, and delete commit DB transactions."""
+    client, csrf, _uid, _org_id = _register_and_login(
+        auth_harness, email="commit-027@example.com", org_name="Commit Consent Org"
+    )
+    before = auth_harness.repo.commits
+    created = client.post(
+        "/api/v1/conversations",
+        json={"channel": "upload", "title": "Durable Call"},
+        headers=_csrf(csrf),
+    )
+    assert created.status_code == 201
+    assert auth_harness.repo.commits > before
+
+    conv_id = created.json()["id"]
+    c_before = auth_harness.repo.commits
+    assert (
+        client.post(
+            f"/api/v1/conversations/{conv_id}/consent",
+            json={
+                "consent_type": "recording",
+                "granted": True,
+                "lawful_basis": "customer_affirmative",
+            },
+            headers=_csrf(csrf),
+        ).status_code
+        == 201
+    )
+    assert auth_harness.repo.commits > c_before
+
+    d_before = auth_harness.repo.commits
+    assert client.delete(f"/api/v1/conversations/{conv_id}", headers=_csrf(csrf)).status_code == 204
+    assert auth_harness.repo.commits > d_before
