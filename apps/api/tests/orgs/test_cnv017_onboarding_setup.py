@@ -109,22 +109,35 @@ def test_cnv017_ac05_seven_step_wizard_validation_resumption_and_security(
     assert s0["is_completed"] is False
     assert s0["ai_settings"]["cloud_opt_in"] is False
 
-    # Invite an admin to verify admin can run setup steps 1-6 but NOT privacy step 7.
-    assert (
-        owner_a.post(
-            "/api/v1/org/invitations",
-            json={"email": "admin-setup@convora.example", "role": "admin"},
-            headers=_csrf(csrf_a),
-        ).status_code
-        == 201
-    )
-    inv_tok = _extract_token(auth_harness.email_sink.invitation_outbox[-1].invitation_url)
+    # Invite an admin and a manager: admin has org:write (allowed Steps 1-7);
+    # manager lacks org:write (denied 403 + durable audit event).
+    for inv_email, inv_role in [
+        ("admin-setup@convora.example", "admin"),
+        ("manager-setup@convora.example", "manager"),
+    ]:
+        assert (
+            owner_a.post(
+                "/api/v1/org/invitations",
+                json={"email": inv_email, "role": inv_role},
+                headers=_csrf(csrf_a),
+            ).status_code
+            == 201
+        )
+    inv_admin_tok = _extract_token(auth_harness.email_sink.invitation_outbox[-2].invitation_url)
     admin_client = auth_harness.new_client()
-    acc = admin_client.post(
-        "/api/v1/invitations/accept", json={"token": inv_tok, "password": pw}
+    acc_admin = admin_client.post(
+        "/api/v1/invitations/accept", json={"token": inv_admin_tok, "password": pw}
     )
-    assert acc.status_code == 200
-    admin_csrf = acc.json()["csrf_token"]
+    assert acc_admin.status_code == 200
+    admin_csrf = acc_admin.json()["csrf_token"]
+
+    inv_mgr_tok = _extract_token(auth_harness.email_sink.invitation_outbox[-1].invitation_url)
+    mgr_client = auth_harness.new_client()
+    acc_mgr = mgr_client.post(
+        "/api/v1/invitations/accept", json={"token": inv_mgr_tok, "password": pw}
+    )
+    assert acc_mgr.status_code == 200
+    mgr_csrf = acc_mgr.json()["csrf_token"]
 
     # Step 1: Invalid company name (<2 chars) fails 422; valid org name + template pass.
     assert (
@@ -316,8 +329,9 @@ def test_cnv017_ac05_seven_step_wizard_validation_resumption_and_security(
     assert ok_cloud.json()["ai_settings"]["cloud_opt_in"] is True
     assert ok_cloud.json()["next_step"] == "privacy"
 
-    # Step 7: Admin lacks privacy:manage -> 403 + denial audit event; out-of-range days -> 422.
-    denied_privacy = admin_client.put(
+    # Step 7: Manager lacks org:write -> 403 + durable denial audit event;
+    # Admin (org:write) succeeds per Section 6.4/7.2; whitespace & bad days -> 422.
+    denied_privacy = mgr_client.put(
         "/api/v1/org/retention",
         json={
             "transcript_days": 180,
@@ -326,11 +340,11 @@ def test_cnv017_ac05_seven_step_wizard_validation_resumption_and_security(
             "audio_days": 30,
             "consent_notice": "Calls are transcribed with your consent.",
         },
-        headers=_csrf(admin_csrf),
+        headers=_csrf(mgr_csrf),
     )
     assert denied_privacy.status_code == 403
 
-    denied_setup_privacy = admin_client.put(
+    denied_setup_privacy = mgr_client.put(
         "/api/v1/org/setup",
         json={
             "step": "privacy",
@@ -342,9 +356,54 @@ def test_cnv017_ac05_seven_step_wizard_validation_resumption_and_security(
                 "consent_notice": "Calls are transcribed with your consent.",
             },
         },
-        headers=_csrf(admin_csrf),
+        headers=_csrf(mgr_csrf),
     )
     assert denied_setup_privacy.status_code == 403
+
+    admin_step7 = admin_client.put(
+        "/api/v1/org/retention",
+        json={
+            "transcript_days": 200,
+            "audit_days": 400,
+            "audio_retention_enabled": False,
+            "audio_days": 30,
+            "consent_notice": "Admin configured canonical org:write consent notice.",
+        },
+        headers=_csrf(admin_csrf),
+    )
+    assert admin_step7.status_code == 200
+
+    # Whitespace-only strings and script tags rejected cleanly (422).
+    assert (
+        relogin_client.post(
+            "/api/v1/org/branches",
+            json={"name": "  ", "city": "Austin"},
+            headers=_csrf(csrf_re),
+        ).status_code
+        == 422
+    )
+    assert (
+        relogin_client.put(
+            "/api/v1/org/retention",
+            json={
+                "transcript_days": 180,
+                "audit_days": 365,
+                "audio_retention_enabled": False,
+                "audio_days": 30,
+                "consent_notice": "          ",
+            },
+            headers=_csrf(csrf_re),
+        ).status_code
+        == 422
+    )
+    assert (
+        relogin_client.put(
+            "/api/v1/org/setup",
+            json={"step": "organization", "organization_name": "<script>alert(1)</script>"},
+            headers=_csrf(csrf_re),
+        ).status_code
+        == 422
+    )
 
     bad_days = relogin_client.put(
         "/api/v1/org/retention",

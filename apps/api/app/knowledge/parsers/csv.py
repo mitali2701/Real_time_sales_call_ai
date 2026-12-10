@@ -8,7 +8,7 @@ import re
 
 from app.knowledge.chunker import DocumentSectionBlock
 from app.knowledge.parsers import DocumentParseError, ParsedDocument
-from app.knowledge.sanitizer import sanitize_extracted_text
+from app.knowledge.sanitizer import CONTROL_CHAR_RE, sanitize_extracted_text
 
 _MAX_CSV_ROWS = 5000
 _MAX_CSV_COLS = 100
@@ -18,16 +18,34 @@ _NUMERIC_SIGNED_RE = re.compile(r"^-[0-9]+(?:\.[0-9]+)?$")
 
 
 def _neutralize_cell(raw_cell: str) -> tuple[str, bool]:
-    cleaned = raw_cell.replace("|", "/").replace("\r", " ").replace("\n", " ").strip()
+    # Strip control chars before whitespace/prefix inspection so `\x01=CMD()` cannot bypass.
+    no_ctrl = CONTROL_CHAR_RE.sub("", raw_cell)
+    cleaned = no_ctrl.replace("|", "/").replace("\r", " ").replace("\n", " ").strip()
     if len(cleaned) > _MAX_CELL_CHARS:
-        cleaned = cleaned[:_MAX_CELL_CHARS]
+        raise DocumentParseError(
+            f"CSV cell exceeds maximum character limit ({_MAX_CELL_CHARS} chars)."
+        )
     if not cleaned:
         return "", False
-    if cleaned[0] in {"=", "+", "@", "\t"} or (
+    if cleaned[0] in {"=", "+", "@"} or (
         cleaned[0] == "-" and not _NUMERIC_SIGNED_RE.match(cleaned)
     ):
         return f"'{cleaned}", True
     return cleaned, False
+
+
+def _deduplicate_headers(raw_headers: list[str]) -> tuple[list[str], bool]:
+    seen_counts: dict[str, int] = {}
+    out: list[str] = []
+    formula_found = False
+    for idx, cell in enumerate(raw_headers, start=1):
+        safe_val, was_formula = _neutralize_cell(cell)
+        formula_found = formula_found or was_formula
+        base = safe_val or f"column_{idx}"
+        count = seen_counts.get(base, 0) + 1
+        seen_counts[base] = count
+        out.append(base if count == 1 else f"{base} ({count})")
+    return out, formula_found
 
 
 class CsvDocumentParser:
@@ -43,42 +61,39 @@ class CsvDocumentParser:
             raise DocumentParseError("CSV file must be valid UTF-8 encoded text.") from exc
 
         reader = csv.reader(io.StringIO(decoded))
+        flags: list[str] = []
+        formula_found = False
+        headers: list[str] | None = None
+        data_rows: list[list[str]] = []
+
         try:
-            raw_rows = list(reader)
+            for row_idx, raw_row in enumerate(reader, start=1):
+                if row_idx > _MAX_CSV_ROWS:
+                    raise DocumentParseError(
+                        f"CSV exceeds maximum allowed row limit ({_MAX_CSV_ROWS})."
+                    )
+                if headers is None:
+                    if not raw_row or len(raw_row) > _MAX_CSV_COLS:
+                        raise DocumentParseError("CSV column count is empty or exceeds limit.")
+                    headers, hdr_formula = _deduplicate_headers(raw_row)
+                    formula_found = formula_found or hdr_formula
+                    continue
+                if len(raw_row) > _MAX_CSV_COLS:
+                    raise DocumentParseError("CSV row exceeds maximum allowed columns.")
+                if not any(c.strip() for c in raw_row):
+                    continue
+                normalized_row: list[str] = []
+                for idx in range(len(headers)):
+                    val = raw_row[idx] if idx < len(raw_row) else ""
+                    safe_val, was_formula = _neutralize_cell(val)
+                    formula_found = formula_found or was_formula
+                    normalized_row.append(safe_val or "-")
+                data_rows.append(normalized_row)
         except csv.Error as exc:
             raise DocumentParseError("Malformed CSV structure.") from exc
 
-        if not raw_rows:
+        if headers is None:
             raise DocumentParseError("CSV file contains zero rows.")
-        if len(raw_rows) > _MAX_CSV_ROWS:
-            raise DocumentParseError(f"CSV exceeds maximum allowed row limit ({_MAX_CSV_ROWS}).")
-
-        flags: list[str] = []
-        formula_found = False
-
-        headers_raw = raw_rows[0]
-        if not headers_raw or len(headers_raw) > _MAX_CSV_COLS:
-            raise DocumentParseError("CSV column count is empty or exceeds limit.")
-        headers: list[str] = []
-        for cell in headers_raw:
-            safe_val, was_formula = _neutralize_cell(cell)
-            formula_found = formula_found or was_formula
-            headers.append(safe_val or "column")
-
-        data_rows: list[list[str]] = []
-        for raw_row in raw_rows[1:]:
-            if len(raw_row) > _MAX_CSV_COLS:
-                raise DocumentParseError("CSV row exceeds maximum allowed columns.")
-            if not any(c.strip() for c in raw_row):
-                continue
-            normalized_row: list[str] = []
-            for idx in range(len(headers)):
-                val = raw_row[idx] if idx < len(raw_row) else ""
-                safe_val, was_formula = _neutralize_cell(val)
-                formula_found = formula_found or was_formula
-                normalized_row.append(safe_val or "-")
-            data_rows.append(normalized_row)
-
         if not data_rows:
             raise DocumentParseError("CSV contains headers only and zero data rows.")
 

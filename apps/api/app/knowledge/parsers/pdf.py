@@ -72,26 +72,28 @@ def _strip_hidden_pdf_operators(page: Any) -> tuple[str, bool]:
     # If stream had explicit `3 Tr` (invisible render mode), strip inline invisible spans.
     if raw_contents and "3 Tr" in raw_contents:
         hidden_detected = True
-        invisible_literals = re.findall(
-            r"3\s+Tr[\s\S]{0,400}?\(([^)]{1,300})\)\s*Tj", raw_contents
-        )
-        for lit in invisible_literals:
-            if lit in candidate:
-                candidate = candidate.replace(lit, "")
+        for pattern in (
+            r"3\s+Tr[\s\S]{0,400}?\(([^)]{1,300})\)\s*Tj",
+            r"3\s+Tr[\s\S]{0,400}?\[\s*\(([^)]{1,300})\)",
+        ):
+            for lit in re.findall(pattern, raw_contents):
+                if lit in candidate:
+                    candidate = candidate.replace(lit, "")
 
     if raw_contents and (
         re.search(r"1(?:\.0+)?\s+1(?:\.0+)?\s+1(?:\.0+)?\s+rg", raw_contents)
         or re.search(r"1(?:\.0+)?\s+g\b", raw_contents)
     ):
-        white_literals = re.findall(
+        for pattern in (
             r"(?:1(?:\.0+)?\s+1(?:\.0+)?\s+1(?:\.0+)?\s+rg|1(?:\.0+)?\s+g)"
             r"[\s\S]{0,200}?\(([^)]{1,300})\)\s*Tj",
-            raw_contents,
-        )
-        for lit in white_literals:
-            hidden_detected = True
-            if lit in candidate:
-                candidate = candidate.replace(lit, "")
+            r"(?:1(?:\.0+)?\s+1(?:\.0+)?\s+1(?:\.0+)?\s+rg|1(?:\.0+)?\s+g)"
+            r"[\s\S]{0,200}?\[\s*\(([^)]{1,300})\)",
+        ):
+            for lit in re.findall(pattern, raw_contents):
+                hidden_detected = True
+                if lit in candidate:
+                    candidate = candidate.replace(lit, "")
 
     return candidate, hidden_detected
 

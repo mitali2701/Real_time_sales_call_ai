@@ -23,7 +23,9 @@ from app.core.jobs import jobs_router
 from app.core.tenancy import TenantContextMiddleware
 from app.deps import get_app_settings, get_request_id
 from app.errors import PROBLEM_BASE_URL, ProblemError, handle_problem_error, problem_response
+from app.knowledge.retrieval import make_embedding_post_processor_factory
 from app.knowledge.router import knowledge_router
+from app.knowledge.worker import KnowledgeWorker
 from app.orgs.router import invitations_router, org_auth_router, org_router, orgs_router
 from app.orgs.setup import setup_router
 
@@ -62,17 +64,30 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         engine = None
+        worker: KnowledgeWorker | None = None
         if resolved.database_url.strip():
             engine = create_async_db_engine(
                 resolved.database_url,
                 app_env=resolved.app_env,
                 echo=resolved.db_echo,
             )
+            session_factory = create_session_factory(engine)
             application.state.db_engine = engine
-            application.state.db_session_factory = create_session_factory(engine)
+            application.state.db_session_factory = session_factory
+            if resolved.kb_worker_enabled:
+                pp_factory = getattr(application.state, "kb_post_processor_factory", None)
+                worker = KnowledgeWorker(
+                    session_factory=session_factory,
+                    settings=resolved,
+                    post_processor_factory=pp_factory,
+                )
+                worker.start()
+                application.state.kb_worker = worker
         try:
             yield
         finally:
+            if worker is not None:
+                await worker.stop()
             if engine is not None:
                 await engine.dispose()
 
@@ -85,6 +100,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     application.state.email_sender = email_sender
+    application.state.kb_post_processor_factory = make_embedding_post_processor_factory(resolved)
     if settings is not None:
         application.dependency_overrides[get_app_settings] = lambda: resolved
 

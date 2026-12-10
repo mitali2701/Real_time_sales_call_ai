@@ -147,6 +147,57 @@ def test_cnv022_docx_and_csv_parser_safety_guards() -> None:
     assert "'+HYPERLINK" in table_text
     assert "| -250 |" in table_text
 
+    # Adversarial CSV: control-char + leading whitespace formula bypass & header deduplication.
+    tricky_csv = (
+        b"Item,Item,,Rate\n"
+        b"Sedan,\x01=EVIL(),\t  +SUM(1;2),-19.99\n"
+        b'SUV,"   -CMD(\'calc\')",,"  \t=1+1"\n'
+    )
+    parsed_tricky = CsvDocumentParser().parse(raw_bytes=tricky_csv, max_pages=100)
+    assert "csv_formulas_neutralized" in parsed_tricky.warning_flags
+    tricky_md = parsed_tricky.blocks[0].text
+    assert "| Item | Item (2) | column_3 | Rate |" in tricky_md
+    assert "'=EVIL()" in tricky_md
+    assert "'+SUM(1;2)" in tricky_md
+    assert "'-CMD" in tricky_md
+    assert "'=1+1" in tricky_md
+    assert "| -19.99 |" in tricky_md
+
+    # Oversized cell, row cap, embedded OLE/ActiveX, OLE rel, and duplicate entry fail cleanly.
+    with pytest.raises(DocumentParseError):
+        CsvDocumentParser().parse(raw_bytes=b"A,B\nx," + b"z" * 4500, max_pages=100)
+    with pytest.raises(DocumentParseError):
+        CsvDocumentParser().parse(raw_bytes=b"A\n" + b"v\n" * 5005, max_pages=100)
+    for bad_entry in (
+        {"word/embeddings/item1.xml": b"<ole/>"},
+        {"word/activex/control1.xml": b"<ocx/>"},
+        {
+            "word/_rels/document.xml.rels": (
+                b'<?xml version="1.0"?>'
+                b'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                b'<Relationship Id="rId9" '
+                b'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject"'
+                b' Target="embeddings/obj.dat"/></Relationships>'
+            )
+        },
+    ):
+        with pytest.raises(DocumentParseError):
+            DocxDocumentParser().parse(
+                raw_bytes=_build_minimal_docx(extra_entries=bad_entry), max_pages=100
+            )
+
+    dup_buf = io.BytesIO()
+    with zipfile.ZipFile(dup_buf, "w", zipfile.ZIP_DEFLATED) as dz:
+        doc_xml = (
+            b'<?xml version="1.0"?><w:document xmlns:w='
+            b'"http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+            b"<w:body><w:p><w:r><w:t>Hi</w:t></w:r></w:p></w:body></w:document>"
+        )
+        dz.writestr("word/document.xml", doc_xml)
+        dz.writestr("Word/Document.xml", doc_xml)
+    with pytest.raises(DocumentParseError):
+        DocxDocumentParser().parse(raw_bytes=dup_buf.getvalue(), max_pages=100)
+
 
 def test_cnv022_docx_and_csv_end_to_end_upload_indexing_and_retrieval(
     auth_harness: AuthTestHarness,

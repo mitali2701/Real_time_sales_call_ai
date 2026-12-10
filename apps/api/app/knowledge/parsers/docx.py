@@ -18,6 +18,15 @@ _MAX_COMPRESSION_RATIO = 100
 _DOCTYPE_ENTITY_RE = re.compile(rb"<!(?:DOCTYPE|ENTITY)\b", re.IGNORECASE)
 
 
+def _read_zip_member_bounded(zf: zipfile.ZipFile, name: str, remaining_budget: int) -> bytes:
+    """Read compressed member strictly bounded against spoofed central-directory sizes."""
+    with zf.open(name, "r") as stream:
+        data = stream.read(remaining_budget + 1)
+    if len(data) > remaining_budget:
+        raise DocumentParseError("DOCX uncompressed content exceeds size limit.")
+    return data
+
+
 def _assert_safe_xml_bytes(xml_bytes: bytes) -> None:
     if _DOCTYPE_ENTITY_RE.search(xml_bytes):
         raise DocumentParseError("XML DTD or entity declarations are not permitted inside DOCX.")
@@ -94,15 +103,22 @@ class DocxDocumentParser:
 
             total_uncompressed = 0
             has_document_xml = False
+            seen_entries: set[str] = set()
             for info in infos:
-                name_lower = info.filename.lower()
-                if ".." in info.filename or info.filename.startswith(("/", "\\")):
+                name = info.filename
+                name_lower = name.lower()
+                if name_lower in seen_entries:
+                    raise DocumentParseError("Duplicate archive entries are not permitted in DOCX.")
+                seen_entries.add(name_lower)
+                if ".." in name or "\\" in name or name.startswith("/"):
                     raise DocumentParseError("Unsafe archive path inside DOCX.")
                 if (
                     "vbaproject" in name_lower
+                    or "vbadata" in name_lower
+                    or name_lower.startswith(("embeddings/", "activex/"))
                     or "/embeddings/" in name_lower
                     or "/activex/" in name_lower
-                    or name_lower.endswith(".bin")
+                    or name_lower.endswith((".bin", ".docm", ".ole"))
                 ):
                     raise DocumentParseError(
                         "Macro-enabled or embedded OLE objects are not permitted in DOCX."
@@ -110,7 +126,7 @@ class DocxDocumentParser:
                 total_uncompressed += max(0, info.file_size)
                 if total_uncompressed > _MAX_UNCOMPRESSED_BYTES:
                     raise DocumentParseError("DOCX uncompressed content exceeds size limit.")
-                if info.filename == "word/document.xml":
+                if name == "word/document.xml":
                     has_document_xml = True
 
             ratio = total_uncompressed / max(1, len(raw_bytes))
@@ -119,21 +135,28 @@ class DocxDocumentParser:
             if not has_document_xml:
                 raise DocumentParseError("DOCX archive is missing word/document.xml.")
 
-            # Inspect relationships purely to detect/flag external hyperlinks without fetching.
+            budget = _MAX_UNCOMPRESSED_BYTES
+            # Inspect relationships purely to detect/flag external links or reject OLE objects.
             for info in infos:
                 if info.filename.startswith("word/_rels/") and info.filename.endswith(".rels"):
-                    rels_bytes = zf.read(info.filename)
+                    rels_bytes = _read_zip_member_bounded(zf, info.filename, budget)
+                    budget -= len(rels_bytes)
                     _assert_safe_xml_bytes(rels_bytes)
                     try:
                         rels_root = ET.fromstring(rels_bytes)  # noqa: S314
                     except ET.ParseError as exc:
                         raise DocumentParseError("Malformed DOCX relationship XML.") from exc
                     for rel in rels_root:
+                        rel_type = (rel.attrib.get("Type") or "").lower()
+                        if "oleobject" in rel_type or "vbaproject" in rel_type:
+                            raise DocumentParseError(
+                                "Embedded OLE objects or VBA relationships are not permitted."
+                            )
                         if (rel.attrib.get("TargetMode") or "").lower() == "external":
                             if "external_links_ignored" not in flags:
                                 flags.append("external_links_ignored")
 
-            doc_bytes = zf.read("word/document.xml")
+            doc_bytes = _read_zip_member_bounded(zf, "word/document.xml", budget)
 
         _assert_safe_xml_bytes(doc_bytes)
         try:

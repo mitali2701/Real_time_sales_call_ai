@@ -926,6 +926,14 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
         offersList.push(off);
         return jsonResponse(off, 201);
       }
+      if (url.endsWith("/api/v1/offers/off-1") && method === "PATCH") {
+        offersList[0] = { ...offersList[0], is_active: false, is_currently_valid: false };
+        return jsonResponse(offersList[0], 200);
+      }
+      if (url.endsWith("/api/v1/products/prod-1") && method === "DELETE") {
+        productsList.splice(0, productsList.length);
+        return emptyResponse(204);
+      }
       return jsonResponse({}, 404);
     });
 
@@ -951,6 +959,14 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
     await user.type(screen.getByLabelText("Offer title"), "EV Launch Bonus");
     await user.click(screen.getByRole("button", { name: /Create offer/i }));
     expect(await screen.findByText("EV Launch Bonus")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Pause offer/i }));
+    expect(await screen.findByRole("button", { name: /Activate offer/i })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^Delete$/i }));
+    await screen.findByText(/Confirm Product Deletion/i);
+    await user.click(screen.getByRole("button", { name: /Confirm Delete/i }));
+    await waitFor(() => expect(screen.queryByText("Ioniq 5")).not.toBeInTheDocument());
   });
 
   it("renders 7-step Onboarding Wizard, enforces typed cloud confirmation, and resumes state (CNV-017 / AC-05 / F-09)", async () => {
@@ -960,6 +976,7 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
     let templateSlug = "general";
     let cloudOptIn = false;
     let transcriptDays = 365;
+    let createdWizProdAttrs: Record<string, unknown> | null = null;
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = typeof input === "string" ? input : input.toString();
@@ -968,9 +985,9 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
       if (url.endsWith("/api/v1/me") && method === "GET") {
         return jsonResponse({
           user_id: "u-wiz",
-          email: "owner@convora.ai",
+          email: "admin@convora.ai",
           active_org_id: "org-wiz",
-          role: "owner",
+          role: "admin",
           csrf_token: "csrf-wiz",
           email_verified_at: "2026-01-01T00:00:00Z",
           expires_at: "2026-12-30T00:00:00Z",
@@ -984,12 +1001,34 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
             industry: templateSlug,
             plan: "free",
             status: "active",
-            role: "owner",
+            role: "admin",
             membership_status: "active",
             created_at: "2026-12-01T00:00:00Z",
             updated_at: "2026-12-01T00:00:00Z",
           },
         ]);
+      }
+      if (url.endsWith("/api/v1/org/template") && method === "GET") {
+        const schema = {
+          type: "object",
+          properties: {
+            make: { type: "string", title: "Make" },
+            fuel: { type: "string", title: "Fuel Type", enum: ["petrol", "ev"] },
+          },
+          required: ["make", "fuel"],
+        };
+        return jsonResponse({
+          org_id: "org-wiz",
+          template_slug: templateSlug,
+          template_version: "1.0.0",
+          latest_available_version: "1.0.0",
+          upgrade_available: false,
+          template_snapshot: { name: "Car Showroom", slug: templateSlug, support_class: "class_a", product_schema: schema, intents: [], entity_types: [], pipeline_stages: [], disclaimers: [] },
+          effective_template: { name: "Car Showroom", slug: templateSlug, support_class: "class_a", product_schema: schema, intents: [], entity_types: [], pipeline_stages: [], disclaimers: [] },
+          effective_product_schema: schema,
+          custom_overrides: {},
+          updated_at: "2026-12-01T00:00:00Z",
+        });
       }
       if (url.endsWith("/api/v1/industry-templates") && method === "GET") {
         return jsonResponse([
@@ -1018,6 +1057,28 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
       }
       if (url.includes("/api/v1/products") && method === "GET") {
         return jsonResponse({ items: [], total: 0, limit: 5, offset: 0 });
+      }
+      if (url.endsWith("/api/v1/products") && method === "POST") {
+        const parsed = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        createdWizProdAttrs = (parsed.attributes ?? {}) as Record<string, unknown>;
+        return jsonResponse(
+          {
+            id: "wiz-prod-1",
+            org_id: "org-wiz",
+            kind: "product",
+            sku: parsed.sku,
+            name: parsed.name,
+            description: "",
+            attributes: createdWizProdAttrs,
+            price: parsed.price,
+            currency: "USD",
+            status: "active",
+            created_by: "u-wiz",
+            created_at: "2026-12-01T00:00:00Z",
+            updated_at: "2026-12-01T00:00:00Z",
+          },
+          201,
+        );
       }
       if (url.endsWith("/api/v1/knowledge/documents") && method === "GET") {
         return jsonResponse([]);
@@ -1143,6 +1204,17 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
     await user.click(screen.getByRole("button", { name: /Save & Continue/i }));
 
     await screen.findByRole("heading", { name: /Step 2 — Business Profile/i });
+    await user.click(screen.getByRole("button", { name: /Step 3/i }));
+    await screen.findByRole("heading", { name: /Step 3 — Products/i });
+    await user.type(screen.getByLabelText("SKU"), "WIZ-EV-1");
+    await user.type(screen.getByLabelText("Product / Service Name"), "Ioniq 6");
+    await user.type(screen.getByLabelText("Make *"), "Hyundai");
+    await user.selectOptions(screen.getByLabelText("Fuel Type *"), "ev");
+    await user.click(screen.getByRole("button", { name: /Quick Add Item/i }));
+    await waitFor(() => {
+      expect(createdWizProdAttrs).toEqual({ make: "Hyundai", fuel: "ev" });
+    });
+
     await user.click(screen.getByRole("button", { name: /Step 6/i }));
     await screen.findByRole("heading", { name: /Step 6 — AI Assistant/i });
 

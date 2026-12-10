@@ -6,13 +6,14 @@ import asyncio
 import os
 import secrets
 import uuid
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import pytest
 from fastapi import Request
 from fastapi.testclient import TestClient
-from sqlalchemy import event, select, text
+from sqlalchemy import event, select, text, update
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
@@ -34,6 +35,7 @@ from app.knowledge.repository import SqlKnowledgeRepository
 from app.knowledge.router import get_file_storage_backend
 from app.knowledge.service import KnowledgeIngestionService
 from app.knowledge.storage import LocalFileStorageBackend
+from app.knowledge.worker import KnowledgeWorker
 from app.main import create_app
 
 
@@ -196,6 +198,90 @@ def test_cnv019_postgres_rls_skip_locked_and_atomic_version_swap(tmp_path: Path)
                             (await s.execute(select(KnowledgeDocument.org_id))).scalars().all()
                         )
                         assert docs_b == [org_b]
+
+                    # Concurrent SKIP LOCKED workers + KnowledgeWorker lifecycle + stale recovery.
+                    c_up_1 = client_a.post(
+                        "/api/v1/knowledge/documents",
+                        files={"file": ("conc1.txt", b"Concurrent worker item one.", "text/plain")},
+                        data={"title": "Concurrent Job 1", "kind": "faq"},
+                        headers={"X-CSRF-Token": csrf_a, "Origin": "https://testserver"},
+                    )
+                    c_up_2 = client_b.post(
+                        "/api/v1/knowledge/documents",
+                        files={"file": ("conc2.txt", b"Concurrent worker item two.", "text/plain")},
+                        data={"title": "Concurrent Job 2", "kind": "faq"},
+                        headers={"X-CSRF-Token": csrf_b, "Origin": "https://testserver"},
+                    )
+                    assert c_up_1.status_code == 201 and c_up_2.status_code == 201
+                    job_c1 = uuid.UUID(c_up_1.json()["job"]["id"])
+                    job_c2 = uuid.UUID(c_up_2.json()["job"]["id"])
+
+                    w1 = KnowledgeWorker(
+                        session_factory=factory,
+                        settings=settings,
+                        storage=storage,
+                        worker_id="pg-concurrent-1",
+                        batch_limit=1,
+                    )
+                    w2 = KnowledgeWorker(
+                        session_factory=factory,
+                        settings=settings,
+                        storage=storage,
+                        worker_id="pg-concurrent-2",
+                        batch_limit=1,
+                    )
+                    r1, r2 = await asyncio.gather(w1.run_once(), w2.run_once())
+                    assert r1 + r2 >= 2
+                    assert client_a.get(f"/api/v1/jobs/{job_c1}").json()["state"] == "succeeded"
+                    assert client_b.get(f"/api/v1/jobs/{job_c2}").json()["state"] == "succeeded"
+
+                    # Stale crashed running job recovered cleanly when attempts < max_attempts.
+                    async with tenant_session_scope(factory, org_a) as s:
+                        jobs_repo = SqlJobQueueRepository(s)
+                        stale_time = datetime.now(UTC) - timedelta(minutes=20)
+                        stale_job = await jobs_repo.enqueue_job(
+                            org_id=org_a,
+                            job_type="knowledge.ingest_version",
+                            resource_type="document_version",
+                            resource_id=uuid.UUID(c_up_1.json()["version"]["id"]),
+                            payload={
+                                "document_id": c_up_1.json()["document"]["id"],
+                                "version_id": c_up_1.json()["version"]["id"],
+                                "extension": "txt",
+                            },
+                            max_attempts=2,
+                            now=stale_time,
+                        )
+                        await s.execute(
+                            update(BackgroundJob)
+                            .where(BackgroundJob.id == stale_job.id)
+                            .values(
+                                state="running",
+                                attempts=1,
+                                locked_at=stale_time,
+                                locked_by="dead-worker",
+                            )
+                        )
+                        await s.commit()
+
+                    w_rec = KnowledgeWorker(
+                        session_factory=factory,
+                        settings=settings,
+                        storage=storage,
+                        worker_id="pg-recovery",
+                        batch_limit=5,
+                    )
+                    w_rec.start()
+                    try:
+                        for _ in range(20):
+                            polled = client_a.get(f"/api/v1/jobs/{stale_job.id}").json()
+                            if polled["state"] == "succeeded":
+                                break
+                            await asyncio.sleep(0.1)
+                    finally:
+                        await w_rec.stop()
+                    final_stale = client_a.get(f"/api/v1/jobs/{stale_job.id}").json()
+                    assert final_stale["state"] == "succeeded"
                 finally:
                     await engine.dispose()
 
