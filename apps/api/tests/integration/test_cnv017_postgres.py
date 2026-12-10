@@ -13,13 +13,14 @@ from fastapi import Request
 from fastapi.testclient import TestClient
 from sqlalchemy import event, select, text
 from sqlalchemy.engine import Connection
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from app.auth.email import ConsoleEmailSink
 from app.auth.security import PasswordService
 from app.config import Settings
 from app.core.db import clear_tenant_context, create_session_factory, session_scope
-from app.core.models import Branch, RetentionPolicy
+from app.core.models import Branch, KnowledgeDocument, RetentionPolicy
 from app.core.tenancy import tenant_session_scope
 from app.deps import get_db_session
 from app.main import create_app
@@ -95,14 +96,13 @@ def test_cnv017_postgres_onboarding_branches_and_retention_rls() -> None:
         org_a = uuid.UUID(login_a.json()["active_org_id"])
         headers_a = {"X-CSRF-Token": csrf_a, "Origin": "https://testserver"}
 
-        assert (
-            client_a.post(
-                "/api/v1/org/branches",
-                json={"name": f"Main Branch {pid}", "city": "Mumbai"},
-                headers=headers_a,
-            ).status_code
-            == 201
+        branch_res = client_a.post(
+            "/api/v1/org/branches",
+            json={"name": f"Main Branch {pid}", "city": "Mumbai"},
+            headers=headers_a,
         )
+        assert branch_res.status_code == 201
+        branch_a_id = uuid.UUID(branch_res.json()["id"])
         assert (
             client_a.put(
                 "/api/v1/org/setup",
@@ -161,6 +161,20 @@ def test_cnv017_postgres_onboarding_branches_and_retention_rls() -> None:
                         assert (
                             await s.execute(select(RetentionPolicy.org_id))
                         ).scalars().all() == []
+
+                    # B-13: Cross-tenant branch_id FK attempt from org_b -> org_a Branch must fail.
+                    with pytest.raises(DBAPIError):
+                        async with tenant_session_scope(factory, org_b) as s:
+                            s.add(
+                                KnowledgeDocument(
+                                    org_id=org_b,
+                                    title="Cross-Tenant Branch FK Attempt",
+                                    kind="faq",
+                                    language="en",
+                                    branch_id=branch_a_id,
+                                )
+                            )
+                            await s.flush()
                 finally:
                     await engine.dispose()
 

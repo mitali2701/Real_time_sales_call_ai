@@ -646,6 +646,11 @@ class KnowledgeDocument(Base):
     __tablename__ = "knowledge_documents"
     __table_args__ = (
         UniqueConstraint("org_id", "id", name="uq_knowledge_documents_org_id_id"),
+        ForeignKeyConstraint(
+            ["org_id", "branch_id"],
+            ["branches.org_id", "branches.id"],
+            name="fk_kdocs_org_branch_branches",
+        ),
         CheckConstraint(
             "kind IN ('faq', 'policy', 'catalog', 'manual')",
             name="kind_valid",
@@ -773,6 +778,11 @@ class DocumentChunk(Base):
             ["document_versions.org_id", "document_versions.id"],
             name="fk_doc_chunks_org_ver",
             ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["org_id", "branch_id"],
+            ["branches.org_id", "branches.id"],
+            name="fk_dchunks_org_branch_branches",
         ),
         CheckConstraint("chunk_index >= 0", name="chunk_index_non_negative"),
         CheckConstraint("token_count >= 0", name="token_count_non_negative"),
