@@ -12,9 +12,11 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Identity,
     Index,
     Integer,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -477,6 +479,120 @@ class OrganizationSettings(Base):
     )
     setup_state: Mapped[dict[str, Any]] = mapped_column(
         JSONB, nullable=False, server_default=text("'{\"completed_steps\": []}'::jsonb")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class Product(Base):
+    """Authoritative tenant-scoped product or service catalogue entry (Section 11.3, CNV-018)."""
+
+    __tablename__ = "products"
+    __table_args__ = (
+        UniqueConstraint("org_id", "sku", name="uq_products_org_id_sku"),
+        UniqueConstraint("org_id", "id", name="uq_products_org_id_id"),
+        CheckConstraint("kind IN ('product', 'service')", name="kind_valid"),
+        CheckConstraint("status IN ('active', 'draft', 'archived')", name="status_valid"),
+        CheckConstraint("price >= 0", name="price_non_negative"),
+        Index("ix_products_org_created", "org_id", "created_at"),
+        Index("ix_products_org_status", "org_id", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    kind: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="product", server_default=text("'product'")
+    )
+    sku: Mapped[str] = mapped_column(String(64), nullable=False)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    description: Mapped[str] = mapped_column(
+        Text, nullable=False, default="", server_default=text("''")
+    )
+    attributes: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    price: Mapped[Any] = mapped_column(Numeric(12, 2), nullable=False)
+    currency: Mapped[str] = mapped_column(
+        String(3), nullable=False, default="USD", server_default=text("'USD'")
+    )
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="active", server_default=text("'active'")
+    )
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class Offer(Base):
+    """Time-bound discount or pricing rule scoped to an org and optional product (CNV-018)."""
+
+    __tablename__ = "offers"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["org_id", "product_id"],
+            ["products.org_id", "products.id"],
+            name="fk_offers_org_product_products",
+            ondelete="CASCADE",
+        ),
+        CheckConstraint(
+            "discount_type IN ('percent', 'fixed_amount', 'bundle')",
+            name="discount_type_valid",
+        ),
+        CheckConstraint("discount_value >= 0", name="discount_value_non_negative"),
+        CheckConstraint(
+            "discount_type <> 'percent' OR discount_value <= 100",
+            name="percent_lte_100",
+        ),
+        CheckConstraint("valid_until > valid_from", name="valid_window_ordered"),
+        Index("ix_offers_org_window", "org_id", "valid_from", "valid_until"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    product_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    description: Mapped[str] = mapped_column(
+        Text, nullable=False, default="", server_default=text("''")
+    )
+    discount_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    discount_value: Mapped[Any] = mapped_column(Numeric(12, 2), nullable=False)
+    valid_from: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    valid_until: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    conditions: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()

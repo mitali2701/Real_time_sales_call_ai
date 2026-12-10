@@ -30,7 +30,7 @@ from app.core.db import (
     session_scope,
     set_tenant_context,
 )
-from app.core.models import AuditLog, Invitation
+from app.core.models import AuditLog, Invitation, Offer, Product
 from app.core.tenancy import (
     TENANT_TABLE_CATALOGUE,
     TENANT_TABLE_NAMES,
@@ -192,6 +192,30 @@ def test_cnv012_postgres_catalogue_rls_and_pool_reset() -> None:
                 await seed_default_org_settings_row(
                     s, org_id=org_a, industry="general", now=now
                 )
+                prod_a = Product(
+                    id=uuid.uuid4(),
+                    org_id=org_a,
+                    kind="product",
+                    sku=f"RLS-A-{pid}",
+                    name="RLS Product A",
+                    price=100,
+                    currency="USD",
+                    status="active",
+                    created_by=user_a,
+                )
+                s.add(prod_a)
+                await s.flush()
+                s.add(
+                    Offer(
+                        org_id=org_a,
+                        product_id=prod_a.id,
+                        title="RLS Offer A",
+                        discount_type="percent",
+                        discount_value=10,
+                        valid_from=now - timedelta(days=1),
+                        valid_until=now + timedelta(days=7),
+                    )
+                )
                 await s.flush()
 
                 await set_tenant_context(s, org_b)
@@ -228,6 +252,30 @@ def test_cnv012_postgres_catalogue_rls_and_pool_reset() -> None:
                 )
                 await seed_default_org_settings_row(
                     s, org_id=org_b, industry="car_showroom", now=now
+                )
+                prod_b = Product(
+                    id=uuid.uuid4(),
+                    org_id=org_b,
+                    kind="product",
+                    sku=f"RLS-B-{pid}",
+                    name="RLS Product B",
+                    price=200,
+                    currency="USD",
+                    status="active",
+                    created_by=user_b,
+                )
+                s.add(prod_b)
+                await s.flush()
+                s.add(
+                    Offer(
+                        org_id=org_b,
+                        product_id=prod_b.id,
+                        title="RLS Offer B",
+                        discount_type="fixed_amount",
+                        discount_value=25,
+                        valid_from=now - timedelta(days=1),
+                        valid_until=now + timedelta(days=7),
+                    )
                 )
                 await s.commit()
 

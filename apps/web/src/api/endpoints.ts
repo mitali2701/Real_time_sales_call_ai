@@ -17,6 +17,9 @@ import type {
   MfaEnrollOut,
   MfaRecoveryCodesOut,
   MfaStatusOut,
+  OfferCreateIn,
+  OfferOut,
+  OfferUpdateIn,
   OrgCreateIn,
   OrgMembershipSummaryOut,
   OrgOut,
@@ -25,6 +28,13 @@ import type {
   OrgUpdateIn,
   PasswordResetConfirmIn,
   PasswordResetRequestIn,
+  ProductCreateIn,
+  ProductKind,
+  ProductOut,
+  ProductPageOut,
+  ProductSort,
+  ProductStatus,
+  ProductUpdateIn,
   RegisterIn,
   SessionOut,
 } from "./types";
@@ -218,4 +228,56 @@ export async function applyOrgTemplate(payload: OrgTemplateApplyIn): Promise<Org
     body: payload,
   });
 }
+
+export async function listProducts(params?: {
+  q?: string;
+  kind?: ProductKind;
+  status?: ProductStatus;
+  sort?: ProductSort;
+  limit?: number;
+  offset?: number;
+}): Promise<ProductPageOut> {
+  return apiRequest<ProductPageOut>("/products", { method: "GET", query: params });
+}
+
+export async function createProduct(payload: ProductCreateIn): Promise<ProductOut> {
+  return apiRequest<ProductOut>("/products", { method: "POST", body: payload });
+}
+
+export async function updateProduct(
+  productId: string,
+  payload: ProductUpdateIn,
+): Promise<ProductOut> {
+  return apiRequest<ProductOut>(`/products/${encodeURIComponent(productId)}`, {
+    method: "PATCH",
+    body: payload,
+  });
+}
+
+export async function deleteProduct(productId: string): Promise<void> {
+  await apiRequest<void>(`/products/${encodeURIComponent(productId)}`, { method: "DELETE" });
+}
+
+export async function listOffers(params?: {
+  product_id?: string;
+  active_only?: boolean;
+}): Promise<OfferOut[]> {
+  return apiRequest<OfferOut[]>("/offers", { method: "GET", query: params });
+}
+
+export async function createOffer(payload: OfferCreateIn): Promise<OfferOut> {
+  return apiRequest<OfferOut>("/offers", { method: "POST", body: payload });
+}
+
+export async function updateOffer(offerId: string, payload: OfferUpdateIn): Promise<OfferOut> {
+  return apiRequest<OfferOut>(`/offers/${encodeURIComponent(offerId)}`, {
+    method: "PATCH",
+    body: payload,
+  });
+}
+
+export async function deleteOffer(offerId: string): Promise<void> {
+  await apiRequest<void>(`/offers/${encodeURIComponent(offerId)}`, { method: "DELETE" });
+}
+
 

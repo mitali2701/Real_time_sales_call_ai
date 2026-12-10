@@ -265,3 +265,94 @@ export interface OrgTemplateStateOut {
   updated_at: string;
 }
 
+export type ProductKind = "product" | "service";
+export type ProductStatus = "active" | "draft" | "archived";
+export type DiscountType = "percent" | "fixed_amount" | "bundle";
+export type ProductSort = "newest" | "name_asc" | "price_asc" | "price_desc";
+
+export interface ProductCreateIn {
+  kind: ProductKind;
+  sku: string;
+  name: string;
+  description?: string;
+  attributes: Record<string, unknown>;
+  price: number;
+  currency?: string;
+  status?: ProductStatus;
+}
+
+export interface ProductUpdateIn {
+  kind?: ProductKind;
+  sku?: string;
+  name?: string;
+  description?: string;
+  attributes?: Record<string, unknown>;
+  price?: number;
+  currency?: string;
+  status?: ProductStatus;
+}
+
+export interface ProductOut {
+  id: string;
+  org_id: string;
+  kind: ProductKind;
+  sku: string;
+  name: string;
+  description: string;
+  attributes: Record<string, unknown>;
+  price: number;
+  currency: string;
+  status: ProductStatus;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProductPageOut {
+  items: ProductOut[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface OfferCreateIn {
+  product_id?: string | null;
+  title: string;
+  description?: string;
+  discount_type: DiscountType;
+  discount_value: number;
+  valid_from: string;
+  valid_until: string;
+  conditions?: Record<string, unknown>;
+  is_active?: boolean;
+}
+
+export interface OfferUpdateIn {
+  title?: string;
+  description?: string;
+  discount_type?: DiscountType;
+  discount_value?: number;
+  valid_from?: string;
+  valid_until?: string;
+  conditions?: Record<string, unknown>;
+  is_active?: boolean;
+}
+
+export interface OfferOut {
+  id: string;
+  org_id: string;
+  product_id: string | null;
+  title: string;
+  description: string;
+  discount_type: DiscountType;
+  discount_value: number;
+  valid_from: string;
+  valid_until: string;
+  conditions: Record<string, unknown>;
+  is_active: boolean;
+  is_currently_valid: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+

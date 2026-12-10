@@ -7,6 +7,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -17,6 +18,13 @@ from app.auth.mfa import MfaCredentialRecord, get_mfa_repository
 from app.auth.repository import AuditEventInput, SessionRecord, UserRecord
 from app.auth.router import get_auth_repository
 from app.auth.security import PasswordService
+from app.business.products import (
+    DuplicateSkuError,
+    OfferRecord,
+    ProductRecord,
+    ProductSort,
+    get_catalog_repository,
+)
 from app.business.templates.catalogue import (
     CANONICAL_TEMPLATES,
     build_default_org_settings_payload,
@@ -281,6 +289,8 @@ class InMemoryAuthRepository:
     sessions: dict[uuid.UUID, SessionRecord] = field(default_factory=dict)
     mfa_credentials: dict[uuid.UUID, MfaCredentialRecord] = field(default_factory=dict)
     org_settings: dict[uuid.UUID, OrgSettingsRecord] = field(default_factory=dict)
+    products: dict[uuid.UUID, ProductRecord] = field(default_factory=dict)
+    offers: dict[uuid.UUID, OfferRecord] = field(default_factory=dict)
     audit_logs: list[AuditEventInput] = field(default_factory=list)
     commits: int = 0
 
@@ -1255,6 +1265,227 @@ class InMemoryTemplateRepository:
         self._auth.commits += 1
 
 
+class InMemoryCatalogRepository:
+    """In-memory CatalogRepository enforcing tenant scoping & unique SKUs for tests."""
+
+    def __init__(self, auth_repo: InMemoryAuthRepository) -> None:
+        self._auth = auth_repo
+
+    async def list_products(
+        self,
+        *,
+        org_id: uuid.UUID,
+        q: str | None,
+        kind: str | None,
+        status_filter: str | None,
+        sort: ProductSort,
+        limit: int,
+        offset: int,
+    ) -> tuple[list[ProductRecord], int]:
+        rows = [p for p in self._auth.products.values() if p.org_id == org_id]
+        if q and q.strip():
+            term = q.strip().lower()
+            rows = [
+                p
+                for p in rows
+                if term in p.name.lower() or term in p.sku.lower() or term in p.description.lower()
+            ]
+        if kind is not None:
+            rows = [p for p in rows if p.kind == kind]
+        if status_filter is not None:
+            rows = [p for p in rows if p.status == status_filter]
+        if sort == "name_asc":
+            rows.sort(key=lambda p: p.name.lower())
+        elif sort == "price_asc":
+            rows.sort(key=lambda p: p.price)
+        elif sort == "price_desc":
+            rows.sort(key=lambda p: p.price, reverse=True)
+        else:
+            rows.sort(key=lambda p: (p.created_at, p.id), reverse=True)
+        total = len(rows)
+        return rows[offset : offset + limit], total
+
+    async def get_product(self, org_id: uuid.UUID, product_id: uuid.UUID) -> ProductRecord | None:
+        rec = self._auth.products.get(product_id)
+        if rec is None or rec.org_id != org_id:
+            return None
+        return rec
+
+    async def get_product_by_sku(self, org_id: uuid.UUID, sku: str) -> ProductRecord | None:
+        for rec in self._auth.products.values():
+            if rec.org_id == org_id and rec.sku == sku:
+                return rec
+        return None
+
+    async def create_product(
+        self,
+        *,
+        org_id: uuid.UUID,
+        kind: str,
+        sku: str,
+        name: str,
+        description: str,
+        attributes: dict[str, Any],
+        price: Decimal,
+        currency: str,
+        product_status: str,
+        created_by: uuid.UUID,
+        now: datetime,
+    ) -> ProductRecord:
+        if await self.get_product_by_sku(org_id, sku) is not None:
+            raise DuplicateSkuError(sku)
+        rec = ProductRecord(
+            id=uuid.uuid4(),
+            org_id=org_id,
+            kind=kind,
+            sku=sku,
+            name=name,
+            description=description,
+            attributes=dict(attributes),
+            price=price,
+            currency=currency,
+            status=product_status,
+            created_by=created_by,
+            created_at=now,
+            updated_at=now,
+        )
+        self._auth.products[rec.id] = rec
+        return rec
+
+    async def update_product(
+        self,
+        *,
+        org_id: uuid.UUID,
+        product_id: uuid.UUID,
+        fields: dict[str, Any],
+        now: datetime,
+    ) -> ProductRecord | None:
+        rec = await self.get_product(org_id, product_id)
+        if rec is None:
+            return None
+        new_sku = fields.get("sku", rec.sku)
+        if new_sku != rec.sku and await self.get_product_by_sku(org_id, new_sku) is not None:
+            raise DuplicateSkuError(new_sku)
+        updated = replace(
+            rec,
+            kind=fields.get("kind", rec.kind),
+            sku=new_sku,
+            name=fields.get("name", rec.name),
+            description=fields.get("description", rec.description),
+            attributes=dict(fields.get("attributes", rec.attributes)),
+            price=fields.get("price", rec.price),
+            currency=fields.get("currency", rec.currency),
+            status=fields.get("status", rec.status),
+            updated_at=now,
+        )
+        self._auth.products[product_id] = updated
+        return updated
+
+    async def delete_product(self, org_id: uuid.UUID, product_id: uuid.UUID) -> bool:
+        rec = await self.get_product(org_id, product_id)
+        if rec is None:
+            return False
+        del self._auth.products[product_id]
+        for offer_id, offer in list(self._auth.offers.items()):
+            if offer.org_id == org_id and offer.product_id == product_id:
+                del self._auth.offers[offer_id]
+        return True
+
+    async def list_offers(
+        self,
+        *,
+        org_id: uuid.UUID,
+        product_id: uuid.UUID | None,
+        active_only: bool,
+        now: datetime,
+    ) -> list[OfferRecord]:
+        rows = [o for o in self._auth.offers.values() if o.org_id == org_id]
+        if product_id is not None:
+            rows = [o for o in rows if o.product_id == product_id]
+        if active_only:
+            rows = [o for o in rows if o.is_active and o.valid_from <= now < o.valid_until]
+        rows.sort(key=lambda o: (o.valid_until, o.created_at), reverse=True)
+        return rows
+
+    async def get_offer(self, org_id: uuid.UUID, offer_id: uuid.UUID) -> OfferRecord | None:
+        rec = self._auth.offers.get(offer_id)
+        if rec is None or rec.org_id != org_id:
+            return None
+        return rec
+
+    async def create_offer(
+        self,
+        *,
+        org_id: uuid.UUID,
+        product_id: uuid.UUID | None,
+        title: str,
+        description: str,
+        discount_type: str,
+        discount_value: Decimal,
+        valid_from: datetime,
+        valid_until: datetime,
+        conditions: dict[str, Any],
+        is_active: bool,
+        now: datetime,
+    ) -> OfferRecord:
+        rec = OfferRecord(
+            id=uuid.uuid4(),
+            org_id=org_id,
+            product_id=product_id,
+            title=title,
+            description=description,
+            discount_type=discount_type,
+            discount_value=discount_value,
+            valid_from=valid_from,
+            valid_until=valid_until,
+            conditions=dict(conditions),
+            is_active=is_active,
+            created_at=now,
+            updated_at=now,
+        )
+        self._auth.offers[rec.id] = rec
+        return rec
+
+    async def update_offer(
+        self,
+        *,
+        org_id: uuid.UUID,
+        offer_id: uuid.UUID,
+        fields: dict[str, Any],
+        now: datetime,
+    ) -> OfferRecord | None:
+        rec = await self.get_offer(org_id, offer_id)
+        if rec is None:
+            return None
+        updated = replace(
+            rec,
+            title=fields.get("title", rec.title),
+            description=fields.get("description", rec.description),
+            discount_type=fields.get("discount_type", rec.discount_type),
+            discount_value=fields.get("discount_value", rec.discount_value),
+            valid_from=fields.get("valid_from", rec.valid_from),
+            valid_until=fields.get("valid_until", rec.valid_until),
+            conditions=dict(fields.get("conditions", rec.conditions)),
+            is_active=fields.get("is_active", rec.is_active),
+            updated_at=now,
+        )
+        self._auth.offers[offer_id] = updated
+        return updated
+
+    async def delete_offer(self, org_id: uuid.UUID, offer_id: uuid.UUID) -> bool:
+        rec = await self.get_offer(org_id, offer_id)
+        if rec is None:
+            return False
+        del self._auth.offers[offer_id]
+        return True
+
+    async def record_audit_event(self, event: AuditEventInput) -> None:
+        self._auth.audit_logs.append(event)
+
+    async def commit(self) -> None:
+        self._auth.commits += 1
+
+
 @dataclass
 class StubClock:
     """Mutable UTC test clock avoiding flaky real-time sleeps in rate-limit tests."""
@@ -1287,6 +1518,7 @@ class AuthTestHarness:
     audit_repo: InMemoryAuditRepository
     mfa_repo: InMemoryMfaRepository
     template_repo: InMemoryTemplateRepository
+    catalog_repo: InMemoryCatalogRepository
 
     def new_client(self, *, cookies: dict[str, str] | None = None) -> TestClient:
         """Create a separate HTTPS TestClient sharing app state and repos cleanly."""
@@ -1317,6 +1549,7 @@ def auth_harness() -> AuthTestHarness:
     audit_repo = InMemoryAuditRepository(repo)
     mfa_repo = InMemoryMfaRepository(repo)
     template_repo = InMemoryTemplateRepository(repo)
+    catalog_repo = InMemoryCatalogRepository(repo)
     rate_limits = InMemoryRateLimitBackend()
     email_sink = ConsoleEmailSink()
     password_service = PasswordService(time_cost=2, memory_cost=19456, parallelism=1)
@@ -1332,6 +1565,7 @@ def auth_harness() -> AuthTestHarness:
     app.dependency_overrides[get_audit_repository] = lambda: audit_repo
     app.dependency_overrides[get_mfa_repository] = lambda: mfa_repo
     app.dependency_overrides[get_template_repository] = lambda: template_repo
+    app.dependency_overrides[get_catalog_repository] = lambda: catalog_repo
     app.dependency_overrides[get_rate_limit_backend] = lambda: rate_limits
 
     client = TestClient(app, base_url="https://testserver")
@@ -1342,6 +1576,7 @@ def auth_harness() -> AuthTestHarness:
         audit_repo=audit_repo,
         mfa_repo=mfa_repo,
         template_repo=template_repo,
+        catalog_repo=catalog_repo,
         rate_limits=rate_limits,
         email_sink=email_sink,
         settings=settings,
