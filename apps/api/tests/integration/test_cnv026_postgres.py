@@ -46,6 +46,7 @@ def test_cnv026_postgres_segments_rls_and_conversation_cascade() -> None:
                     ),
                     {"oa": org_a, "ob": org_b},
                 )
+                await s.commit()
 
             async with tenant_session_scope(factory, org_a) as s:
                 c_repo = SqlConsentRepository(s)
@@ -78,6 +79,7 @@ def test_cnv026_postgres_segments_rls_and_conversation_cascade() -> None:
                     now=now,
                 )
                 conv_id = conv.id
+                await s.commit()
 
             async with tenant_session_scope(factory, org_b) as s:
                 seen_b = (await s.execute(select(ConversationSegment))).scalars().all()
