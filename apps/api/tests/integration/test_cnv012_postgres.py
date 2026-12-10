@@ -30,7 +30,17 @@ from app.core.db import (
     session_scope,
     set_tenant_context,
 )
-from app.core.models import AuditLog, Invitation, Offer, Product
+from app.core.models import (
+    AuditLog,
+    BackgroundJob,
+    DocumentChunk,
+    DocumentVersion,
+    FileObject,
+    Invitation,
+    KnowledgeDocument,
+    Offer,
+    Product,
+)
 from app.core.tenancy import (
     TENANT_TABLE_CATALOGUE,
     TENANT_TABLE_NAMES,
@@ -216,6 +226,62 @@ def test_cnv012_postgres_catalogue_rls_and_pool_reset() -> None:
                         valid_until=now + timedelta(days=7),
                     )
                 )
+                file_a = FileObject(
+                    id=uuid.uuid4(),
+                    org_id=org_a,
+                    storage_key=f"org/{org_a}/knowledge/rls-a.txt",
+                    original_filename="rls-a.txt",
+                    content_type="text/plain",
+                    size_bytes=12,
+                    sha256="0" * 64,
+                    created_by=user_a,
+                )
+                s.add(file_a)
+                await s.flush()
+                doc_a = KnowledgeDocument(
+                    id=uuid.uuid4(),
+                    org_id=org_a,
+                    title="RLS Doc A",
+                    kind="faq",
+                    status="indexed",
+                    created_by=user_a,
+                )
+                s.add(doc_a)
+                await s.flush()
+                ver_a = DocumentVersion(
+                    id=uuid.uuid4(),
+                    org_id=org_a,
+                    document_id=doc_a.id,
+                    version_number=1,
+                    file_object_id=file_a.id,
+                    status="indexed",
+                    is_active=True,
+                    chunk_count=1,
+                )
+                s.add(ver_a)
+                await s.flush()
+                s.add(
+                    DocumentChunk(
+                        org_id=org_a,
+                        document_id=doc_a.id,
+                        version_id=ver_a.id,
+                        version_number=1,
+                        chunk_index=0,
+                        kind="faq",
+                        content="RLS Chunk A content",
+                        token_count=4,
+                        is_active=True,
+                    )
+                )
+                s.add(
+                    BackgroundJob(
+                        org_id=org_a,
+                        job_type="knowledge.ingest_version",
+                        resource_type="document_version",
+                        resource_id=ver_a.id,
+                        state="succeeded",
+                    )
+                )
                 await s.flush()
 
                 await set_tenant_context(s, org_b)
@@ -275,6 +341,62 @@ def test_cnv012_postgres_catalogue_rls_and_pool_reset() -> None:
                         discount_value=25,
                         valid_from=now - timedelta(days=1),
                         valid_until=now + timedelta(days=7),
+                    )
+                )
+                file_b = FileObject(
+                    id=uuid.uuid4(),
+                    org_id=org_b,
+                    storage_key=f"org/{org_b}/knowledge/rls-b.txt",
+                    original_filename="rls-b.txt",
+                    content_type="text/plain",
+                    size_bytes=12,
+                    sha256="1" * 64,
+                    created_by=user_b,
+                )
+                s.add(file_b)
+                await s.flush()
+                doc_b = KnowledgeDocument(
+                    id=uuid.uuid4(),
+                    org_id=org_b,
+                    title="RLS Doc B",
+                    kind="faq",
+                    status="indexed",
+                    created_by=user_b,
+                )
+                s.add(doc_b)
+                await s.flush()
+                ver_b = DocumentVersion(
+                    id=uuid.uuid4(),
+                    org_id=org_b,
+                    document_id=doc_b.id,
+                    version_number=1,
+                    file_object_id=file_b.id,
+                    status="indexed",
+                    is_active=True,
+                    chunk_count=1,
+                )
+                s.add(ver_b)
+                await s.flush()
+                s.add(
+                    DocumentChunk(
+                        org_id=org_b,
+                        document_id=doc_b.id,
+                        version_id=ver_b.id,
+                        version_number=1,
+                        chunk_index=0,
+                        kind="faq",
+                        content="RLS Chunk B content",
+                        token_count=4,
+                        is_active=True,
+                    )
+                )
+                s.add(
+                    BackgroundJob(
+                        org_id=org_b,
+                        job_type="knowledge.ingest_version",
+                        resource_type="document_version",
+                        resource_id=ver_b.id,
+                        state="succeeded",
                     )
                 )
                 await s.commit()

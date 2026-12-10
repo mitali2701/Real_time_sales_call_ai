@@ -8,6 +8,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -42,6 +43,7 @@ from app.core.audit import (
     get_audit_repository,
     sanitize_audit_diff,
 )
+from app.core.jobs import JobRecord, get_job_repository
 from app.core.rate_limit import (
     RateLimitDecision,
     RateLimitPolicy,
@@ -49,6 +51,15 @@ from app.core.rate_limit import (
     _seconds_until,
     get_rate_limit_backend,
 )
+from app.knowledge.chunker import ChunkDraft
+from app.knowledge.repository import (
+    DocumentChunkRecord,
+    DocumentVersionRecord,
+    FileObjectRecord,
+    KnowledgeDocumentRecord,
+)
+from app.knowledge.router import get_file_storage_backend, get_knowledge_repository
+from app.knowledge.storage import LocalFileStorageBackend
 from app.main import create_app
 from app.orgs.repository import (
     InvitationRecord,
@@ -291,8 +302,22 @@ class InMemoryAuthRepository:
     org_settings: dict[uuid.UUID, OrgSettingsRecord] = field(default_factory=dict)
     products: dict[uuid.UUID, ProductRecord] = field(default_factory=dict)
     offers: dict[uuid.UUID, OfferRecord] = field(default_factory=dict)
+    file_objects: dict[uuid.UUID, FileObjectRecord] = field(default_factory=dict)
+    knowledge_docs: dict[uuid.UUID, KnowledgeDocumentRecord] = field(default_factory=dict)
+    document_versions: dict[uuid.UUID, DocumentVersionRecord] = field(default_factory=dict)
+    document_chunks: dict[uuid.UUID, DocumentChunkRecord] = field(default_factory=dict)
+    jobs: dict[uuid.UUID, JobRecord] = field(default_factory=dict)
     audit_logs: list[AuditEventInput] = field(default_factory=list)
     commits: int = 0
+    rollbacks: int = 0
+    _pending_kb_snapshot: (
+        tuple[
+            dict[uuid.UUID, KnowledgeDocumentRecord],
+            dict[uuid.UUID, DocumentVersionRecord],
+            dict[uuid.UUID, DocumentChunkRecord],
+        ]
+        | None
+    ) = None
 
     async def get_user_by_email(self, email: str) -> UserRecord | None:
         for user in self.users.values():
@@ -1262,7 +1287,18 @@ class InMemoryTemplateRepository:
         self._auth.audit_logs.append(event)
 
     async def commit(self) -> None:
+        self._auth._pending_kb_snapshot = None
         self._auth.commits += 1
+
+    async def rollback(self) -> None:
+        snap = self._auth._pending_kb_snapshot
+        if snap is not None:
+            docs_snap, vers_snap, chunks_snap = snap
+            self._auth.knowledge_docs = dict(docs_snap)
+            self._auth.document_versions = dict(vers_snap)
+            self._auth.document_chunks = dict(chunks_snap)
+            self._auth._pending_kb_snapshot = None
+        self._auth.rollbacks += 1
 
 
 class InMemoryCatalogRepository:
@@ -1483,7 +1519,488 @@ class InMemoryCatalogRepository:
         self._auth.audit_logs.append(event)
 
     async def commit(self) -> None:
+        self._auth._pending_kb_snapshot = None
         self._auth.commits += 1
+
+    async def rollback(self) -> None:
+        snap = self._auth._pending_kb_snapshot
+        if snap is not None:
+            docs_snap, vers_snap, chunks_snap = snap
+            self._auth.knowledge_docs = dict(docs_snap)
+            self._auth.document_versions = dict(vers_snap)
+            self._auth.document_chunks = dict(chunks_snap)
+            self._auth._pending_kb_snapshot = None
+        self._auth.rollbacks += 1
+
+
+class InMemoryJobQueueRepository:
+    """In-memory JobQueueRepository double for CNV-019 unit/API tests."""
+
+    def __init__(self, auth_repo: InMemoryAuthRepository) -> None:
+        self._auth = auth_repo
+
+    async def enqueue_job(
+        self,
+        *,
+        org_id: uuid.UUID,
+        job_type: str,
+        resource_type: str,
+        resource_id: uuid.UUID,
+        payload: dict[str, Any],
+        max_attempts: int,
+        now: datetime,
+    ) -> JobRecord:
+        rec = JobRecord(
+            id=uuid.uuid4(),
+            org_id=org_id,
+            job_type=job_type,
+            resource_type=resource_type,
+            resource_id=resource_id,
+            payload=dict(payload),
+            state="queued",
+            attempts=0,
+            max_attempts=max_attempts,
+            run_after=now,
+            locked_at=None,
+            locked_by=None,
+            last_error=None,
+            created_at=now,
+            updated_at=now,
+            finished_at=None,
+        )
+        self._auth.jobs[rec.id] = rec
+        return rec
+
+    async def get_job(self, org_id: uuid.UUID, job_id: uuid.UUID) -> JobRecord | None:
+        rec = self._auth.jobs.get(job_id)
+        if rec is None or rec.org_id != org_id:
+            return None
+        return rec
+
+    async def claim_next_jobs(
+        self,
+        *,
+        job_type: str | None,
+        worker_id: str,
+        limit: int,
+        stale_seconds: int,
+        now: datetime,
+    ) -> list[JobRecord]:
+        stale_cutoff = now - timedelta(seconds=stale_seconds)
+        candidates = [
+            j
+            for j in self._auth.jobs.values()
+            if (job_type is None or j.job_type == job_type)
+            and (
+                (j.state == "queued" and j.run_after <= now)
+                or (
+                    j.state == "running"
+                    and j.locked_at is not None
+                    and j.locked_at < stale_cutoff
+                )
+            )
+            and j.attempts < j.max_attempts
+        ]
+        candidates.sort(key=lambda j: (j.run_after, j.created_at))
+        claimed: list[JobRecord] = []
+        for j in candidates[:limit]:
+            updated = replace(
+                j,
+                state="running",
+                attempts=j.attempts + 1,
+                locked_at=now,
+                locked_by=worker_id,
+                updated_at=now,
+            )
+            self._auth.jobs[j.id] = updated
+            claimed.append(updated)
+        return claimed
+
+    async def mark_succeeded(
+        self, *, org_id: uuid.UUID, job_id: uuid.UUID, now: datetime
+    ) -> JobRecord | None:
+        rec = await self.get_job(org_id, job_id)
+        if rec is None:
+            return None
+        updated = replace(
+            rec,
+            state="succeeded",
+            last_error=None,
+            locked_at=None,
+            locked_by=None,
+            updated_at=now,
+            finished_at=now,
+        )
+        self._auth.jobs[job_id] = updated
+        return updated
+
+    async def mark_failed_or_retry(
+        self,
+        *,
+        org_id: uuid.UUID,
+        job_id: uuid.UUID,
+        error_message: str,
+        retryable: bool,
+        now: datetime,
+    ) -> JobRecord | None:
+        rec = await self.get_job(org_id, job_id)
+        if rec is None:
+            return None
+        safe_err = error_message.strip()[:500]
+        if retryable and rec.attempts < rec.max_attempts:
+            delay_seconds = min(300, 2 ** max(0, rec.attempts))
+            updated = replace(
+                rec,
+                state="queued",
+                run_after=now + timedelta(seconds=delay_seconds),
+                last_error=safe_err,
+                locked_at=None,
+                locked_by=None,
+                updated_at=now,
+            )
+        else:
+            updated = replace(
+                rec,
+                state="dead_letter" if rec.attempts >= rec.max_attempts else "failed",
+                last_error=safe_err,
+                locked_at=None,
+                locked_by=None,
+                updated_at=now,
+                finished_at=now,
+            )
+        self._auth.jobs[job_id] = updated
+        return updated
+
+
+class InMemoryKnowledgeRepository:
+    """In-memory KnowledgeRepository double for CNV-019/020/022 offline tests."""
+
+    def __init__(self, auth_repo: InMemoryAuthRepository) -> None:
+        self._auth = auth_repo
+
+    async def create_file_and_document_version(
+        self,
+        *,
+        org_id: uuid.UUID,
+        document_id: uuid.UUID | None,
+        title: str,
+        kind: str,
+        language: str,
+        branch_id: uuid.UUID | None,
+        storage_key: str,
+        original_filename: str,
+        content_type: str,
+        size_bytes: int,
+        sha256: str,
+        created_by: uuid.UUID,
+        now: datetime,
+    ) -> tuple[FileObjectRecord, KnowledgeDocumentRecord, DocumentVersionRecord]:
+        file_rec = FileObjectRecord(
+            id=uuid.uuid4(),
+            org_id=org_id,
+            storage_key=storage_key,
+            original_filename=original_filename,
+            content_type=content_type,
+            size_bytes=size_bytes,
+            sha256=sha256,
+            created_by=created_by,
+            created_at=now,
+        )
+        self._auth.file_objects[file_rec.id] = file_rec
+
+        if document_id is None:
+            doc_rec = KnowledgeDocumentRecord(
+                id=uuid.uuid4(),
+                org_id=org_id,
+                title=title,
+                kind=kind,
+                language=language,
+                branch_id=branch_id,
+                active_version_id=None,
+                status="pending",
+                failure_reason=None,
+                warning_flags=(),
+                created_by=created_by,
+                created_at=now,
+                updated_at=now,
+            )
+            self._auth.knowledge_docs[doc_rec.id] = doc_rec
+            next_version = 1
+        else:
+            existing = self._auth.knowledge_docs.get(document_id)
+            if existing is None or existing.org_id != org_id:
+                raise LookupError("Target document does not exist in active organization.")
+            doc_rec = replace(existing, title=title, kind=kind, language=language, updated_at=now)
+            self._auth.knowledge_docs[doc_rec.id] = doc_rec
+            prior = [
+                v.version_number
+                for v in self._auth.document_versions.values()
+                if v.org_id == org_id and v.document_id == document_id
+            ]
+            next_version = (max(prior) if prior else 0) + 1
+
+        ver_rec = DocumentVersionRecord(
+            id=uuid.uuid4(),
+            org_id=org_id,
+            document_id=doc_rec.id,
+            version_number=next_version,
+            file_object_id=file_rec.id,
+            status="pending",
+            is_active=False,
+            failure_reason=None,
+            warning_flags=(),
+            page_count=None,
+            chunk_count=0,
+            created_at=now,
+            activated_at=None,
+        )
+        self._auth.document_versions[ver_rec.id] = ver_rec
+        return file_rec, doc_rec, ver_rec
+
+    async def list_documents(self, org_id: uuid.UUID) -> list[KnowledgeDocumentRecord]:
+        rows = [d for d in self._auth.knowledge_docs.values() if d.org_id == org_id]
+        rows.sort(key=lambda d: d.updated_at, reverse=True)
+        return rows
+
+    async def get_document(
+        self, org_id: uuid.UUID, document_id: uuid.UUID
+    ) -> KnowledgeDocumentRecord | None:
+        doc = self._auth.knowledge_docs.get(document_id)
+        if doc is None or doc.org_id != org_id:
+            return None
+        return doc
+
+    async def list_versions(
+        self, org_id: uuid.UUID, document_id: uuid.UUID
+    ) -> list[DocumentVersionRecord]:
+        rows = [
+            v
+            for v in self._auth.document_versions.values()
+            if v.org_id == org_id and v.document_id == document_id
+        ]
+        rows.sort(key=lambda v: v.version_number, reverse=True)
+        return rows
+
+    async def get_version(
+        self, org_id: uuid.UUID, version_id: uuid.UUID
+    ) -> DocumentVersionRecord | None:
+        ver = self._auth.document_versions.get(version_id)
+        if ver is None or ver.org_id != org_id:
+            return None
+        return ver
+
+    async def get_file_object(
+        self, org_id: uuid.UUID, file_object_id: uuid.UUID
+    ) -> FileObjectRecord | None:
+        rec = self._auth.file_objects.get(file_object_id)
+        if rec is None or rec.org_id != org_id:
+            return None
+        return rec
+
+    async def list_file_keys_for_document(
+        self, org_id: uuid.UUID, document_id: uuid.UUID
+    ) -> list[str]:
+        f_ids = {
+            v.file_object_id
+            for v in self._auth.document_versions.values()
+            if v.org_id == org_id and v.document_id == document_id
+        }
+        return [
+            self._auth.file_objects[f_id].storage_key
+            for f_id in f_ids
+            if f_id in self._auth.file_objects
+        ]
+
+    async def mark_version_processing(
+        self, *, org_id: uuid.UUID, version_id: uuid.UUID, now: datetime
+    ) -> None:
+        ver = self._auth.document_versions.get(version_id)
+        if ver is not None and ver.org_id == org_id:
+            self._auth.document_versions[version_id] = replace(ver, status="processing")
+
+    async def activate_version_with_chunks(
+        self,
+        *,
+        org_id: uuid.UUID,
+        document_id: uuid.UUID,
+        version_id: uuid.UUID,
+        page_count: int | None,
+        warning_flags: list[str],
+        chunks: list[ChunkDraft],
+        now: datetime,
+    ) -> list[DocumentChunkRecord]:
+        doc = self._auth.knowledge_docs.get(document_id)
+        ver = self._auth.document_versions.get(version_id)
+        if doc is None or doc.org_id != org_id or ver is None or ver.org_id != org_id:
+            return []
+
+        if self._auth._pending_kb_snapshot is None:
+            self._auth._pending_kb_snapshot = (
+                dict(self._auth.knowledge_docs),
+                dict(self._auth.document_versions),
+                dict(self._auth.document_chunks),
+            )
+
+        for cid, ch in list(self._auth.document_chunks.items()):
+            if ch.org_id == org_id and ch.version_id == version_id:
+                del self._auth.document_chunks[cid]
+            elif ch.org_id == org_id and ch.document_id == document_id and ch.is_active:
+                self._auth.document_chunks[cid] = replace(ch, is_active=False)
+
+        for vid, v in list(self._auth.document_versions.items()):
+            if v.org_id == org_id and v.document_id == document_id and v.is_active:
+                self._auth.document_versions[vid] = replace(v, is_active=False)
+
+        inserted: list[DocumentChunkRecord] = []
+        for draft in chunks:
+            c_rec = DocumentChunkRecord(
+                id=uuid.uuid4(),
+                org_id=org_id,
+                document_id=document_id,
+                version_id=version_id,
+                version_number=ver.version_number,
+                chunk_index=draft.chunk_index,
+                kind=doc.kind,
+                section=draft.section,
+                page_number=draft.page_number,
+                language=doc.language,
+                branch_id=doc.branch_id,
+                content=draft.content,
+                token_count=draft.token_count,
+                is_active=True,
+                chunk_metadata=dict(draft.chunk_metadata),
+            )
+            self._auth.document_chunks[c_rec.id] = c_rec
+            inserted.append(c_rec)
+
+        self._auth.document_versions[version_id] = replace(
+            ver,
+            status="indexed",
+            is_active=True,
+            failure_reason=None,
+            warning_flags=tuple(warning_flags),
+            page_count=page_count,
+            chunk_count=len(inserted),
+            activated_at=now,
+        )
+        self._auth.knowledge_docs[document_id] = replace(
+            doc,
+            active_version_id=version_id,
+            status="indexed",
+            failure_reason=None,
+            warning_flags=tuple(warning_flags),
+            updated_at=now,
+        )
+        return inserted
+
+    async def mark_version_pending_retry(
+        self,
+        *,
+        org_id: uuid.UUID,
+        document_id: uuid.UUID,
+        version_id: uuid.UUID,
+        retry_reason: str,
+        now: datetime,
+    ) -> None:
+        ver = self._auth.document_versions.get(version_id)
+        if ver is not None and ver.org_id == org_id:
+            self._auth.document_versions[version_id] = replace(
+                ver,
+                status="pending",
+                is_active=False,
+                failure_reason=retry_reason[:500],
+            )
+        doc = self._auth.knowledge_docs.get(document_id)
+        if doc is not None and doc.org_id == org_id:
+            self._auth.knowledge_docs[document_id] = replace(
+                doc,
+                status="pending" if doc.active_version_id is None else doc.status,
+                failure_reason=retry_reason[:500],
+                updated_at=now,
+            )
+
+    async def mark_version_failed(
+        self,
+        *,
+        org_id: uuid.UUID,
+        document_id: uuid.UUID,
+        version_id: uuid.UUID,
+        failure_reason: str,
+        warning_flags: list[str],
+        now: datetime,
+    ) -> None:
+        ver = self._auth.document_versions.get(version_id)
+        if ver is not None and ver.org_id == org_id:
+            self._auth.document_versions[version_id] = replace(
+                ver,
+                status="failed",
+                is_active=False,
+                failure_reason=failure_reason[:500],
+                warning_flags=tuple(warning_flags),
+            )
+        doc = self._auth.knowledge_docs.get(document_id)
+        if doc is not None and doc.org_id == org_id:
+            self._auth.knowledge_docs[document_id] = replace(
+                doc,
+                status="failed" if doc.active_version_id is None else doc.status,
+                failure_reason=failure_reason[:500],
+                warning_flags=tuple(warning_flags),
+                updated_at=now,
+            )
+
+    async def list_chunks_for_version(
+        self, org_id: uuid.UUID, version_id: uuid.UUID
+    ) -> list[DocumentChunkRecord]:
+        rows = [
+            c
+            for c in self._auth.document_chunks.values()
+            if c.org_id == org_id and c.version_id == version_id
+        ]
+        rows.sort(key=lambda c: c.chunk_index)
+        return rows
+
+    async def delete_document(self, org_id: uuid.UUID, document_id: uuid.UUID) -> bool:
+        doc = self._auth.knowledge_docs.get(document_id)
+        if doc is None or doc.org_id != org_id:
+            return False
+        f_ids = {
+            v.file_object_id
+            for v in self._auth.document_versions.values()
+            if v.org_id == org_id and v.document_id == document_id
+        }
+        for cid in [
+            c_id
+            for c_id, ch in self._auth.document_chunks.items()
+            if ch.org_id == org_id and ch.document_id == document_id
+        ]:
+            del self._auth.document_chunks[cid]
+        for vid in [
+            v_id
+            for v_id, ver in self._auth.document_versions.items()
+            if ver.org_id == org_id and ver.document_id == document_id
+        ]:
+            del self._auth.document_versions[vid]
+        for fid in f_ids:
+            self._auth.file_objects.pop(fid, None)
+        del self._auth.knowledge_docs[document_id]
+        return True
+
+    async def record_audit_event(self, event: AuditEventInput) -> None:
+        self._auth.audit_logs.append(event)
+
+    async def commit(self) -> None:
+        self._auth._pending_kb_snapshot = None
+        self._auth.commits += 1
+
+    async def rollback(self) -> None:
+        snap = self._auth._pending_kb_snapshot
+        if snap is not None:
+            docs_snap, vers_snap, chunks_snap = snap
+            self._auth.knowledge_docs = dict(docs_snap)
+            self._auth.document_versions = dict(vers_snap)
+            self._auth.document_chunks = dict(chunks_snap)
+            self._auth._pending_kb_snapshot = None
+        self._auth.rollbacks += 1
 
 
 @dataclass
@@ -1519,6 +2036,9 @@ class AuthTestHarness:
     mfa_repo: InMemoryMfaRepository
     template_repo: InMemoryTemplateRepository
     catalog_repo: InMemoryCatalogRepository
+    job_repo: InMemoryJobQueueRepository
+    knowledge_repo: InMemoryKnowledgeRepository
+    storage: LocalFileStorageBackend
 
     def new_client(self, *, cookies: dict[str, str] | None = None) -> TestClient:
         """Create a separate HTTPS TestClient sharing app state and repos cleanly."""
@@ -1533,15 +2053,17 @@ def _noop_delay_recorder(bucket: list[float]) -> Callable[[float], Awaitable[Non
 
 
 @pytest.fixture
-def auth_harness() -> AuthTestHarness:
+def auth_harness(tmp_path: Path) -> AuthTestHarness:
     """Construct an HTTPS TestClient backed by in-memory repo & shared rate-limit doubles."""
     import secrets
 
+    storage_dir = tmp_path / "kb_storage"
     settings = Settings(
         app_env="test",
         app_base_url="https://testserver",
         allowed_origins="https://testserver",
         secret_key=secrets.token_hex(32),
+        storage_url=f"file://{storage_dir.as_posix()}",
     )
     app = create_app(settings)
     repo = InMemoryAuthRepository()
@@ -1550,6 +2072,9 @@ def auth_harness() -> AuthTestHarness:
     mfa_repo = InMemoryMfaRepository(repo)
     template_repo = InMemoryTemplateRepository(repo)
     catalog_repo = InMemoryCatalogRepository(repo)
+    job_repo = InMemoryJobQueueRepository(repo)
+    knowledge_repo = InMemoryKnowledgeRepository(repo)
+    storage = LocalFileStorageBackend(storage_dir)
     rate_limits = InMemoryRateLimitBackend()
     email_sink = ConsoleEmailSink()
     password_service = PasswordService(time_cost=2, memory_cost=19456, parallelism=1)
@@ -1566,6 +2091,9 @@ def auth_harness() -> AuthTestHarness:
     app.dependency_overrides[get_mfa_repository] = lambda: mfa_repo
     app.dependency_overrides[get_template_repository] = lambda: template_repo
     app.dependency_overrides[get_catalog_repository] = lambda: catalog_repo
+    app.dependency_overrides[get_job_repository] = lambda: job_repo
+    app.dependency_overrides[get_knowledge_repository] = lambda: knowledge_repo
+    app.dependency_overrides[get_file_storage_backend] = lambda: storage
     app.dependency_overrides[get_rate_limit_backend] = lambda: rate_limits
 
     client = TestClient(app, base_url="https://testserver")
@@ -1577,6 +2105,9 @@ def auth_harness() -> AuthTestHarness:
         mfa_repo=mfa_repo,
         template_repo=template_repo,
         catalog_repo=catalog_repo,
+        job_repo=job_repo,
+        knowledge_repo=knowledge_repo,
+        storage=storage,
         rate_limits=rate_limits,
         email_sink=email_sink,
         settings=settings,

@@ -19,6 +19,8 @@ dependencies = [
     "argon2-cffi>=23.1,<26",
     "httpx>=0.27,<1",
     "pyotp>=2.9,<3",
+    "pypdf>=7.0,<8",
+    "python-multipart>=0.0.34,<1",
     "cryptography>=50,<52",
 ]
 

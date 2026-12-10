@@ -51,6 +51,11 @@ TENANT_TABLE_CATALOGUE: tuple[TenantTableSpec, ...] = (
     TenantTableSpec(table_name="audit_logs", nullable_org_id=True),
     TenantTableSpec(table_name="products"),
     TenantTableSpec(table_name="offers"),
+    TenantTableSpec(table_name="file_objects"),
+    TenantTableSpec(table_name="knowledge_documents"),
+    TenantTableSpec(table_name="document_versions"),
+    TenantTableSpec(table_name="document_chunks"),
+    TenantTableSpec(table_name="jobs"),
 )
 
 TENANT_TABLE_NAMES: frozenset[str] = frozenset(spec.table_name for spec in TENANT_TABLE_CATALOGUE)
