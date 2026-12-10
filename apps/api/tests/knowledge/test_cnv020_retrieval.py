@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -522,3 +522,121 @@ def test_cnv020_a09_hybrid_rrf_ranking_and_http_isolation_and_spoof_rejection(
     finally:
         auth_harness.settings.embedding_backend = orig_backend
         auth_harness.settings.ollama_base_url = orig_url
+
+
+def test_cnv020_standalone_cli_worker_embeddings_and_failure_retry(
+    auth_harness: AuthTestHarness,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """FIND-M2-01: Standalone worker CLI wires embedding post-processor and rolls back failures."""
+    from contextlib import asynccontextmanager
+
+    import app.knowledge.retrieval as retrieval_mod
+    import app.knowledge.worker as worker_mod
+    from app.knowledge.retrieval import IngestionEmbeddingPostProcessor
+    from app.main import create_app
+
+    class _FakeSession:
+        pass
+
+    def _fake_factory() -> object:
+        return None
+
+    fake_session = _FakeSession()
+    worker = worker_mod.build_standalone_knowledge_worker(
+        session_factory=_fake_factory,  # type: ignore[arg-type]
+        settings=auth_harness.settings,
+        storage=auth_harness.storage,
+        worker_id="cli-test-worker",
+    )
+    assert worker._post_processor_factory is not None
+    built_pp = worker._post_processor_factory(fake_session)  # type: ignore[arg-type]
+    assert isinstance(built_pp, IngestionEmbeddingPostProcessor)
+
+    # Lifespan wiring on create_app keeps its matching post_processor_factory intact.
+    inproc_app = create_app(auth_harness.settings)
+    assert inproc_app.state.kb_post_processor_factory is not None
+    assert callable(inproc_app.state.kb_post_processor_factory)
+
+    @asynccontextmanager
+    async def _fake_session_scope(_factory: object):  # type: ignore[no-untyped-def]
+        yield fake_session
+
+    monkeypatch.setattr(worker_mod, "session_scope", _fake_session_scope)
+    monkeypatch.setattr(
+        worker_mod, "SqlKnowledgeRepository", lambda _s: auth_harness.knowledge_repo
+    )
+    monkeypatch.setattr(worker_mod, "SqlJobQueueRepository", lambda _s: auth_harness.job_repo)
+    monkeypatch.setattr(
+        retrieval_mod, "SqlRetrievalRepository", lambda _s, **_kw: auth_harness.retrieval_repo
+    )
+
+    pw = "CorrectHorseBattery!2026"
+    owner, csrf, _uid, org_id = _register_and_login(
+        auth_harness,
+        email="owner-cli-worker@convora.example",
+        password=pw,
+        org_name="CLI Worker Corp",
+    )
+
+    # Queue upload asynchronously (simulating standalone worker deployment with inline disabled).
+    auth_harness.settings.kb_process_inline = False
+    up_ok = owner.post(
+        "/api/v1/knowledge/documents",
+        files={
+            "file": ("cli_guide.txt", b"# Warranty\nEngine warranty lasts 5 years.", "text/plain")
+        },
+        data={"title": "CLI Warranty Guide", "kind": "policy"},
+        headers=_csrf(csrf),
+    )
+    assert up_ok.status_code == 201
+    doc_id = uuid.UUID(up_ok.json()["document"]["id"])
+    assert up_ok.json()["document"]["status"] == "pending"
+
+    processed = asyncio.run(worker.run_once())
+    assert processed == 1
+
+    doc_after = owner.get(f"/api/v1/knowledge/documents/{doc_id}").json()["document"]
+    assert doc_after["status"] == "indexed"
+    org_chunks = [c for c in auth_harness.repo.document_chunks.values() if c.org_id == org_id]
+    assert len(org_chunks) >= 1
+    for ch in org_chunks:
+        model_name, vec = auth_harness.repo.chunk_embeddings[ch.id]
+        assert model_name == auth_harness.settings.embedding_model
+        assert len(vec) == auth_harness.settings.embedding_dimensions
+
+    # Failing embedding backend during standalone worker run must NOT leave document indexed.
+    auth_harness.settings.embedding_backend = "ollama"
+    auth_harness.settings.ollama_base_url = "http://127.0.0.1:9"
+    try:
+        up_fail = owner.post(
+            "/api/v1/knowledge/documents",
+            files={"file": ("cli_fail.txt", b"# Outage\nShould roll back cleanly.", "text/plain")},
+            data={"title": "Outage Doc", "kind": "faq"},
+            headers=_csrf(csrf),
+        )
+        assert up_fail.status_code == 201
+        fail_doc_id = uuid.UUID(up_fail.json()["document"]["id"])
+        fail_job_id = uuid.UUID(up_fail.json()["job"]["id"])
+
+        from dataclasses import replace
+
+        for expected_attempts in (1, 2, 3):
+            # Force job eligible immediately for deterministic retry simulation.
+            auth_harness.repo.jobs[fail_job_id] = replace(
+                auth_harness.repo.jobs[fail_job_id],
+                run_after=datetime.now(UTC) - timedelta(seconds=10),
+            )
+            assert asyncio.run(worker.run_once()) == 1
+            job_state = owner.get(f"/api/v1/jobs/{fail_job_id}").json()
+            doc_state = owner.get(f"/api/v1/knowledge/documents/{fail_doc_id}").json()["document"]
+            assert job_state["attempts"] == expected_attempts
+            if expected_attempts < 3:
+                assert job_state["state"] == "queued"
+                assert doc_state["status"] == "pending"
+            else:
+                assert job_state["state"] == "dead_letter"
+                assert doc_state["status"] == "failed"
+    finally:
+        auth_harness.settings.embedding_backend = "local_deterministic"
+        auth_harness.settings.kb_process_inline = True
