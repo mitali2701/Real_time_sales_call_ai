@@ -128,9 +128,9 @@ Authoritative pricing and structured attributes ([`apps/api/app/business/product
 | `PATCH` | `/api/v1/offers/{offer_id}` | `catalog:write` + CSRF | `200 OfferOut` | Updates offer validity window, value, or active flag. |
 | `DELETE` | `/api/v1/offers/{offer_id}` | `catalog:write` + CSRF | `204` | Deletes offer within org. |
 
-## Knowledge Ingestion & Background Jobs Endpoints (`CNV-019`)
+## Knowledge Ingestion & Background Jobs Endpoints (`CNV-019` + `CNV-020` + `CNV-022`)
 
-Tenant-isolated private file uploads (`file_objects`, `knowledge_documents`, `document_versions`, `document_chunks`) and PostgreSQL `FOR UPDATE SKIP LOCKED` job queue (`jobs`, `convora_claim_next_jobs`). Supports `.txt` and `.pdf` uploads with magic-byte verification, invisible/micro-font text stripping, embedded script warnings, prompt-injection flagging, heading/table-preserving chunking, and atomic active version switching so failed new uploads preserve previously active versions.
+Tenant-isolated private file uploads (`file_objects`, `knowledge_documents`, `document_versions`, `document_chunks`) and PostgreSQL `FOR UPDATE SKIP LOCKED` job queue (`jobs`, `convora_claim_next_jobs`). Supports `.txt`, `.pdf`, `.docx`, and `.csv` uploads with magic-byte verification, OOXML macro/XXE/zip-bomb rejection, external link stripping, CSV formula neutralization, invisible/micro-font text stripping, prompt-injection flagging, heading/table-preserving chunking, and atomic active version switching.
 
 | Method | Path | Auth / Permission | Success | Notes |
 |---|---|---|---|---|
