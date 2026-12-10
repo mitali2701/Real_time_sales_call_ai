@@ -93,46 +93,52 @@ class SpeechPipelineService:
             extension=validated.audio_format,
             data=audio_bytes,
         )
-        file_rec = await speech_repo.create_temp_audio_file(
-            org_id=org_id,
-            storage_key=blob.storage_key,
-            content_type=validated.content_type,
-            size_bytes=blob.size_bytes,
-            sha256=blob.sha256,
-            created_by=auth.user.id,
-            expires_at=ttl_expires,
-            now=now,
-        )
-        await consent_repo.update_conversation_audio(
-            org_id=org_id,
-            conversation_id=conv.id,
-            audio_file_object_id=file_rec.id,
-            duration_seconds=(
-                int(round(validated.duration_seconds))
-                if validated.duration_seconds is not None
-                else None
-            ),
-            status="processing",
-            now=now,
-        )
+        try:
+            file_rec = await speech_repo.create_temp_audio_file(
+                org_id=org_id,
+                storage_key=blob.storage_key,
+                content_type=validated.content_type,
+                size_bytes=blob.size_bytes,
+                sha256=blob.sha256,
+                created_by=auth.user.id,
+                expires_at=ttl_expires,
+                now=now,
+            )
+            await consent_repo.update_conversation_audio(
+                org_id=org_id,
+                conversation_id=conv.id,
+                audio_file_object_id=file_rec.id,
+                duration_seconds=(
+                    int(round(validated.duration_seconds))
+                    if validated.duration_seconds is not None
+                    else None
+                ),
+                status="processing",
+                now=now,
+            )
 
-        job = await jobs.enqueue_job(
-            org_id=org_id,
-            job_type=SPEECH_TRANSCRIBE_JOB_TYPE,
-            resource_type="conversation",
-            resource_id=conv.id,
-            payload={
-                "conversation_id": str(conv.id),
-                "file_object_id": str(file_rec.id),
-                "audio_format": validated.audio_format,
-                "language": (language or conv.language or "en").strip()[:16],
-                "is_chunk": bool(is_chunk),
-                "chunk_index": max(0, int(chunk_index)),
-            },
-            max_attempts=2,
-            now=now,
-        )
-        await speech_repo.commit()
+            job = await jobs.enqueue_job(
+                org_id=org_id,
+                job_type=SPEECH_TRANSCRIBE_JOB_TYPE,
+                resource_type="conversation",
+                resource_id=conv.id,
+                payload={
+                    "conversation_id": str(conv.id),
+                    "file_object_id": str(file_rec.id),
+                    "audio_format": validated.audio_format,
+                    "language": (language or conv.language or "en").strip()[:16],
+                    "is_chunk": bool(is_chunk),
+                    "chunk_index": max(0, int(chunk_index)),
+                },
+                max_attempts=2,
+                now=now,
+            )
+            await speech_repo.commit()
+        except BaseException:
+            # Never leave an orphan audio blob on disk if DB persistence fails or cancels
+            with contextlib.suppress(FileStorageError):
+                self._storage.delete_object(org_id=org_id, storage_key=blob.storage_key)
+            raise
 
         segments: list[ConversationSegmentRecord] = []
         if self._settings.speech_process_inline:
