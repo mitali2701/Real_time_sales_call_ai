@@ -141,6 +141,9 @@ class ConversationAnalysisRepository(Protocol):
     ) -> ConversationAnalysisRecord | None:
         """Fetch latest structured analysis for a conversation within `org_id`."""
 
+    async def commit(self) -> None:
+        """Commit pending conversation analysis, status, and AI usage writes."""
+
 
 def _to_analysis_record(row: ConversationAnalysis) -> ConversationAnalysisRecord:
     return ConversationAnalysisRecord(
@@ -243,6 +246,10 @@ class SqlConversationAnalysisRepository:
         )
         row = (await self._session.execute(stmt)).scalar_one_or_none()
         return _to_analysis_record(row) if row is not None else None
+
+    async def commit(self) -> None:
+        """Commit active transaction for HTTP request durability."""
+        await self._session.commit()
 
 
 def _extract_template_intents(
@@ -458,9 +465,21 @@ class ConversationAnalysisService:
                     f"Intent '{parsed.intent}' is outside the organization's closed taxonomy."
                 )
 
-            # Sanitize & mask PII in all free-text fields before persistence
+            # Sanitize & mask PII in all free-text and entity fields before persistence
+            cleaned_entities = EntitiesOut(
+                product=[_mask_and_sanitize(p) for p in parsed.entities.product],
+                price=[_mask_and_sanitize(p) for p in parsed.entities.price],
+                feature=[_mask_and_sanitize(f) for f in parsed.entities.feature],
+                budget=(
+                    _mask_and_sanitize(parsed.entities.budget)
+                    if parsed.entities.budget is not None
+                    else None
+                ),
+                dates=[_mask_and_sanitize(d) for d in parsed.entities.dates],
+            )
             cleaned = parsed.model_copy(
                 update={
+                    "entities": cleaned_entities,
                     "summary": _mask_and_sanitize(parsed.summary),
                     "ai_reply": _mask_and_sanitize(parsed.ai_reply),
                     "objection_handling": _mask_and_sanitize(parsed.objection_handling),
@@ -517,6 +536,7 @@ class ConversationAnalysisService:
             status="analyzed",
             now=now,
         )
+        await analysis_repo.commit()
         return final_analysis
 
 

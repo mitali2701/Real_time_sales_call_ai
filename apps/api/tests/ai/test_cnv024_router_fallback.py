@@ -331,3 +331,40 @@ async def test_def_m3_02_concurrent_requests_cannot_exceed_daily_quota() -> None
     assert len(denied) == 3
     assert len(adapter.calls) == 2
     assert usage.quotas[org_id].requests_used_today == 2
+
+
+@pytest.mark.anyio
+async def test_def_m3_final_01_cancelled_request_releases_reserved_quota_slot() -> None:
+    """DEF-M3-FINAL-01: Cancelled or crashed execution releases its reserved quota slot."""
+    usage = InMemoryAiUsageRepository()
+    org_id = uuid.uuid4()
+    now = datetime(2026, 4, 18, 12, 0, tzinfo=UTC)
+    usage.set_quota(
+        org_id=org_id,
+        daily_request_limit=1,
+        daily_token_limit=500_000,
+        usage_date=now.date(),
+    )
+
+    async def _cancellable_handler(req: LLMGenerateRequest) -> LLMGenerateResult:
+        del req
+        raise asyncio.CancelledError()
+
+    router = ModelRouter(
+        settings=Settings(app_env="test"),
+        primary_adapter=DeterministicStubLLMAdapter(handler=_cancellable_handler),
+        usage_repo=usage,
+        clock=lambda: now,
+    )
+    with pytest.raises(asyncio.CancelledError):
+        await router.execute(
+            org_id=org_id,
+            actor_user_id=None,
+            task_type="sentiment",
+            system_prompt="s",
+            user_prompt="u",
+        )
+    # Slot must be released back to 0 so subsequent legitimate calls are not permanently blocked
+    assert usage.quotas[org_id].requests_used_today == 0
+    await router.commit_usage()
+    assert usage.commits == 1

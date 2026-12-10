@@ -241,6 +241,8 @@ def test_a05_a10_r15_sales_copilot_sql_budget_price_guard_and_dedup(
 
     res = client.get(f"/api/v1/conversations/{conv_id}/suggestions")
     assert res.status_code == 200, res.text
+    # DEF-M3-FINAL-05: AI quota & usage log writes are durably committed
+    assert auth_harness.ai_usage_repo.commits >= 1
     body = res.json()
     assert adapter.calls == 2  # first attempt rejected on hallucinated price, repair succeeded
     assert body["provenance"]["tier"] == "primary"
