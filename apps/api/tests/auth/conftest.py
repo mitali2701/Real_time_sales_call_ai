@@ -58,6 +58,12 @@ from app.knowledge.repository import (
     FileObjectRecord,
     KnowledgeDocumentRecord,
 )
+from app.knowledge.retrieval import (
+    _STOPWORDS,
+    RankedCandidate,
+    cosine_similarity,
+    get_retrieval_repository,
+)
 from app.knowledge.router import get_file_storage_backend, get_knowledge_repository
 from app.knowledge.storage import LocalFileStorageBackend
 from app.main import create_app
@@ -314,6 +320,7 @@ class InMemoryAuthRepository:
     knowledge_docs: dict[uuid.UUID, KnowledgeDocumentRecord] = field(default_factory=dict)
     document_versions: dict[uuid.UUID, DocumentVersionRecord] = field(default_factory=dict)
     document_chunks: dict[uuid.UUID, DocumentChunkRecord] = field(default_factory=dict)
+    chunk_embeddings: dict[uuid.UUID, tuple[str, list[float]]] = field(default_factory=dict)
     jobs: dict[uuid.UUID, JobRecord] = field(default_factory=dict)
     branches: dict[uuid.UUID, BranchRecord] = field(default_factory=dict)
     retention_policies: dict[uuid.UUID, RetentionPolicyRecord] = field(default_factory=dict)
@@ -1937,6 +1944,141 @@ class InMemoryKnowledgeRepository:
         self._auth.commits += 1
 
 
+class InMemoryRetrievalRepository:
+    """In-memory hybrid vector + keyword retrieval double for offline CNV-020 tests."""
+
+    def __init__(self, auth_repo: InMemoryAuthRepository) -> None:
+        self._auth = auth_repo
+
+    async def store_chunk_embeddings(
+        self,
+        *,
+        org_id: uuid.UUID,
+        model_name: str,
+        chunk_embeddings: dict[uuid.UUID, list[float]],
+    ) -> None:
+        for cid, vec in chunk_embeddings.items():
+            ch = self._auth.document_chunks.get(cid)
+            if ch is not None and ch.org_id == org_id:
+                self._auth.chunk_embeddings[cid] = (model_name, list(vec))
+
+    def _active_chunks(
+        self,
+        *,
+        org_id: uuid.UUID,
+        kind: str | None,
+        branch_id: uuid.UUID | None,
+        language: str | None,
+    ) -> list[DocumentChunkRecord]:
+        return [
+            c
+            for c in self._auth.document_chunks.values()
+            if c.org_id == org_id
+            and c.is_active
+            and (kind is None or c.kind == kind)
+            and (branch_id is None or c.branch_id == branch_id)
+            and (language is None or c.language == language)
+        ]
+
+    async def search_vector(
+        self,
+        *,
+        org_id: uuid.UUID,
+        query_embedding: list[float],
+        limit: int,
+        kind: str | None,
+        branch_id: uuid.UUID | None,
+        language: str | None,
+    ) -> list[RankedCandidate]:
+        scored: list[tuple[float, DocumentChunkRecord]] = []
+        for ch in self._active_chunks(
+            org_id=org_id, kind=kind, branch_id=branch_id, language=language
+        ):
+            stored = self._auth.chunk_embeddings.get(ch.id)
+            if stored is None:
+                continue
+            sim = cosine_similarity(query_embedding, stored[1])
+            scored.append((sim, ch))
+        scored.sort(key=lambda pair: pair[0], reverse=True)
+        out: list[RankedCandidate] = []
+        for rank, (sim, ch) in enumerate(scored[:limit], start=1):
+            doc = self._auth.knowledge_docs.get(ch.document_id)
+            out.append(
+                RankedCandidate(
+                    chunk_id=ch.id,
+                    org_id=ch.org_id,
+                    document_id=ch.document_id,
+                    document_title=doc.title if doc else "Document",
+                    version_number=ch.version_number,
+                    kind=ch.kind,
+                    section=ch.section,
+                    page_number=ch.page_number,
+                    language=ch.language,
+                    branch_id=ch.branch_id,
+                    content=ch.content,
+                    rank=rank,
+                    raw_score=sim,
+                )
+            )
+        return out
+
+    async def search_keyword(
+        self,
+        *,
+        org_id: uuid.UUID,
+        query: str,
+        limit: int,
+        kind: str | None,
+        branch_id: uuid.UUID | None,
+        language: str | None,
+    ) -> list[RankedCandidate]:
+        import re
+
+        q_terms = {
+            t for t in re.findall(r"[a-z0-9]{2,}", query.lower()) if t not in _STOPWORDS
+        }
+        if not q_terms:
+            return []
+        scored: list[tuple[float, DocumentChunkRecord]] = []
+        for ch in self._active_chunks(
+            org_id=org_id, kind=kind, branch_id=branch_id, language=language
+        ):
+            c_terms = set(re.findall(r"[a-z0-9]{2,}", ch.content.lower()))
+            overlap = len(q_terms & c_terms)
+            if overlap == 0:
+                continue
+            score = overlap / len(q_terms)
+            scored.append((score, ch))
+        scored.sort(key=lambda pair: pair[0], reverse=True)
+        out: list[RankedCandidate] = []
+        for rank, (score, ch) in enumerate(scored[:limit], start=1):
+            doc = self._auth.knowledge_docs.get(ch.document_id)
+            out.append(
+                RankedCandidate(
+                    chunk_id=ch.id,
+                    org_id=ch.org_id,
+                    document_id=ch.document_id,
+                    document_title=doc.title if doc else "Document",
+                    version_number=ch.version_number,
+                    kind=ch.kind,
+                    section=ch.section,
+                    page_number=ch.page_number,
+                    language=ch.language,
+                    branch_id=ch.branch_id,
+                    content=ch.content,
+                    rank=rank,
+                    raw_score=score,
+                )
+            )
+        return out
+
+    async def record_audit_event(self, event: AuditEventInput) -> None:
+        self._auth.audit_logs.append(event)
+
+    async def commit(self) -> None:
+        self._auth.commits += 1
+
+
 class InMemorySetupRepository(SetupRepository):
     """In-memory SetupRepository double for CNV-017 offline tests."""
 
@@ -2120,6 +2262,7 @@ class AuthTestHarness:
     catalog_repo: InMemoryCatalogRepository
     job_repo: InMemoryJobQueueRepository
     knowledge_repo: InMemoryKnowledgeRepository
+    retrieval_repo: InMemoryRetrievalRepository
     setup_repo: InMemorySetupRepository
     storage: LocalFileStorageBackend
 
@@ -2157,6 +2300,7 @@ def auth_harness(tmp_path: Path) -> AuthTestHarness:
     catalog_repo = InMemoryCatalogRepository(repo)
     job_repo = InMemoryJobQueueRepository(repo)
     knowledge_repo = InMemoryKnowledgeRepository(repo)
+    retrieval_repo = InMemoryRetrievalRepository(repo)
     setup_repo = InMemorySetupRepository(repo)
     storage = LocalFileStorageBackend(storage_dir)
     rate_limits = InMemoryRateLimitBackend()
@@ -2177,6 +2321,7 @@ def auth_harness(tmp_path: Path) -> AuthTestHarness:
     app.dependency_overrides[get_catalog_repository] = lambda: catalog_repo
     app.dependency_overrides[get_job_repository] = lambda: job_repo
     app.dependency_overrides[get_knowledge_repository] = lambda: knowledge_repo
+    app.dependency_overrides[get_retrieval_repository] = lambda: retrieval_repo
     app.dependency_overrides[get_setup_repository] = lambda: setup_repo
     app.dependency_overrides[get_file_storage_backend] = lambda: storage
     app.dependency_overrides[get_rate_limit_backend] = lambda: rate_limits
@@ -2192,6 +2337,7 @@ def auth_harness(tmp_path: Path) -> AuthTestHarness:
         catalog_repo=catalog_repo,
         job_repo=job_repo,
         knowledge_repo=knowledge_repo,
+        retrieval_repo=retrieval_repo,
         setup_repo=setup_repo,
         storage=storage,
         rate_limits=rate_limits,
