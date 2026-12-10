@@ -49,9 +49,11 @@ class VectorType(UserDefinedType[list[float]]):
         """Serialize Python float sequences to pgvector string literal."""
         del dialect
 
-        def _process(value: list[float] | None) -> str | None:
+        def _process(value: list[float] | str | None) -> str | None:
             if value is None:
                 return None
+            if isinstance(value, str):
+                return value
             return "[" + ",".join(f"{float(v):.8f}" for v in value) + "]"
 
         return _process
