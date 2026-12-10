@@ -73,6 +73,8 @@ class Settings(BaseSettings):
     kb_parser_timeout_seconds: float = 10.0
     kb_lock_stale_seconds: int = 300
     kb_process_inline: bool = True
+    kb_worker_enabled: bool = False
+    kb_worker_poll_interval_seconds: float = 2.0
 
     @property
     def trusted_proxy_networks(self) -> tuple[IPv4Network | IPv6Network, ...]:
