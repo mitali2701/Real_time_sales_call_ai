@@ -646,6 +646,11 @@ class KnowledgeDocument(Base):
     __tablename__ = "knowledge_documents"
     __table_args__ = (
         UniqueConstraint("org_id", "id", name="uq_knowledge_documents_org_id_id"),
+        ForeignKeyConstraint(
+            ["org_id", "branch_id"],
+            ["branches.org_id", "branches.id"],
+            name="fk_kdocs_org_branch_branches",
+        ),
         CheckConstraint(
             "kind IN ('faq', 'policy', 'catalog', 'manual')",
             name="kind_valid",
@@ -774,6 +779,11 @@ class DocumentChunk(Base):
             name="fk_doc_chunks_org_ver",
             ondelete="CASCADE",
         ),
+        ForeignKeyConstraint(
+            ["org_id", "branch_id"],
+            ["branches.org_id", "branches.id"],
+            name="fk_dchunks_org_branch_branches",
+        ),
         CheckConstraint("chunk_index >= 0", name="chunk_index_non_negative"),
         CheckConstraint("token_count >= 0", name="token_count_non_negative"),
         Index("ix_document_chunks_org_active_kind", "org_id", "is_active", "kind"),
@@ -871,3 +881,110 @@ class BackgroundJob(Base):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Branch(Base):
+    """Organization store/office branch configuration scoped by org_id (CNV-017)."""
+
+    __tablename__ = "branches"
+    __table_args__ = (
+        UniqueConstraint("org_id", "name", name="uq_branches_org_id_name"),
+        UniqueConstraint("org_id", "id", name="uq_branches_org_id_id"),
+        Index("ix_branches_org_created", "org_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    city: Mapped[str] = mapped_column(
+        String(120), nullable=False, default="", server_default=text("''")
+    )
+    address: Mapped[str] = mapped_column(
+        Text, nullable=False, default="", server_default=text("''")
+    )
+    phone: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="", server_default=text("''")
+    )
+    operating_hours: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class RetentionPolicy(Base):
+    """Tenant privacy retention bounds, audio recording switch, & consent notice (CNV-017)."""
+
+    __tablename__ = "retention_policies"
+    __table_args__ = (
+        UniqueConstraint("org_id", name="uq_retention_policies_org_id"),
+        CheckConstraint(
+            "transcript_days >= 7 AND transcript_days <= 3650",
+            name="transcript_days_bounds",
+        ),
+        CheckConstraint("audit_days >= 30 AND audit_days <= 3650", name="audit_days_bounds"),
+        CheckConstraint("audio_days >= 1 AND audio_days <= 365", name="audio_days_bounds"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    transcript_days: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=365, server_default=text("365")
+    )
+    audit_days: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=730, server_default=text("730")
+    )
+    audio_retention_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    audio_days: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=30, server_default=text("30")
+    )
+    consent_notice: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default=(
+            "This call may be transcribed to assist our team during your conversation. "
+            "No audio is retained unless explicitly enabled."
+        ),
+        server_default=text(
+            "'This call may be transcribed to assist our team during your conversation. "
+            "No audio is retained unless explicitly enabled.'"
+        ),
+    )
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )

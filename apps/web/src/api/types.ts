@@ -355,4 +355,161 @@ export interface OfferOut {
   updated_at: string;
 }
 
+export type OnboardingStepName =
+  | "organization"
+  | "business_profile"
+  | "products"
+  | "knowledge"
+  | "team"
+  | "ai_settings"
+  | "privacy";
+
+export type AiToneName = "professional" | "friendly" | "concise" | "consultative";
+
+export interface BusinessProfileIn {
+  timezone: string;
+  default_language?: string;
+  supported_languages?: string[];
+  phone_format?: string;
+  description?: string;
+  website_url?: string;
+  operating_hours?: Record<string, string>;
+}
+
+export interface BranchOut {
+  id: string;
+  org_id: string;
+  name: string;
+  city: string;
+  address: string;
+  phone: string;
+  operating_hours: Record<string, string>;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BranchCreateIn {
+  name: string;
+  city?: string;
+  address?: string;
+  phone?: string;
+  operating_hours?: Record<string, string>;
+  is_active?: boolean;
+}
+
+export interface AiSettingsOut {
+  tone: string;
+  response_language: string;
+  escalation_rules: string[];
+  cloud_opt_in: boolean;
+  required_confirmation_phrase: string;
+}
+
+export interface AiSettingsUpdateIn {
+  tone: AiToneName;
+  response_language: string;
+  escalation_rules: string[];
+  cloud_opt_in: boolean;
+  cloud_opt_in_confirmation?: string | null;
+}
+
+export interface RetentionPolicyOut {
+  transcript_days: number;
+  audit_days: number;
+  audio_retention_enabled: boolean;
+  audio_days: number;
+  consent_notice: string;
+  updated_at: string;
+}
+
+export interface RetentionPolicyUpdateIn {
+  transcript_days: number;
+  audit_days: number;
+  audio_retention_enabled: boolean;
+  audio_days: number;
+  consent_notice: string;
+}
+
+export interface OrgSetupStepIn {
+  step: OnboardingStepName;
+  organization_name?: string;
+  template_slug?: string;
+  preserve_overrides?: boolean;
+  business_profile?: BusinessProfileIn;
+  ai_settings?: AiSettingsUpdateIn;
+  retention?: RetentionPolicyUpdateIn;
+}
+
+export interface OrgSetupStateOut {
+  org_id: string;
+  organization_name: string;
+  industry: string;
+  template_slug: string;
+  template_version: string;
+  completed_steps: OnboardingStepName[];
+  next_step: OnboardingStepName | null;
+  is_completed: boolean;
+  business_profile: Record<string, unknown>;
+  ai_settings: AiSettingsOut;
+  retention: RetentionPolicyOut;
+  branches_count: number;
+  products_count: number;
+  knowledge_documents_count: number;
+  members_and_invites_count: number;
+  updated_at: string;
+}
+
+export type KnowledgeKind = "faq" | "policy" | "catalog" | "manual";
+
+export interface KnowledgeDocumentOut {
+  id: string;
+  org_id: string;
+  title: string;
+  kind: string;
+  language: string;
+  branch_id: string | null;
+  active_version_id: string | null;
+  status: string;
+  failure_reason: string | null;
+  warning_flags: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface KnowledgeVersionOut {
+  id: string;
+  version_number: number;
+  status: string;
+  is_active: boolean;
+  failure_reason: string | null;
+  warning_flags: string[];
+  page_count: number | null;
+  chunk_count: number;
+  created_at: string;
+  activated_at: string | null;
+}
+
+export interface JobOut {
+  id: string;
+  org_id: string;
+  job_type: string;
+  resource_type: string;
+  resource_id: string;
+  state: string;
+  attempts: number;
+  max_attempts: number;
+  last_error: string | null;
+  created_at: string;
+  updated_at: string;
+  finished_at: string | null;
+}
+
+export interface KnowledgeUploadOut {
+  document: KnowledgeDocumentOut;
+  version: KnowledgeVersionOut;
+  job: JobOut;
+  warnings: string[];
+}
+
 

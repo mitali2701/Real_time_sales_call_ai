@@ -26,6 +26,7 @@ from app.errors import PROBLEM_BASE_URL, ProblemError, handle_problem_error, pro
 from app.knowledge.router import knowledge_router
 from app.knowledge.worker import KnowledgeWorker
 from app.orgs.router import invitations_router, org_auth_router, org_router, orgs_router
+from app.orgs.setup import setup_router
 
 
 async def _handle_validation_error(
@@ -131,6 +132,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(org_auth_router, prefix=resolved.api_v1_prefix)
     application.include_router(orgs_router, prefix=resolved.api_v1_prefix)
     application.include_router(org_router, prefix=resolved.api_v1_prefix)
+    application.include_router(setup_router, prefix=resolved.api_v1_prefix)
     application.include_router(invitations_router, prefix=resolved.api_v1_prefix)
     application.include_router(audit_router, prefix=resolved.api_v1_prefix)
     application.include_router(templates_router, prefix=resolved.api_v1_prefix)

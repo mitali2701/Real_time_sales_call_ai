@@ -40,6 +40,11 @@ export function AppShell() {
       visible: hasPermission(user?.role, "users:read"),
     },
     {
+      to: "/onboarding",
+      label: "Onboarding Wizard",
+      visible: hasPermission(user?.role, "org:read"),
+    },
+    {
       to: "/settings/org",
       label: "Organization",
       visible: hasPermission(user?.role, "org:read"),

@@ -3,12 +3,17 @@ import { apiRequest } from "./client";
 import type {
   AuditPageOut,
   AuditResult,
+  BranchCreateIn,
+  BranchOut,
   IndustryTemplateDetailOut,
   IndustryTemplateSummaryOut,
   InvitationAcceptIn,
   InvitationCreateIn,
   InvitationOut,
   InvitationRejectIn,
+  KnowledgeDocumentOut,
+  KnowledgeKind,
+  KnowledgeUploadOut,
   LoginIn,
   MemberOut,
   MemberUpdateIn,
@@ -23,6 +28,8 @@ import type {
   OrgCreateIn,
   OrgMembershipSummaryOut,
   OrgOut,
+  OrgSetupStateOut,
+  OrgSetupStepIn,
   OrgTemplateApplyIn,
   OrgTemplateStateOut,
   OrgUpdateIn,
@@ -278,6 +285,55 @@ export async function updateOffer(offerId: string, payload: OfferUpdateIn): Prom
 
 export async function deleteOffer(offerId: string): Promise<void> {
   await apiRequest<void>(`/offers/${encodeURIComponent(offerId)}`, { method: "DELETE" });
+}
+
+export async function getOrgSetupState(): Promise<OrgSetupStateOut> {
+  return apiRequest<OrgSetupStateOut>("/org/setup", { method: "GET" });
+}
+
+export async function saveOrgSetupStep(payload: OrgSetupStepIn): Promise<OrgSetupStateOut> {
+  return apiRequest<OrgSetupStateOut>("/org/setup", {
+    method: "PUT",
+    body: payload,
+  });
+}
+
+export async function listOrgBranches(): Promise<BranchOut[]> {
+  return apiRequest<BranchOut[]>("/org/branches", { method: "GET" });
+}
+
+export async function createOrgBranch(payload: BranchCreateIn): Promise<BranchOut> {
+  return apiRequest<BranchOut>("/org/branches", {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export async function listKnowledgeDocuments(): Promise<KnowledgeDocumentOut[]> {
+  return apiRequest<KnowledgeDocumentOut[]>("/knowledge/documents", {
+    method: "GET",
+  });
+}
+
+export async function uploadKnowledgeDocument(params: {
+  file: File;
+  title: string;
+  kind: KnowledgeKind;
+  language?: string;
+  documentId?: string;
+}): Promise<KnowledgeUploadOut> {
+  const formData = new FormData();
+  formData.append("file", params.file);
+  formData.append("title", params.title);
+  formData.append("kind", params.kind);
+  formData.append("language", params.language ?? "en");
+  if (params.documentId) {
+    formData.append("document_id", params.documentId);
+  }
+  return apiRequest<KnowledgeUploadOut>("/knowledge/documents", {
+    method: "POST",
+    body: formData,
+  });
 }
 
 
