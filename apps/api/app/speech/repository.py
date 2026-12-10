@@ -99,6 +99,9 @@ class SpeechRepository(Protocol):
     ) -> list[ConversationSegmentRecord]:
         """List ordered transcript segments strictly within org_id."""
 
+    async def commit(self) -> None:
+        """Commit pending audio metadata, segment, and job writes."""
+
 
 class SqlSpeechRepository:
     """PostgreSQL TenantScopedRepository-backed audio metadata & segment store."""
@@ -276,3 +279,7 @@ class SqlSpeechRepository:
             limit=500,
         )
         return [_to_segment_record(r) for r in rows]
+
+    async def commit(self) -> None:
+        """Commit active transaction for HTTP request durability."""
+        await self._session.commit()
