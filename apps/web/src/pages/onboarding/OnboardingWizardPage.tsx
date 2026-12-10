@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Circle, UploadCloud } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   createOrgBranch,
@@ -126,7 +126,6 @@ export function OnboardingWizardPage() {
   const wizRequiredAttrs = orgTemplateQuery.data?.effective_product_schema.required ?? [];
 
   const [activeStep, setActiveStep] = useState<OnboardingStepName>("organization");
-  const [initializedForOrg, setInitializedForOrg] = useState<string>("");
   const [stepNotice, setStepNotice] = useState<string | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
 
@@ -176,53 +175,32 @@ export function OnboardingWizardPage() {
   const [audioDays, setAudioDays] = useState(30);
   const [consentNotice, setConsentNotice] = useState("");
 
-  useEffect(() => {
-    const data = setupQuery.data;
-    if (!data || initializedForOrg === data.org_id) {
-      return;
-    }
-    setInitializedForOrg(data.org_id);
-    setActiveStep(data.next_step ?? "organization");
-    setOrgName(data.organization_name);
-    setTemplateSlug(data.template_slug);
-
-    const bp = data.business_profile ?? {};
-    setTimezone(typeof bp.timezone === "string" && bp.timezone ? bp.timezone : "UTC");
-    setDefaultLanguage(
-      typeof bp.default_language === "string" && bp.default_language ? bp.default_language : "en",
-    );
-    setPhoneFormat(
-      typeof bp.phone_format === "string" && bp.phone_format ? bp.phone_format : "+1",
-    );
-    setWebsiteUrl(typeof bp.website_url === "string" ? bp.website_url : "");
-    setBusinessDesc(typeof bp.description === "string" ? bp.description : "");
-    const hours = bp.operating_hours as Record<string, string> | undefined;
-    if (hours?.mon) {
-      setMonFriHours(hours.mon);
-    }
-
-    setAiTone((data.ai_settings.tone as AiToneName) || "professional");
-    setAiLanguage(data.ai_settings.response_language || "en");
-    setEscalationText((data.ai_settings.escalation_rules || []).join("\n"));
-    setCloudOptIn(Boolean(data.ai_settings.cloud_opt_in));
-    setCloudConfirmPhrase("");
-
-    setTranscriptDays(data.retention.transcript_days);
-    setAuditDays(data.retention.audit_days);
-    setAudioRetentionEnabled(Boolean(data.retention.audio_retention_enabled));
-    setAudioDays(data.retention.audio_days);
-    setConsentNotice(data.retention.consent_notice);
-  }, [setupQuery.data, initializedForOrg]);
+  const activeOrgRef = useRef(orgId);
+  activeOrgRef.current = orgId;
+  const prevOrgRef = useRef(orgId);
+  const initializedForOrgRef = useRef("");
+  const pendingStepOrgRef = useRef(orgId);
+  const pendingBranchOrgRef = useRef(orgId);
+  const pendingProductOrgRef = useRef(orgId);
+  const pendingUploadOrgRef = useRef(orgId);
+  const pendingInviteOrgRef = useRef(orgId);
 
   const stepMutation = useMutation({
-    mutationFn: saveOrgSetupStep,
+    mutationFn: (payload: Parameters<typeof saveOrgSetupStep>[0]) => {
+      pendingStepOrgRef.current = orgId;
+      return saveOrgSetupStep(payload);
+    },
     onSuccess: async (updated, vars) => {
-      setLocalError(null);
-      await queryClient.invalidateQueries({ queryKey: ["org", orgId, "setup"] });
-      await queryClient.invalidateQueries({ queryKey: ["org", orgId, "profile"] });
-      await queryClient.invalidateQueries({ queryKey: ["org", orgId, "template"] });
+      const requestOrgId = pendingStepOrgRef.current;
+      await queryClient.invalidateQueries({ queryKey: ["org", requestOrgId, "setup"] });
+      await queryClient.invalidateQueries({ queryKey: ["org", requestOrgId, "profile"] });
+      await queryClient.invalidateQueries({ queryKey: ["org", requestOrgId, "template"] });
       await queryClient.invalidateQueries({ queryKey: ["user", user?.user_id, "orgs"] });
 
+      if (activeOrgRef.current !== requestOrgId) {
+        return;
+      }
+      setLocalError(null);
       const currentIdx = STEP_META.findIndex((s) => s.key === vars.step);
       if (currentIdx >= 0 && currentIdx < STEP_META.length - 1) {
         setActiveStep(STEP_META[currentIdx + 1].key);
@@ -238,49 +216,153 @@ export function OnboardingWizardPage() {
   });
 
   const branchMutation = useMutation({
-    mutationFn: createOrgBranch,
+    mutationFn: (payload: Parameters<typeof createOrgBranch>[0]) => {
+      pendingBranchOrgRef.current = orgId;
+      return createOrgBranch(payload);
+    },
     onSuccess: async () => {
+      const requestOrgId = pendingBranchOrgRef.current;
+      await queryClient.invalidateQueries({ queryKey: ["org", requestOrgId, "branches"] });
+      await queryClient.invalidateQueries({ queryKey: ["org", requestOrgId, "setup"] });
+      if (activeOrgRef.current !== requestOrgId) {
+        return;
+      }
       setBranchName("");
       setBranchCity("");
       setBranchPhone("");
       setLocalError(null);
-      await queryClient.invalidateQueries({ queryKey: ["org", orgId, "branches"] });
-      await queryClient.invalidateQueries({ queryKey: ["org", orgId, "setup"] });
     },
   });
 
   const productMutation = useMutation({
-    mutationFn: createProduct,
+    mutationFn: (payload: Parameters<typeof createProduct>[0]) => {
+      pendingProductOrgRef.current = orgId;
+      return createProduct(payload);
+    },
     onSuccess: async () => {
+      const requestOrgId = pendingProductOrgRef.current;
+      await queryClient.invalidateQueries({ queryKey: ["org", requestOrgId, "products"] });
+      await queryClient.invalidateQueries({ queryKey: ["org", requestOrgId, "setup"] });
+      if (activeOrgRef.current !== requestOrgId) {
+        return;
+      }
       setProdSku("");
       setProdName("");
       setProdAttributes({});
       setLocalError(null);
-      await queryClient.invalidateQueries({ queryKey: ["org", orgId, "products"] });
-      await queryClient.invalidateQueries({ queryKey: ["org", orgId, "setup"] });
     },
   });
 
   const uploadMutation = useMutation({
-    mutationFn: uploadKnowledgeDocument,
+    mutationFn: (payload: Parameters<typeof uploadKnowledgeDocument>[0]) => {
+      pendingUploadOrgRef.current = orgId;
+      return uploadKnowledgeDocument(payload);
+    },
     onSuccess: async () => {
+      const requestOrgId = pendingUploadOrgRef.current;
+      await queryClient.invalidateQueries({ queryKey: ["org", requestOrgId, "knowledge"] });
+      await queryClient.invalidateQueries({ queryKey: ["org", requestOrgId, "setup"] });
+      if (activeOrgRef.current !== requestOrgId) {
+        return;
+      }
       setKbTitle("");
       setKbFile(null);
       setLocalError(null);
-      await queryClient.invalidateQueries({ queryKey: ["org", orgId, "knowledge"] });
-      await queryClient.invalidateQueries({ queryKey: ["org", orgId, "setup"] });
     },
   });
 
   const inviteMutation = useMutation({
-    mutationFn: createOrgInvitation,
+    mutationFn: (payload: Parameters<typeof createOrgInvitation>[0]) => {
+      pendingInviteOrgRef.current = orgId;
+      return createOrgInvitation(payload);
+    },
     onSuccess: async () => {
+      const requestOrgId = pendingInviteOrgRef.current;
+      await queryClient.invalidateQueries({ queryKey: ["org", requestOrgId, "setup"] });
+      await queryClient.invalidateQueries({ queryKey: ["org", requestOrgId, "invitations"] });
+      if (activeOrgRef.current !== requestOrgId) {
+        return;
+      }
       setInviteEmail("");
       setLocalError(null);
-      await queryClient.invalidateQueries({ queryKey: ["org", orgId, "setup"] });
-      await queryClient.invalidateQueries({ queryKey: ["org", orgId, "invitations"] });
     },
   });
+
+  const { reset: resetStepMut } = stepMutation;
+  const { reset: resetBranchMut } = branchMutation;
+  const { reset: resetProductMut } = productMutation;
+  const { reset: resetUploadMut } = uploadMutation;
+  const { reset: resetInviteMut } = inviteMutation;
+
+  useEffect(() => {
+    if (prevOrgRef.current !== orgId) {
+      prevOrgRef.current = orgId;
+      initializedForOrgRef.current = "";
+      setStepNotice(null);
+      setLocalError(null);
+      setBranchName("");
+      setBranchCity("");
+      setBranchPhone("");
+      setProdSku("");
+      setProdName("");
+      setProdPrice("100");
+      setProdAttributes({});
+      setKbTitle("");
+      setKbKind("faq");
+      setKbFile(null);
+      setDragActive(false);
+      setInviteEmail("");
+      setInviteRole("sales");
+      setCloudConfirmPhrase("");
+      resetStepMut();
+      resetBranchMut();
+      resetProductMut();
+      resetUploadMut();
+      resetInviteMut();
+    }
+
+    const data = setupQuery.data;
+    if (!data || data.org_id !== orgId || initializedForOrgRef.current === data.org_id) {
+      return;
+    }
+    initializedForOrgRef.current = data.org_id;
+    setActiveStep(data.next_step ?? "organization");
+    setOrgName(data.organization_name);
+    setTemplateSlug(data.template_slug);
+
+    const bp = data.business_profile ?? {};
+    setTimezone(typeof bp.timezone === "string" && bp.timezone ? bp.timezone : "UTC");
+    setDefaultLanguage(
+      typeof bp.default_language === "string" && bp.default_language ? bp.default_language : "en",
+    );
+    setPhoneFormat(
+      typeof bp.phone_format === "string" && bp.phone_format ? bp.phone_format : "+1",
+    );
+    setWebsiteUrl(typeof bp.website_url === "string" ? bp.website_url : "");
+    setBusinessDesc(typeof bp.description === "string" ? bp.description : "");
+    const hours = bp.operating_hours as Record<string, string> | undefined;
+    setMonFriHours(hours?.mon || "09:00-18:00");
+
+    setAiTone((data.ai_settings.tone as AiToneName) || "professional");
+    setAiLanguage(data.ai_settings.response_language || "en");
+    setEscalationText((data.ai_settings.escalation_rules || []).join("\n"));
+    setCloudOptIn(Boolean(data.ai_settings.cloud_opt_in));
+    setCloudConfirmPhrase("");
+
+    setTranscriptDays(data.retention.transcript_days);
+    setAuditDays(data.retention.audit_days);
+    setAudioRetentionEnabled(Boolean(data.retention.audio_retention_enabled));
+    setAudioDays(data.retention.audio_days);
+    setConsentNotice(data.retention.consent_notice);
+  }, [
+    orgId,
+    setupQuery.data,
+    resetStepMut,
+    resetBranchMut,
+    resetProductMut,
+    resetUploadMut,
+    resetInviteMut,
+  ]);
 
   if (setupQuery.isLoading) {
     return <LoadingState label="Loading 7-step onboarding wizard..." />;
@@ -816,6 +898,7 @@ export function OnboardingWizardPage() {
                     <code>.csv</code> knowledge file here, or choose a file below.
                   </p>
                   <input
+                    key={orgId}
                     id="wiz-kb-file"
                     aria-label="Choose knowledge document file"
                     type="file"
