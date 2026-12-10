@@ -969,6 +969,171 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
     await waitFor(() => expect(screen.queryByText("Ioniq 5")).not.toBeInTheDocument());
   });
 
+  it("clears transient product/offer drafts and delete modals when switching organizations (FIND-M2-03)", async () => {
+    const user = userEvent.setup();
+    let activeOrg = "org-sw-1";
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+
+      if (url.endsWith("/api/v1/me")) {
+        return jsonResponse({
+          user_id: "u-sw",
+          email: "owner@switch.example",
+          active_org_id: activeOrg,
+          role: "owner",
+          csrf_token: "csrf-sw",
+          email_verified_at: "2026-12-06T00:00:00Z",
+          expires_at: "2026-12-20T00:00:00Z",
+        });
+      }
+      if (url.endsWith("/api/v1/orgs")) {
+        return jsonResponse([
+          {
+            id: "org-sw-1",
+            name: "Org One Motors",
+            industry: "car_showroom",
+            plan: "free",
+            status: "active",
+            role: "owner",
+            membership_status: "active",
+            created_at: "2026-12-06T00:00:00Z",
+            updated_at: "2026-12-06T00:00:00Z",
+          },
+          {
+            id: "org-sw-2",
+            name: "Org Two Tech",
+            industry: "mobile_retail",
+            plan: "free",
+            status: "active",
+            role: "owner",
+            membership_status: "active",
+            created_at: "2026-12-06T00:00:00Z",
+            updated_at: "2026-12-06T00:00:00Z",
+          },
+        ]);
+      }
+      if (url.endsWith("/api/v1/auth/switch-org") && method === "POST") {
+        const parsed = JSON.parse(String(init?.body ?? "{}")) as { org_id: string };
+        activeOrg = parsed.org_id;
+        return jsonResponse({
+          user_id: "u-sw",
+          email: "owner@switch.example",
+          active_org_id: activeOrg,
+          role: "owner",
+          csrf_token: "csrf-sw-2",
+          expires_at: "2026-12-20T00:00:00Z",
+        });
+      }
+      if (url.endsWith("/api/v1/org/template")) {
+        const schema =
+          activeOrg === "org-sw-1"
+            ? {
+                type: "object",
+                properties: { make: { type: "string", title: "Make" } },
+                required: ["make"],
+              }
+            : {
+                type: "object",
+                properties: { brand: { type: "string", title: "Brand" } },
+                required: ["brand"],
+              };
+        return jsonResponse({
+          org_id: activeOrg,
+          template_slug: activeOrg === "org-sw-1" ? "car_showroom" : "mobile_retail",
+          template_version: "1.0.0",
+          latest_available_version: "1.0.0",
+          upgrade_available: false,
+          template_snapshot: {
+            name: activeOrg === "org-sw-1" ? "Car Showroom" : "Mobile Retail",
+            slug: activeOrg === "org-sw-1" ? "car_showroom" : "mobile_retail",
+            support_class: "class_a",
+            product_schema: schema,
+            intents: [],
+            entity_types: [],
+            pipeline_stages: [],
+            disclaimers: [],
+          },
+          effective_template: {
+            name: activeOrg === "org-sw-1" ? "Car Showroom" : "Mobile Retail",
+            slug: activeOrg === "org-sw-1" ? "car_showroom" : "mobile_retail",
+            support_class: "class_a",
+            product_schema: schema,
+            intents: [],
+            entity_types: [],
+            pipeline_stages: [],
+            disclaimers: [],
+          },
+          effective_product_schema: schema,
+          custom_overrides: {},
+          updated_at: "2026-12-06T00:00:00Z",
+        });
+      }
+      if (url.includes("/api/v1/products") && method === "GET") {
+        const item =
+          activeOrg === "org-sw-1"
+            ? {
+                id: "p-sw-1",
+                org_id: "org-sw-1",
+                kind: "product",
+                sku: "ORG1-CAR",
+                name: "Org One Sedan",
+                description: "",
+                attributes: { make: "Hyundai" },
+                price: 30000,
+                currency: "USD",
+                status: "active",
+                created_by: "u-sw",
+                created_at: "2026-12-06T00:00:00Z",
+                updated_at: "2026-12-06T00:00:00Z",
+              }
+            : {
+                id: "p-sw-2",
+                org_id: "org-sw-2",
+                kind: "product",
+                sku: "ORG2-PHN",
+                name: "Org Two Phone",
+                description: "",
+                attributes: { brand: "Pixel" },
+                price: 999,
+                currency: "USD",
+                status: "active",
+                created_by: "u-sw",
+                created_at: "2026-12-06T00:00:00Z",
+                updated_at: "2026-12-06T00:00:00Z",
+              };
+        return jsonResponse({ items: [item], total: 1, limit: 100, offset: 0 });
+      }
+      if (url.includes("/api/v1/offers") && method === "GET") {
+        return jsonResponse([]);
+      }
+      return jsonResponse({}, 404);
+    });
+
+    window.history.pushState({}, "", "/products");
+    render(<App />);
+
+    await screen.findByText("Org One Sedan");
+    await user.click(screen.getByRole("button", { name: /^Edit$/i }));
+    expect(screen.getByText(/Edit Item \(ORG1-CAR\)/i)).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Offer title"), "Org1 Stale Offer Draft");
+    await user.selectOptions(screen.getByLabelText("Target product"), "p-sw-1");
+    await user.click(screen.getByRole("button", { name: /^Delete$/i }));
+    await screen.findByText(/Confirm Product Deletion/i);
+
+    await user.selectOptions(screen.getByLabelText("Active organization"), "org-sw-2");
+
+    await screen.findByText("Org Two Phone");
+    expect(screen.queryByText("Org One Sedan")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Edit Item \(ORG1-CAR\)/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Confirm Product Deletion/i)).not.toBeInTheDocument();
+    expect(screen.getByLabelText("SKU (unique per org)")).toHaveValue("");
+    expect(screen.getByLabelText("Product / service name")).toHaveValue("");
+    expect(screen.getByLabelText("Offer title")).toHaveValue("");
+    expect(screen.getByLabelText("Target product")).toHaveValue("");
+  });
+
   it("renders 7-step Onboarding Wizard, enforces typed cloud confirmation, and resumes state (CNV-017 / AC-05 / F-09)", async () => {
     const user = userEvent.setup();
     const completedSteps: string[] = [];
