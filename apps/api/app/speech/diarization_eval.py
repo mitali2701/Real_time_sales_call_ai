@@ -123,15 +123,32 @@ def compute_der(
 
 def _load_turns(path: Path) -> list[DiarizationTurn]:
     data = json.loads(path.read_text(encoding="utf-8"))
-    return [
-        DiarizationTurn(
-            speaker_label=str(item["speaker_label"]),
-            start_ms=int(item["start_ms"]),
-            end_ms=int(item["end_ms"]),
-            confidence=float(item.get("confidence", 1.0)),
+    if not isinstance(data, list):
+        raise ValueError("Diarization dataset JSON must be a list of turn objects.")
+    turns: list[DiarizationTurn] = []
+    for idx, item in enumerate(data):
+        if not isinstance(item, dict):
+            raise ValueError(f"Turn at index {idx} must be a JSON object.")
+        label = str(item.get("speaker_label") or "").strip()
+        if not label:
+            raise ValueError(f"Turn at index {idx} is missing a non-empty speaker_label.")
+        if "start_ms" not in item or "end_ms" not in item:
+            raise ValueError(f"Turn at index {idx} must define start_ms and end_ms.")
+        start_ms = int(item["start_ms"])
+        end_ms = int(item["end_ms"])
+        if start_ms < 0 or end_ms <= start_ms:
+            raise ValueError(
+                f"Turn at index {idx} has invalid bounds (start_ms={start_ms}, end_ms={end_ms})."
+            )
+        turns.append(
+            DiarizationTurn(
+                speaker_label=label,
+                start_ms=start_ms,
+                end_ms=end_ms,
+                confidence=float(item.get("confidence", 1.0)),
+            )
         )
-        for item in data
-    ]
+    return turns
 
 
 def main(argv: Sequence[str] | None = None) -> int:

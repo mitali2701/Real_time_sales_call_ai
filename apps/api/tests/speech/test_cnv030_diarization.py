@@ -227,3 +227,58 @@ def test_a14_der_computation_and_cli_harness(tmp_path: Path) -> None:
     args_fail = ["--reference", str(ref_file), "--hypothesis", str(hyp_file), "--threshold", "0.05"]
     assert der_cli_main(args_pass) == 0
     assert der_cli_main(args_fail) == 1
+
+    # DEF-M3-08: Malformed DER datasets raise ValueError cleanly
+    bad_file = tmp_path / "bad.json"
+    bad_file.write_text(
+        json.dumps([{"speaker_label": "SPK_A", "start_ms": 5000, "end_ms": 1000}]),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="invalid bounds"):
+        der_cli_main(["--reference", str(bad_file), "--hypothesis", str(hyp_file)])
+
+
+def test_def_m3_07_same_org_sales_rep_cannot_read_or_patch_other_reps_speakers(
+    auth_harness: AuthTestHarness,
+) -> None:
+    """DEF-M3-07: Sales rep lacking conv:read_all gets 403 on another rep's speakers."""
+    from urllib.parse import parse_qs, urlparse
+
+    owner_client, owner_csrf, _uid, _org_id = _register_and_login(
+        auth_harness,
+        email="diar-owner-idor@example.com",
+        org_name="Diar Ownership Org",
+    )
+    owner_headers = _csrf(owner_csrf)
+    conv_id = owner_client.post(
+        "/api/v1/conversations",
+        json={"channel": "upload", "title": "Private Speaker Call"},
+        headers=owner_headers,
+    ).json()["id"]
+
+    inv = owner_client.post(
+        "/api/v1/org/invitations",
+        json={"email": "diar-rep@example.com", "role": "sales"},
+        headers=owner_headers,
+    )
+    assert inv.status_code == 201
+    tok = parse_qs(urlparse(auth_harness.email_sink.invitation_outbox[-1].invitation_url).query)[
+        "token"
+    ][0]
+    rep_client = auth_harness.new_client()
+    acc = rep_client.post(
+        "/api/v1/invitations/accept",
+        json={"token": tok, "password": "StrongPassword!1234"},
+    )
+    assert acc.status_code == 200
+    rep_headers = _csrf(acc.json()["csrf_token"])
+
+    assert rep_client.get(f"/api/v1/conversations/{conv_id}/speakers").status_code == 403
+    assert (
+        rep_client.patch(
+            f"/api/v1/conversations/{conv_id}/speakers",
+            json={"speakers": [{"speaker_label": "SPEAKER_00", "role": "customer"}]},
+            headers=rep_headers,
+        ).status_code
+        == 403
+    )

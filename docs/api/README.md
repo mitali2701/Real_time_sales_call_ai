@@ -181,7 +181,6 @@ Provider-neutral [`LLMAdapter`](../../apps/api/app/ai/adapters/base.py) protocol
 | `POST` | `/api/v1/privacy/delete` | `privacy:manage` + CSRF | `200 PrivacyDeleteOut` | Purges customer conversations, audio, and transcript data within active org. |
 | `POST` | `/api/v1/conversations/{conversation_id}/audio` | `conv:write` + CSRF + `upload` rate limit | `202 AudioUploadOut` | Consent-gated magic-byte validated audio upload/chunk transcription (`CNV-026`). |
 | `GET` | `/api/v1/conversations/{conversation_id}/segments` | `conv:read` | `200 TranscriptSegmentOut[]` | Returns ordered timestamped transcript segments. |
-| `POST` | `/api/v1/conversations/{conversation_id}/retry-transcription` | `conv:write` + CSRF | `202 AudioUploadOut` | Retries failed audio transcription job. |
 | `POST` | `/api/v1/conversations/{conversation_id}/analyze` | `conv:write` + CSRF + `ai` rate limit | `200 ConversationAnalysisV1Out` | Runs template-constrained, PII-masked v1 analysis with deterministic fallback (`CNV-028`). |
 | `GET` | `/api/v1/conversations/{conversation_id}/suggestions` | `conv:read` + `catalog:read` + `kb:read` | `200 SalesCopilotOut` | Returns SQL-grounded, KB-cited, draft-only Sales Copilot suggestions (`CNV-029`). |
 | `GET` | `/api/v1/conversations/{conversation_id}/speakers` | `conv:read` | `200 SpeakersResponseOut` | Lists diarized speaker labels and roles (`CNV-030`). |

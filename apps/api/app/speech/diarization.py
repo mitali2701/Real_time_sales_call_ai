@@ -23,7 +23,7 @@ from app.consent.repository import ConsentRepository
 from app.consent.router import get_consent_repository
 from app.core.db import set_tenant_context
 from app.core.models import ConversationParticipant, ConversationSegment
-from app.core.permissions import require_permission
+from app.core.permissions import can, require_permission
 from app.deps import get_app_settings, get_db_session
 from app.errors import ProblemError
 from app.speech.repository import ConversationSegmentRecord, SpeechRepository
@@ -458,6 +458,19 @@ def _require_org(auth: AuthenticatedSession) -> uuid.UUID:
     return auth.session.active_org_id
 
 
+def _assert_speaker_access(
+    auth: AuthenticatedSession, conv: object, required_permission: str
+) -> None:
+    """Enforce resource-level ownership unless caller holds org-wide `conv:read_all`."""
+    if not can(auth, "conv:read_all") and not can(auth, required_permission, conv):
+        raise ProblemError(
+            status=403,
+            title="Forbidden",
+            detail=f"Missing resource permission: {required_permission}.",
+            problem_type="auth/forbidden",
+        )
+
+
 @diarization_router.get(
     "/conversations/{conversation_id}/speakers",
     response_model=SpeakersResponseOut,
@@ -479,6 +492,7 @@ async def list_conversation_speakers(
             detail="Conversation does not exist in the active organization.",
             problem_type="conversations/not-found",
         )
+    _assert_speaker_access(auth, conv, "conv:read")
     participants = await participant_repo.list_participants(
         org_id=org_id, conversation_id=conversation_id
     )
@@ -520,6 +534,7 @@ async def update_conversation_speakers(
             detail="Conversation does not exist in the active organization.",
             problem_type="conversations/not-found",
         )
+    _assert_speaker_access(auth, conv, "conv:write")
 
     now = datetime.now(UTC)
     updates: list[tuple[str, SpeakerRole, bool, uuid.UUID | None, uuid.UUID | None]] = [
