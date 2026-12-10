@@ -76,7 +76,7 @@ Canonical system roles (`roles` table & [`apps/api/app/core/permissions.py`](../
 ## Tenant Isolation Guarantees (`CNV-012` + `CNV-016`)
 
 - [`apps/api/app/core/tenancy.py`](../../apps/api/app/core/tenancy.py) enforces server-derived `TenantContext` strictly from authenticated session memberships (`TenantContextMiddleware`, `resolve_tenant_context`, `require_tenant_context`) and rejects conflicting client `X-Org-Id`, `X-Tenant-Id`, or `?org_id=` overrides with `403 tenant-context-invalid`.
-- All tables carrying `org_id` (`organization_memberships`, `invitations`, `audit_logs`, `organization_settings`) are registered in `TENANT_TABLE_CATALOGUE`, enforce `ENABLE` + `FORCE ROW LEVEL SECURITY` in PostgreSQL via migrations `0001`, `0005`, and `0008`, and return 0 rows when `app.org_id` is unset.
+- All tables carrying `org_id` (`organization_memberships`, `invitations`, `audit_logs`, `organization_settings`, `products`, `offers`) are registered in `TENANT_TABLE_CATALOGUE`, enforce `ENABLE` + `FORCE ROW LEVEL SECURITY` in PostgreSQL via migrations `0001`, `0005`, `0008`, and `0009`, and return 0 rows when `app.org_id` is unset.
 - `TenantScopedRepository` and AST check `find_raw_tenant_text_queries()` ban un-scoped queries and raw SQL `text()` calls on tenant tables.
 
 ## Audit Logging Endpoints (`CNV-013`)
@@ -112,8 +112,24 @@ Global versioned template definitions live in `industry_templates` ([`apps/api/a
 | `GET` | `/api/v1/org/template` | `org:read` (`owner`/`admin`/`manager`) | `200 OrgTemplateStateOut` | Returns tenant snapshot, merged effective template & `product_schema`, `custom_overrides`, and `upgrade_available`. |
 | `POST` | `/api/v1/org/template/apply` | `org:write` (`owner`/`admin`) + CSRF | `200 OrgTemplateStateOut` | Copies validated global snapshot into `organization_settings`, optionally preserves `custom_overrides`, and logs `org.template.applied` / `org.template.upgraded`. |
 
+## Products, Services & Offers Endpoints (`CNV-018`)
+
+Authoritative pricing and structured attributes ([`apps/api/app/business/products.py`](../../apps/api/app/business/products.py)) with per-organization `(org_id, sku)` uniqueness, template `effective_product_schema` validation, composite FK `(org_id, product_id)` tenant safety on `offers`, and audit logging.
+
+| Method | Path | Auth / Permission | Success | Notes |
+|---|---|---|---|---|
+| `GET` | `/api/v1/products` | `catalog:read` | `200 ProductPageOut` | Supports `q` search, `kind`, `status`, `sort`, `limit`, `offset`. |
+| `POST` | `/api/v1/products` | `catalog:write` + CSRF | `201 ProductOut` | Validates `attributes` against active org template schema; `409` on duplicate SKU within org. |
+| `GET` | `/api/v1/products/{product_id}` | `catalog:read` | `200 ProductOut` | Strictly tenant-scoped (`404` across orgs). |
+| `PATCH` | `/api/v1/products/{product_id}` | `catalog:write` + CSRF | `200 ProductOut` | Partial update re-validating updated attributes cleanly. |
+| `DELETE` | `/api/v1/products/{product_id}` | `catalog:write` + CSRF | `204` | Deletes product & cascades offers within org. |
+| `GET` | `/api/v1/offers` | `catalog:read` | `200 OfferOut[]` | Filterable by `product_id` and `active_only` (`is_currently_valid`). |
+| `POST` | `/api/v1/offers` | `catalog:write` + CSRF | `201 OfferOut` | Validates `valid_until > valid_from`, `% <= 100`, and same-org `product_id`. |
+| `PATCH` | `/api/v1/offers/{offer_id}` | `catalog:write` + CSRF | `200 OfferOut` | Updates offer validity window, value, or active flag. |
+| `DELETE` | `/api/v1/offers/{offer_id}` | `catalog:write` + CSRF | `204` | Deletes offer within org. |
+
 ## Migrations (`apps/api/`)
 ```powershell
-alembic upgrade head   # applies 0001 -> 0002 -> 0003 -> 0004 -> 0005 -> 0006 -> 0007 -> 0008
+alembic upgrade head   # applies 0001 -> 0002 -> ... -> 0009
 alembic check          # verifies zero ORM/schema drift
 ```

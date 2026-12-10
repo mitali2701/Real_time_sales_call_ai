@@ -7,7 +7,7 @@ const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 export function buildApiUrl(
   path: string,
   apiBase: string = API_BASE,
-  query?: Record<string, string | number | undefined | null>,
+  query?: Record<string, string | number | boolean | undefined | null>,
 ): string {
   const normalizedBase = apiBase.replace(/\/+$/, "");
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
@@ -50,7 +50,7 @@ export async function apiRequest<T>(
   options: {
     method?: string;
     body?: unknown;
-    query?: Record<string, string | number | undefined | null>;
+    query?: Record<string, string | number | boolean | undefined | null>;
     signal?: AbortSignal;
   } = {},
 ): Promise<T> {

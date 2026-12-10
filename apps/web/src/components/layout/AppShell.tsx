@@ -45,6 +45,11 @@ export function AppShell() {
       visible: hasPermission(user?.role, "org:read"),
     },
     {
+      to: "/products",
+      label: "Products & Offers",
+      visible: hasPermission(user?.role, "catalog:read"),
+    },
+    {
       to: "/settings/audit",
       label: "Audit Logs",
       visible: hasPermission(user?.role, "audit:read"),

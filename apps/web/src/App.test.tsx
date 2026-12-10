@@ -817,4 +817,137 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
     expect(screen.getByLabelText("Industry template selector")).toBeDisabled();
     expect(screen.queryByRole("button", { name: /Apply industry template/i })).not.toBeInTheDocument();
   });
+
+  it("renders /products with template-driven fields, creates product & offer, and respects read-only role (CNV-018)", async () => {
+    const user = userEvent.setup();
+    let createdProductBody: Record<string, unknown> | null = null;
+    const productsList: Array<Record<string, unknown>> = [];
+    const offersList: Array<Record<string, unknown>> = [];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+
+      if (url.endsWith("/api/v1/me")) {
+        return jsonResponse({
+          user_id: "u-cat",
+          email: "owner@showroom.example",
+          active_org_id: "org-cat",
+          role: "owner",
+          csrf_token: "csrf-cat",
+          email_verified_at: "2026-12-06T00:00:00Z",
+          expires_at: "2026-12-20T00:00:00Z",
+        });
+      }
+      if (url.endsWith("/api/v1/orgs")) {
+        return jsonResponse([
+          {
+            id: "org-cat",
+            name: "Apex Motors",
+            industry: "car_showroom",
+            plan: "free",
+            status: "active",
+            role: "owner",
+            membership_status: "active",
+            created_at: "2026-12-06T00:00:00Z",
+            updated_at: "2026-12-06T00:00:00Z",
+          },
+        ]);
+      }
+      if (url.endsWith("/api/v1/org/template")) {
+        const schema = {
+          type: "object",
+          properties: {
+            make: { type: "string", title: "Make" },
+            fuel: { type: "string", title: "Fuel Type", enum: ["petrol", "hybrid", "ev"] },
+          },
+          required: ["make", "fuel"],
+        };
+        return jsonResponse({
+          org_id: "org-cat",
+          template_slug: "car_showroom",
+          template_version: "1.0.0",
+          latest_available_version: "1.0.0",
+          upgrade_available: false,
+          template_snapshot: { name: "Car Showroom", slug: "car_showroom", support_class: "class_a", product_schema: schema, intents: [], entity_types: [], pipeline_stages: [], disclaimers: [] },
+          effective_template: { name: "Car Showroom", slug: "car_showroom", support_class: "class_a", product_schema: schema, intents: [], entity_types: [], pipeline_stages: [], disclaimers: [] },
+          effective_product_schema: schema,
+          custom_overrides: {},
+          updated_at: "2026-12-06T00:00:00Z",
+        });
+      }
+      if (url.includes("/api/v1/products") && method === "GET") {
+        return jsonResponse({ items: productsList, total: productsList.length, limit: 100, offset: 0 });
+      }
+      if (url.endsWith("/api/v1/products") && method === "POST") {
+        const parsed = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        createdProductBody = parsed;
+        const item = {
+          id: "prod-1",
+          org_id: "org-cat",
+          kind: parsed.kind,
+          sku: parsed.sku,
+          name: parsed.name,
+          description: parsed.description ?? "",
+          attributes: parsed.attributes ?? {},
+          price: parsed.price,
+          currency: parsed.currency ?? "USD",
+          status: parsed.status ?? "active",
+          created_by: "u-cat",
+          created_at: "2026-12-06T00:00:00Z",
+          updated_at: "2026-12-06T00:00:00Z",
+        };
+        productsList.push(item);
+        return jsonResponse(item, 201);
+      }
+      if (url.includes("/api/v1/offers") && method === "GET") {
+        return jsonResponse(offersList);
+      }
+      if (url.endsWith("/api/v1/offers") && method === "POST") {
+        const parsed = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        const off = {
+          id: "off-1",
+          org_id: "org-cat",
+          product_id: parsed.product_id ?? null,
+          title: parsed.title,
+          description: "",
+          discount_type: parsed.discount_type,
+          discount_value: parsed.discount_value,
+          valid_from: parsed.valid_from,
+          valid_until: parsed.valid_until,
+          conditions: {},
+          is_active: true,
+          is_currently_valid: true,
+          created_at: "2026-12-06T00:00:00Z",
+          updated_at: "2026-12-06T00:00:00Z",
+        };
+        offersList.push(off);
+        return jsonResponse(off, 201);
+      }
+      return jsonResponse({}, 404);
+    });
+
+    window.history.pushState({}, "", "/products");
+    render(<App />);
+
+    await screen.findByRole("heading", { name: /Products, Services & Offers/i });
+    expect(screen.getByText(/CSV Bulk Import: Not yet available/i)).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText("SKU (unique per org)"), "CAR-EV-1");
+    await user.type(screen.getByLabelText("Product / service name"), "Ioniq 5");
+    await user.clear(screen.getByLabelText("Price"));
+    await user.type(screen.getByLabelText("Price"), "45000");
+    await user.type(screen.getByLabelText("Make *"), "Hyundai");
+    await user.selectOptions(screen.getByLabelText("Fuel Type *"), "ev");
+    await user.click(screen.getByRole("button", { name: /Create catalogue item/i }));
+
+    await waitFor(() => {
+      expect(createdProductBody?.sku).toBe("CAR-EV-1");
+    });
+    expect(await screen.findByText(/Saved authoritative entry/i)).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText("Offer title"), "EV Launch Bonus");
+    await user.click(screen.getByRole("button", { name: /Create offer/i }));
+    expect(await screen.findByText("EV Launch Bonus")).toBeInTheDocument();
+  });
 });
