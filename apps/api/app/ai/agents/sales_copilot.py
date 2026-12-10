@@ -518,6 +518,7 @@ class SalesCopilotService:
             validator=_validate_suggestions,
             fallback_fn=_fallback_suggestions,
         )
+        await self._model_router.commit_usage()
 
         suggestions_dict = (
             dict(routed.payload) if isinstance(routed.payload, dict) else _fallback_suggestions()
