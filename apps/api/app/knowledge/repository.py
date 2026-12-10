@@ -228,6 +228,17 @@ class KnowledgeRepository(Protocol):
     ) -> list[DocumentChunkRecord]:
         """Insert chunks cleanly and atomically swap active version & chunk flags."""
 
+    async def mark_version_pending_retry(
+        self,
+        *,
+        org_id: uuid.UUID,
+        document_id: uuid.UUID,
+        version_id: uuid.UUID,
+        retry_reason: str,
+        now: datetime,
+    ) -> None:
+        """Reset version to pending while retry backoff is active without false failure state."""
+
     async def mark_version_failed(
         self,
         *,
@@ -253,6 +264,9 @@ class KnowledgeRepository(Protocol):
 
     async def commit(self) -> None:
         """Commit active DB transaction."""
+
+    async def rollback(self) -> None:
+        """Roll back active DB transaction safely on failure."""
 
 
 class SqlKnowledgeRepository:
@@ -519,6 +533,30 @@ class SqlKnowledgeRepository:
         await self._session.flush()
         return [_to_chunk_rec(c) for c in inserted_rows]
 
+    async def mark_version_pending_retry(
+        self,
+        *,
+        org_id: uuid.UUID,
+        document_id: uuid.UUID,
+        version_id: uuid.UUID,
+        retry_reason: str,
+        now: datetime,
+    ) -> None:
+        docs_repo = TenantScopedRepository[KnowledgeDocument](self._session, org_id)
+        vers_repo = TenantScopedRepository[DocumentVersion](self._session, org_id)
+        ver = await vers_repo.get_scoped_by_id(DocumentVersion, version_id)
+        if ver is not None:
+            ver.status = "pending"
+            ver.is_active = False
+            ver.failure_reason = retry_reason[:500]
+        doc = await docs_repo.get_scoped_by_id(KnowledgeDocument, document_id)
+        if doc is not None:
+            if doc.active_version_id is None:
+                doc.status = "pending"
+            doc.failure_reason = retry_reason[:500]
+            doc.updated_at = now
+        await self._session.flush()
+
     async def mark_version_failed(
         self,
         *,
@@ -590,3 +628,6 @@ class SqlKnowledgeRepository:
 
     async def commit(self) -> None:
         await self._session.commit()
+
+    async def rollback(self) -> None:
+        await self._session.rollback()

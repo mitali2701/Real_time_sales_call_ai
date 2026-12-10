@@ -356,11 +356,53 @@ class KnowledgeIngestionService:
             stale_seconds=self._settings.kb_lock_stale_seconds,
             now=now,
         )
+        if claimed:
+            await repo.commit()
         processed = 0
         for job in claimed:
             await self._process_claimed_job(repo=repo, jobs=jobs, job=job)
             processed += 1
         return processed
+
+    async def _record_job_failure(
+        self,
+        *,
+        repo: KnowledgeRepository,
+        jobs: JobQueueRepository,
+        job: JobRecord,
+        org_id: uuid.UUID,
+        document_id: uuid.UUID,
+        version_id: uuid.UUID,
+        reason: str,
+        retryable: bool,
+    ) -> None:
+        now = datetime.now(UTC)
+        will_retry = retryable and job.attempts < job.max_attempts
+        if will_retry:
+            await repo.mark_version_pending_retry(
+                org_id=org_id,
+                document_id=document_id,
+                version_id=version_id,
+                retry_reason=reason,
+                now=now,
+            )
+        else:
+            await repo.mark_version_failed(
+                org_id=org_id,
+                document_id=document_id,
+                version_id=version_id,
+                failure_reason=reason,
+                warning_flags=[],
+                now=now,
+            )
+        await jobs.mark_failed_or_retry(
+            org_id=org_id,
+            job_id=job.id,
+            error_message=reason,
+            retryable=retryable,
+            now=now,
+        )
+        await repo.commit()
 
     async def _process_claimed_job(
         self,
@@ -390,43 +432,30 @@ class KnowledgeIngestionService:
 
         file_obj = await repo.get_file_object(org_id, ver.file_object_id)
         if file_obj is None:
-            await repo.mark_version_failed(
+            await self._record_job_failure(
+                repo=repo,
+                jobs=jobs,
+                job=job,
                 org_id=org_id,
                 document_id=document_id,
                 version_id=version_id,
-                failure_reason="Stored file missing.",
-                warning_flags=[],
-                now=now,
-            )
-            await jobs.mark_failed_or_retry(
-                org_id=org_id,
-                job_id=job.id,
-                error_message="Stored file missing.",
+                reason="Stored file missing.",
                 retryable=False,
-                now=now,
             )
-            await repo.commit()
             return
 
         parser = self._parsers.get(extension)
         if parser is None:
-            reason = f"No parser registered for '.{extension}'."
-            await repo.mark_version_failed(
+            await self._record_job_failure(
+                repo=repo,
+                jobs=jobs,
+                job=job,
                 org_id=org_id,
                 document_id=document_id,
                 version_id=version_id,
-                failure_reason=reason,
-                warning_flags=[],
-                now=now,
-            )
-            await jobs.mark_failed_or_retry(
-                org_id=org_id,
-                job_id=job.id,
-                error_message=reason,
+                reason=f"No parser registered for '.{extension}'.",
                 retryable=False,
-                now=now,
             )
-            await repo.commit()
             return
 
         await repo.mark_version_processing(org_id=org_id, version_id=version_id, now=now)
@@ -451,80 +480,59 @@ class KnowledgeIngestionService:
             )
             if not drafts:
                 raise DocumentParseError("Document produced zero searchable chunks.")
-        except TimeoutError:
-            reason = "Document parsing exceeded CPU/time cap."
-            await repo.mark_version_failed(
-                org_id=org_id,
-                document_id=document_id,
-                version_id=version_id,
-                failure_reason=reason,
-                warning_flags=[],
-                now=datetime.now(UTC),
-            )
-            await jobs.mark_failed_or_retry(
-                org_id=org_id,
-                job_id=job.id,
-                error_message=reason,
-                retryable=True,
-                now=datetime.now(UTC),
-            )
-            await repo.commit()
-            return
-        except (DocumentParseError, FileStorageError) as exc:
-            reason = str(exc) or "Document parsing failed."
-            await repo.mark_version_failed(
-                org_id=org_id,
-                document_id=document_id,
-                version_id=version_id,
-                failure_reason=reason,
-                warning_flags=[],
-                now=datetime.now(UTC),
-            )
-            await jobs.mark_failed_or_retry(
-                org_id=org_id,
-                job_id=job.id,
-                error_message=reason,
-                retryable=False,
-                now=datetime.now(UTC),
-            )
-            await repo.commit()
-            return
-        except Exception:
-            reason = "Unexpected transient ingestion failure."
-            await repo.mark_version_failed(
-                org_id=org_id,
-                document_id=document_id,
-                version_id=version_id,
-                failure_reason=reason,
-                warning_flags=[],
-                now=datetime.now(UTC),
-            )
-            await jobs.mark_failed_or_retry(
-                org_id=org_id,
-                job_id=job.id,
-                error_message=reason,
-                retryable=True,
-                now=datetime.now(UTC),
-            )
-            await repo.commit()
-            return
 
-        done_at = datetime.now(UTC)
-        activated_chunks = await repo.activate_version_with_chunks(
-            org_id=org_id,
-            document_id=document_id,
-            version_id=version_id,
-            page_count=parsed.page_count,
-            warning_flags=list(parsed.warning_flags),
-            chunks=drafts,
-            now=done_at,
-        )
-        if self._post_processor is not None:
-            await self._post_processor.on_chunks_indexed(
+            done_at = datetime.now(UTC)
+            activated_chunks = await repo.activate_version_with_chunks(
                 org_id=org_id,
                 document_id=document_id,
                 version_id=version_id,
-                chunks=activated_chunks,
+                page_count=parsed.page_count,
+                warning_flags=list(parsed.warning_flags),
+                chunks=drafts,
+                now=done_at,
             )
-        await jobs.mark_succeeded(org_id=org_id, job_id=job.id, now=done_at)
-        await repo.commit()
+            if self._post_processor is not None:
+                await self._post_processor.on_chunks_indexed(
+                    org_id=org_id,
+                    document_id=document_id,
+                    version_id=version_id,
+                    chunks=activated_chunks,
+                )
+            await jobs.mark_succeeded(org_id=org_id, job_id=job.id, now=done_at)
+            await repo.commit()
+        except TimeoutError:
+            await repo.rollback()
+            await self._record_job_failure(
+                repo=repo,
+                jobs=jobs,
+                job=job,
+                org_id=org_id,
+                document_id=document_id,
+                version_id=version_id,
+                reason="Document parsing exceeded CPU/time cap.",
+                retryable=True,
+            )
+        except (DocumentParseError, FileStorageError) as exc:
+            await repo.rollback()
+            await self._record_job_failure(
+                repo=repo,
+                jobs=jobs,
+                job=job,
+                org_id=org_id,
+                document_id=document_id,
+                version_id=version_id,
+                reason=str(exc) or "Document parsing failed.",
+                retryable=False,
+            )
+        except Exception:
+            await repo.rollback()
+            await self._record_job_failure(
+                repo=repo,
+                jobs=jobs,
+                job=job,
+                org_id=org_id,
+                document_id=document_id,
+                version_id=version_id,
+                reason="Unexpected transient ingestion failure.",
+                retryable=True,
+            )

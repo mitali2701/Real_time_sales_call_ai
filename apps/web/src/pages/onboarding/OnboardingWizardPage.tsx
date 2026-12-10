@@ -6,6 +6,7 @@ import {
   createOrgBranch,
   createOrgInvitation,
   createProduct,
+  getActiveOrgTemplate,
   getOrgSetupState,
   listIndustryTemplates,
   listKnowledgeDocuments,
@@ -18,6 +19,7 @@ import type {
   AiToneName,
   KnowledgeKind,
   OnboardingStepName,
+  ProductPropertySchemaSpec,
   SystemRole,
 } from "../../api/types";
 import { Alert } from "../../components/ui/Alert";
@@ -47,6 +49,34 @@ const INVITE_ROLES: readonly SystemRole[] = [
   "read_only",
 ];
 
+function parseWizardAttributeInput(
+  spec: ProductPropertySchemaSpec,
+  rawVal: unknown,
+): string | number | boolean | string[] | undefined {
+  if (spec.type === "boolean") {
+    return Boolean(rawVal);
+  }
+  const text = String(rawVal ?? "").trim();
+  if (!text) {
+    return undefined;
+  }
+  if (spec.type === "integer") {
+    const num = Number.parseInt(text, 10);
+    return Number.isNaN(num) ? undefined : num;
+  }
+  if (spec.type === "number") {
+    const num = Number.parseFloat(text);
+    return Number.isNaN(num) ? undefined : num;
+  }
+  if (spec.type === "array") {
+    return text
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+  return text;
+}
+
 export function OnboardingWizardPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
@@ -55,7 +85,6 @@ export function OnboardingWizardPage() {
   const canWriteCatalog = hasPermission(user?.role, "catalog:write");
   const canWriteKb = hasPermission(user?.role, "kb:write");
   const canInviteTeam = hasPermission(user?.role, "users:write");
-  const canManagePrivacy = hasPermission(user?.role, "privacy:manage");
 
   const setupQuery = useQuery({
     queryKey: ["org", orgId, "setup"],
@@ -87,6 +116,15 @@ export function OnboardingWizardPage() {
     enabled: Boolean(orgId) && hasPermission(user?.role, "kb:read"),
   });
 
+  const orgTemplateQuery = useQuery({
+    queryKey: ["org", orgId, "template"],
+    queryFn: getActiveOrgTemplate,
+    enabled: Boolean(orgId) && hasPermission(user?.role, "org:read"),
+  });
+
+  const wizSchemaProps = orgTemplateQuery.data?.effective_product_schema.properties ?? {};
+  const wizRequiredAttrs = orgTemplateQuery.data?.effective_product_schema.required ?? [];
+
   const [activeStep, setActiveStep] = useState<OnboardingStepName>("organization");
   const [initializedForOrg, setInitializedForOrg] = useState<string>("");
   const [stepNotice, setStepNotice] = useState<string | null>(null);
@@ -112,6 +150,7 @@ export function OnboardingWizardPage() {
   const [prodSku, setProdSku] = useState("");
   const [prodName, setProdName] = useState("");
   const [prodPrice, setProdPrice] = useState("100");
+  const [prodAttributes, setProdAttributes] = useState<Record<string, unknown>>({});
 
   // Step 4
   const [kbTitle, setKbTitle] = useState("");
@@ -215,6 +254,7 @@ export function OnboardingWizardPage() {
     onSuccess: async () => {
       setProdSku("");
       setProdName("");
+      setProdAttributes({});
       setLocalError(null);
       await queryClient.invalidateQueries({ queryKey: ["org", orgId, "products"] });
       await queryClient.invalidateQueries({ queryKey: ["org", orgId, "setup"] });
@@ -633,19 +673,91 @@ export function OnboardingWizardPage() {
                     !prodSku.trim() ||
                     prodName.trim().length < 2
                   }
-                  onClick={() =>
+                  onClick={() => {
+                    const typedAttrs: Record<string, unknown> = {};
+                    for (const [attrKey, attrSpec] of Object.entries(wizSchemaProps)) {
+                      const parsed = parseWizardAttributeInput(attrSpec, prodAttributes[attrKey]);
+                      if (parsed !== undefined) {
+                        typedAttrs[attrKey] = parsed;
+                      }
+                    }
                     productMutation.mutate({
                       kind: "product",
                       sku: prodSku.trim(),
                       name: prodName.trim(),
                       price: Number(prodPrice) || 0,
                       currency: "USD",
-                      attributes: {},
-                    })
-                  }
+                      attributes: typedAttrs,
+                    });
+                  }}
                 >
                   Quick Add Item
                 </Button>
+              </div>
+            ) : null}
+            {canWriteCatalog && Object.keys(wizSchemaProps).length > 0 ? (
+              <div className="grid gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 sm:grid-cols-2 lg:grid-cols-3">
+                {Object.entries(wizSchemaProps).map(([attrKey, attrSpec]) => {
+                  const isReq = wizRequiredAttrs.includes(attrKey);
+                  const rawVal = prodAttributes[attrKey];
+                  if (attrSpec.enum?.length) {
+                    return (
+                      <label key={attrKey} className="block text-xs font-medium text-slate-700">
+                        <span>
+                          {attrSpec.title}
+                          {isReq ? " *" : ""}
+                        </span>
+                        <select
+                          aria-label={attrSpec.title}
+                          value={String(rawVal ?? "")}
+                          onChange={(e) =>
+                            setProdAttributes((prev) => ({ ...prev, [attrKey]: e.target.value }))
+                          }
+                          className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                        >
+                          <option value="">Select {attrSpec.title}...</option>
+                          {attrSpec.enum.map((opt) => (
+                            <option key={opt} value={opt}>
+                              {opt}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    );
+                  }
+                  if (attrSpec.type === "boolean") {
+                    return (
+                      <label
+                        key={attrKey}
+                        className="flex items-center gap-2 pt-4 text-xs font-medium text-slate-700"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={Boolean(rawVal)}
+                          onChange={(e) =>
+                            setProdAttributes((prev) => ({ ...prev, [attrKey]: e.target.checked }))
+                          }
+                        />
+                        <span>
+                          {attrSpec.title}
+                          {isReq ? " *" : ""}
+                        </span>
+                      </label>
+                    );
+                  }
+                  return (
+                    <Input
+                      key={attrKey}
+                      id={`wiz-attr-${attrKey}`}
+                      label={`${attrSpec.title}${isReq ? " *" : ""}`}
+                      type={attrSpec.type === "integer" || attrSpec.type === "number" ? "number" : "text"}
+                      value={Array.isArray(rawVal) ? rawVal.join(", ") : String(rawVal ?? "")}
+                      onChange={(e) =>
+                        setProdAttributes((prev) => ({ ...prev, [attrKey]: e.target.value }))
+                      }
+                    />
+                  );
+                })}
               </div>
             ) : null}
             {productsQuery.data?.items.length ? (
@@ -931,9 +1043,10 @@ export function OnboardingWizardPage() {
             <h2 className="text-lg font-semibold text-slate-900">
               Step 7 — Privacy, Data Retention &amp; Consent Copy
             </h2>
-            {!canManagePrivacy ? (
-              <Alert variant="info" title="Owner permission required">
-                Only the organization owner can modify privacy retention bounds and audio storage settings.
+            {!canEditOrg ? (
+              <Alert variant="info" title="Owner or Admin permission required">
+                Permission <code>org:write</code> is required to modify retention bounds and consent
+                settings.
               </Alert>
             ) : null}
             <div className="grid gap-4 sm:grid-cols-3">
@@ -943,7 +1056,7 @@ export function OnboardingWizardPage() {
                 type="number"
                 value={String(transcriptDays)}
                 onChange={(e) => setTranscriptDays(Number(e.target.value))}
-                disabled={!canManagePrivacy}
+                disabled={!canEditOrg}
               />
               <Input
                 id="wiz-ret-audit"
@@ -951,7 +1064,7 @@ export function OnboardingWizardPage() {
                 type="number"
                 value={String(auditDays)}
                 onChange={(e) => setAuditDays(Number(e.target.value))}
-                disabled={!canManagePrivacy}
+                disabled={!canEditOrg}
               />
               <Input
                 id="wiz-ret-audio-days"
@@ -959,7 +1072,7 @@ export function OnboardingWizardPage() {
                 type="number"
                 value={String(audioDays)}
                 onChange={(e) => setAudioDays(Number(e.target.value))}
-                disabled={!canManagePrivacy || !audioRetentionEnabled}
+                disabled={!canEditOrg || !audioRetentionEnabled}
               />
             </div>
             <label className="flex items-center gap-2 text-sm text-slate-800">
@@ -968,7 +1081,7 @@ export function OnboardingWizardPage() {
                 type="checkbox"
                 checked={audioRetentionEnabled}
                 onChange={(e) => setAudioRetentionEnabled(e.target.checked)}
-                disabled={!canManagePrivacy}
+                disabled={!canEditOrg}
               />
               Retain call audio recordings (disabled by default)
             </label>
@@ -981,7 +1094,7 @@ export function OnboardingWizardPage() {
                 rows={3}
                 value={consentNotice}
                 onChange={(e) => setConsentNotice(e.target.value)}
-                disabled={!canManagePrivacy}
+                disabled={!canEditOrg}
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
               />
             </div>
@@ -999,10 +1112,7 @@ export function OnboardingWizardPage() {
           </Button>
           <Button
             type="button"
-            disabled={
-              stepMutation.isPending ||
-              (activeStep === "privacy" ? !canManagePrivacy : !canEditOrg)
-            }
+            disabled={stepMutation.isPending || !canEditOrg}
             onClick={handleSaveCurrentStep}
           >
             {activeIndex === STEP_META.length - 1 ? "Complete Setup" : "Save & Continue"}

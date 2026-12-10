@@ -21,9 +21,11 @@ from app.auth.security import hash_metadata
 from app.auth.service import AuthenticatedSession
 from app.business.templates.repository import OrgSettingsRecord, TemplateRepository
 from app.business.templates.router import get_template_repository
+from app.business.templates.schema import assert_safe_template_content
 from app.business.templates.service import TemplateService
 from app.config import Settings
 from app.core.audit import AuditService, RepositoryAuditAdapter
+from app.core.db import set_tenant_context
 from app.core.models import (
     Branch,
     Invitation,
@@ -34,7 +36,7 @@ from app.core.models import (
     Product,
     RetentionPolicy,
 )
-from app.core.permissions import can, record_denied_audit_event, require_permission
+from app.core.permissions import require_permission
 from app.core.tenancy import TenantScopedRepository
 from app.deps import get_app_settings, get_db_session, get_request_id
 from app.errors import ProblemError
@@ -173,6 +175,14 @@ class AiSettingsUpdateIn(_StrictModel):
     cloud_opt_in: bool = False
     cloud_opt_in_confirmation: str | None = Field(default=None, max_length=64)
 
+    @field_validator("response_language")
+    @classmethod
+    def _clean_language(cls, value: str) -> str:
+        cleaned = value.strip()
+        if len(cleaned) < 2:
+            raise ValueError("response_language must be at least 2 characters.")
+        return cleaned
+
 
 class RetentionPolicyUpdateIn(_StrictModel):
     """Step 7 privacy, retention bounds, audio recording switch, & consent copy."""
@@ -182,6 +192,14 @@ class RetentionPolicyUpdateIn(_StrictModel):
     audio_retention_enabled: bool = False
     audio_days: int = Field(default=30, ge=1, le=365)
     consent_notice: str = Field(min_length=10, max_length=1000)
+
+    @field_validator("consent_notice")
+    @classmethod
+    def _clean_notice(cls, value: str) -> str:
+        cleaned = value.strip()
+        if len(cleaned) < 10:
+            raise ValueError("consent_notice must be at least 10 non-whitespace characters.")
+        return cleaned
 
 
 class BranchCreateIn(_StrictModel):
@@ -193,6 +211,14 @@ class BranchCreateIn(_StrictModel):
     phone: str = Field(default="", max_length=32)
     operating_hours: dict[str, str] = Field(default_factory=dict)
     is_active: bool = True
+
+    @field_validator("name")
+    @classmethod
+    def _clean_branch_name(cls, value: str) -> str:
+        cleaned = value.strip()
+        if len(cleaned) < 2:
+            raise ValueError("Branch name must be at least 2 non-whitespace characters.")
+        return cleaned
 
 
 class BranchOut(_StrictModel):
@@ -241,6 +267,16 @@ class OrgSetupStepIn(_StrictModel):
     business_profile: BusinessProfileIn | None = None
     ai_settings: AiSettingsUpdateIn | None = None
     retention: RetentionPolicyUpdateIn | None = None
+
+    @field_validator("organization_name")
+    @classmethod
+    def _clean_org_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if len(cleaned) < 2:
+            raise ValueError("organization_name must be at least 2 non-whitespace characters.")
+        return cleaned
 
 
 class OrgSetupStateOut(_StrictModel):
@@ -399,6 +435,7 @@ class SqlSetupRepository:
         self._audit = SqlAuthRepository(session)
 
     async def get_org_name_industry(self, org_id: uuid.UUID) -> tuple[str, str] | None:
+        await set_tenant_context(self._session, org_id)
         row = (
             await self._session.execute(
                 select(Organization.name, Organization.industry).where(Organization.id == org_id)
@@ -407,6 +444,7 @@ class SqlSetupRepository:
         return (str(row[0]), str(row[1])) if row is not None else None
 
     async def update_org_name(self, org_id: uuid.UUID, name: str, now: datetime) -> None:
+        await set_tenant_context(self._session, org_id)
         org = (
             await self._session.execute(select(Organization).where(Organization.id == org_id))
         ).scalar_one_or_none()
@@ -817,8 +855,12 @@ class SetupService:
         org_id = auth.active_org_id
         now = datetime.now(UTC)
 
+        del request
         if payload.step == "organization":
             if payload.organization_name is not None:
+                assert_safe_template_content(
+                    {"organization_name": payload.organization_name}, path="setup.organization"
+                )
                 await repo.update_org_name(org_id, payload.organization_name.strip(), now)
             if payload.template_slug is not None:
                 await TemplateService(settings=self._settings).apply_template(
@@ -839,9 +881,9 @@ class SetupService:
                     detail="business_profile payload is required for step 'business_profile'.",
                     problem_type="validation",
                 )
-            await repo.update_business_profile(
-                org_id, payload.business_profile.model_dump(mode="json"), now
-            )
+            dumped_bp = payload.business_profile.model_dump(mode="json")
+            assert_safe_template_content(dumped_bp, path="setup.business_profile")
+            await repo.update_business_profile(org_id, dumped_bp, now)
         elif payload.step in {"products", "knowledge", "team"}:
             pass
         elif payload.step == "ai_settings":
@@ -852,29 +894,14 @@ class SetupService:
                     detail="ai_settings payload is required for step 'ai_settings'.",
                     problem_type="validation",
                 )
+            assert_safe_template_content(
+                payload.ai_settings.model_dump(mode="json"), path="setup.ai_settings"
+            )
             existing = await repo.get_org_settings(org_id)
             cur_ai = dict(existing.ai_settings) if existing else {"cloud_opt_in": False}
             new_ai = self._validate_ai_update(payload=payload.ai_settings, current_ai=cur_ai)
             await repo.update_ai_settings(org_id, new_ai, now)
         elif payload.step == "privacy":
-            if not can(auth, "privacy:manage"):
-                await record_denied_audit_event(
-                    request=request,
-                    auth_repo=None,
-                    settings=self._settings,
-                    org_id=org_id,
-                    actor_user_id=auth.user.id,
-                    action="privacy.retention.denied",
-                    target_type="retention_policy",
-                    target_id=str(org_id),
-                    diff_summary={"required_permission": "privacy:manage"},
-                )
-                raise ProblemError(
-                    status=403,
-                    title="Forbidden",
-                    detail="Permission 'privacy:manage' is required to update retention policy.",
-                    problem_type="forbidden",
-                )
             if payload.retention is None:
                 raise ProblemError(
                     status=422,
@@ -882,6 +909,9 @@ class SetupService:
                     detail="retention payload is required for step 'privacy'.",
                     problem_type="validation",
                 )
+            assert_safe_template_content(
+                {"consent_notice": payload.retention.consent_notice}, path="setup.privacy"
+            )
             await repo.upsert_retention_policy(
                 org_id=org_id,
                 transcript_days=payload.retention.transcript_days,
@@ -929,6 +959,7 @@ class SetupService:
             )
         org_id = auth.active_org_id
         now = datetime.now(UTC)
+        assert_safe_template_content(payload.model_dump(mode="json"), path="ai_settings")
         existing = await repo.get_org_settings(org_id)
         cur_ai = dict(existing.ai_settings) if existing else {"cloud_opt_in": False}
         new_ai = self._validate_ai_update(payload=payload, current_ai=cur_ai)
@@ -973,6 +1004,9 @@ class SetupService:
             )
         org_id = auth.active_org_id
         now = datetime.now(UTC)
+        assert_safe_template_content(
+            {"consent_notice": payload.consent_notice}, path="retention"
+        )
         saved = await repo.upsert_retention_policy(
             org_id=org_id,
             transcript_days=payload.transcript_days,
@@ -1115,6 +1149,15 @@ async def create_org_branch(
         )
     now = datetime.now(UTC)
     try:
+        assert_safe_template_content(
+            {
+                "name": payload.name,
+                "city": payload.city,
+                "address": payload.address,
+                "phone": payload.phone,
+            },
+            path="branch",
+        )
         rec = await repo.create_branch(
             org_id=auth.active_org_id,
             name=payload.name.strip(),
@@ -1222,14 +1265,14 @@ async def get_retention_policy(
     response_model=RetentionPolicyOut,
     responses={
         401: {"description": "Authentication required"},
-        403: {"description": "Forbidden (requires owner privacy:manage) or CSRF failed"},
+        403: {"description": "Forbidden (requires org:write) or CSRF failed"},
         422: {"description": "Validation failed"},
     },
 )
 async def put_retention_policy(
     payload: RetentionPolicyUpdateIn,
     request: Request,
-    auth: AuthenticatedSession = Depends(require_permission("privacy:manage")),
+    auth: AuthenticatedSession = Depends(require_permission("org:write")),
     repo: SetupRepository = Depends(get_setup_repository),
     settings: Settings = Depends(get_app_settings),
 ) -> RetentionPolicyOut:

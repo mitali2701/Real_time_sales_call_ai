@@ -763,3 +763,76 @@ def test_cnv019_upload_worker_version_preservation_rbac_and_isolation(
         )
     )
     assert dead_rec is not None and dead_rec.state == "dead_letter"
+
+    # Activation/post-processor failure rolls back cleanly without sticking document in processing.
+    class _BrokenPostProcessor:
+        async def on_chunks_indexed(
+            self,
+            *,
+            org_id: uuid.UUID,
+            document_id: uuid.UUID,
+            version_id: uuid.UUID,
+            chunks: list[object],
+        ) -> None:
+            del org_id, document_id, version_id, chunks
+            raise RuntimeError("transient embedding backend failure")
+
+    broken_svc = KnowledgeIngestionService(
+        settings=auth_harness.settings,
+        storage=auth_harness.storage,
+        post_processor=_BrokenPostProcessor(),  # type: ignore[arg-type]
+    )
+    auth_harness.settings.kb_process_inline = False
+    broken_up = owner_a.post(
+        "/api/v1/knowledge/documents",
+        files={"file": ("broken_pp.txt", b"Valid warranty text line.", "text/plain")},
+        data={"title": "Transient PostProcessor Failure", "kind": "policy"},
+        headers=_csrf(csrf_a),
+    )
+    assert broken_up.status_code == 201
+    broken_doc_id = uuid.UUID(broken_up.json()["document"]["id"])
+    broken_job_id = uuid.UUID(broken_up.json()["job"]["id"])
+    rollbacks_before = auth_harness.repo.rollbacks
+    assert (
+        asyncio.run(
+            broken_svc.run_worker_once(
+                repo=auth_harness.knowledge_repo,
+                jobs=auth_harness.job_repo,
+                worker_id="broken-pp-worker",
+            )
+        )
+        == 1
+    )
+    assert auth_harness.repo.rollbacks == rollbacks_before + 1
+    assert owner_a.get(f"/api/v1/jobs/{broken_job_id}").json()["state"] == "queued"
+    broken_doc_state = owner_a.get(f"/api/v1/knowledge/documents/{broken_doc_id}").json()
+    assert broken_doc_state["document"]["status"] == "pending"
+
+    # KnowledgeWorker start/stop lifecycle runs cleanly without crashing when DB is empty/closed.
+    from app.knowledge.worker import KnowledgeWorker
+
+    class _DummySessionCtx:
+        async def __aenter__(self) -> object:
+            return None
+
+        async def __aexit__(self, *args: object) -> None:
+            return None
+
+    def _dummy_factory() -> _DummySessionCtx:
+        return _DummySessionCtx()
+
+    async def _exercise_worker_lifecycle() -> bool:
+        w = KnowledgeWorker(
+            session_factory=_dummy_factory,  # type: ignore[arg-type]
+            settings=auth_harness.settings,
+            storage=auth_harness.storage,
+            worker_id="unit-lifecycle",
+            poll_interval_seconds=0.05,
+        )
+        w.start()
+        running = w.is_running
+        await asyncio.sleep(0.06)
+        await w.stop()
+        return running and not w.is_running
+
+    assert asyncio.run(_exercise_worker_lifecycle()) is True

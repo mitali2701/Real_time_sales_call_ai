@@ -431,6 +431,7 @@ def upgrade() -> None:
                 SELECT j.id
                 FROM jobs j
                 WHERE (p_job_type IS NULL OR j.job_type = p_job_type)
+                  AND j.attempts < j.max_attempts
                   AND (
                         (j.state = 'queued' AND j.run_after <= now())
                      OR (

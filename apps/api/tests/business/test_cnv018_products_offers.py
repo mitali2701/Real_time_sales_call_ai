@@ -369,6 +369,72 @@ def test_offers_validity_windows_and_rbac_enforcement(auth_harness: AuthTestHarn
         == 204
     )
 
+    # Naive offer timestamps normalize safely to UTC, whitespace title rejects 422,
+    # PATCH offer validity/active works, attribute XSS/script rejects 422, & % wildcard is escaped.
+    naive_off = owner.post(
+        "/api/v1/offers",
+        json={
+            "product_id": prod_id,
+            "title": "Naive TZ Offer",
+            "discount_type": "fixed_amount",
+            "discount_value": 25.5,
+            "valid_from": "2026-01-01T00:00:00",
+            "valid_until": "2028-01-01T00:00:00",
+        },
+        headers=_csrf(csrf),
+    )
+    assert naive_off.status_code == 201
+    patched_off = owner.patch(
+        f"/api/v1/offers/{naive_off.json()['id']}",
+        json={"is_active": False, "valid_until": "2029-01-01T00:00:00"},
+        headers=_csrf(csrf),
+    )
+    assert patched_off.status_code == 200
+    assert patched_off.json()["is_active"] is False
+
+    assert (
+        owner.post(
+            "/api/v1/offers",
+            json={
+                "title": "   ",
+                "discount_type": "percent",
+                "discount_value": 5,
+                "valid_from": now.isoformat(),
+                "valid_until": (now + timedelta(days=1)).isoformat(),
+            },
+            headers=_csrf(csrf),
+        ).status_code
+        == 422
+    )
+    assert (
+        owner.post(
+            "/api/v1/products",
+            json={
+                "kind": "product",
+                "sku": "MOB-XSS-ATTR",
+                "name": "Pixel Unsafe",
+                "price": 500.0,
+                "currency": "USD",
+                "attributes": {
+                    "brand": "Google",
+                    "model": "<script>alert(1)</script>",
+                    "ram_gb": 8,
+                    "storage_gb": 128,
+                    "display_inches": 6.1,
+                    "battery_mah": 4500,
+                    "camera_mp": "50MP",
+                    "price": 500.0,
+                    "warranty_months": 12,
+                },
+            },
+            headers=_csrf(csrf),
+        ).status_code
+        == 422
+    )
+    wildcard_search = owner.get("/api/v1/products", params={"q": "%"})
+    assert wildcard_search.status_code == 200
+    assert wildcard_search.json()["total"] == 0
+
 
 def test_models_catalogue_and_migration_0009_offline_ddl() -> None:
     """Verify Product/Offer ORM models, TENANT_TABLE_NAMES, composite FK, and 0009 DDL."""

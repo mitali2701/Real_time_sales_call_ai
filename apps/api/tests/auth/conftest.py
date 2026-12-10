@@ -326,6 +326,15 @@ class InMemoryAuthRepository:
     retention_policies: dict[uuid.UUID, RetentionPolicyRecord] = field(default_factory=dict)
     audit_logs: list[AuditEventInput] = field(default_factory=list)
     commits: int = 0
+    rollbacks: int = 0
+    _pending_kb_snapshot: (
+        tuple[
+            dict[uuid.UUID, KnowledgeDocumentRecord],
+            dict[uuid.UUID, DocumentVersionRecord],
+            dict[uuid.UUID, DocumentChunkRecord],
+        ]
+        | None
+    ) = None
 
     async def get_user_by_email(self, email: str) -> UserRecord | None:
         for user in self.users.values():
@@ -1295,7 +1304,18 @@ class InMemoryTemplateRepository:
         self._auth.audit_logs.append(event)
 
     async def commit(self) -> None:
+        self._auth._pending_kb_snapshot = None
         self._auth.commits += 1
+
+    async def rollback(self) -> None:
+        snap = self._auth._pending_kb_snapshot
+        if snap is not None:
+            docs_snap, vers_snap, chunks_snap = snap
+            self._auth.knowledge_docs = dict(docs_snap)
+            self._auth.document_versions = dict(vers_snap)
+            self._auth.document_chunks = dict(chunks_snap)
+            self._auth._pending_kb_snapshot = None
+        self._auth.rollbacks += 1
 
 
 class InMemoryCatalogRepository:
@@ -1516,7 +1536,18 @@ class InMemoryCatalogRepository:
         self._auth.audit_logs.append(event)
 
     async def commit(self) -> None:
+        self._auth._pending_kb_snapshot = None
         self._auth.commits += 1
+
+    async def rollback(self) -> None:
+        snap = self._auth._pending_kb_snapshot
+        if snap is not None:
+            docs_snap, vers_snap, chunks_snap = snap
+            self._auth.knowledge_docs = dict(docs_snap)
+            self._auth.document_versions = dict(vers_snap)
+            self._auth.document_chunks = dict(chunks_snap)
+            self._auth._pending_kb_snapshot = None
+        self._auth.rollbacks += 1
 
 
 class InMemoryJobQueueRepository:
@@ -1585,6 +1616,7 @@ class InMemoryJobQueueRepository:
                     and j.locked_at < stale_cutoff
                 )
             )
+            and j.attempts < j.max_attempts
         ]
         candidates.sort(key=lambda j: (j.run_after, j.created_at))
         claimed: list[JobRecord] = []
@@ -1819,6 +1851,13 @@ class InMemoryKnowledgeRepository:
         if doc is None or doc.org_id != org_id or ver is None or ver.org_id != org_id:
             return []
 
+        if self._auth._pending_kb_snapshot is None:
+            self._auth._pending_kb_snapshot = (
+                dict(self._auth.knowledge_docs),
+                dict(self._auth.document_versions),
+                dict(self._auth.document_chunks),
+            )
+
         for cid, ch in list(self._auth.document_chunks.items()):
             if ch.org_id == org_id and ch.version_id == version_id:
                 del self._auth.document_chunks[cid]
@@ -1870,6 +1909,32 @@ class InMemoryKnowledgeRepository:
             updated_at=now,
         )
         return inserted
+
+    async def mark_version_pending_retry(
+        self,
+        *,
+        org_id: uuid.UUID,
+        document_id: uuid.UUID,
+        version_id: uuid.UUID,
+        retry_reason: str,
+        now: datetime,
+    ) -> None:
+        ver = self._auth.document_versions.get(version_id)
+        if ver is not None and ver.org_id == org_id:
+            self._auth.document_versions[version_id] = replace(
+                ver,
+                status="pending",
+                is_active=False,
+                failure_reason=retry_reason[:500],
+            )
+        doc = self._auth.knowledge_docs.get(document_id)
+        if doc is not None and doc.org_id == org_id:
+            self._auth.knowledge_docs[document_id] = replace(
+                doc,
+                status="pending" if doc.active_version_id is None else doc.status,
+                failure_reason=retry_reason[:500],
+                updated_at=now,
+            )
 
     async def mark_version_failed(
         self,
@@ -1941,7 +2006,18 @@ class InMemoryKnowledgeRepository:
         self._auth.audit_logs.append(event)
 
     async def commit(self) -> None:
+        self._auth._pending_kb_snapshot = None
         self._auth.commits += 1
+
+    async def rollback(self) -> None:
+        snap = self._auth._pending_kb_snapshot
+        if snap is not None:
+            docs_snap, vers_snap, chunks_snap = snap
+            self._auth.knowledge_docs = dict(docs_snap)
+            self._auth.document_versions = dict(vers_snap)
+            self._auth.document_chunks = dict(chunks_snap)
+            self._auth._pending_kb_snapshot = None
+        self._auth.rollbacks += 1
 
 
 class InMemoryRetrievalRepository:
