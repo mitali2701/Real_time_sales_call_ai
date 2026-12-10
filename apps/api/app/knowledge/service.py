@@ -16,6 +16,8 @@ from app.core.jobs import JobQueueRepository, JobRecord
 from app.errors import ProblemError
 from app.knowledge.chunker import chunk_document_blocks
 from app.knowledge.parsers import DocumentParseError, DocumentParser, ParsedDocument
+from app.knowledge.parsers.csv import CsvDocumentParser
+from app.knowledge.parsers.docx import DocxDocumentParser
 from app.knowledge.parsers.pdf import PdfDocumentParser
 from app.knowledge.parsers.txt import TxtDocumentParser
 from app.knowledge.repository import (
@@ -36,6 +38,8 @@ JOB_TYPE_INGEST_DOCUMENT = "knowledge.ingest_version"
 _DEFAULT_PARSERS: dict[str, DocumentParser] = {
     "txt": TxtDocumentParser(),
     "pdf": PdfDocumentParser(),
+    "docx": DocxDocumentParser(),
+    "csv": CsvDocumentParser(),
 }
 
 
