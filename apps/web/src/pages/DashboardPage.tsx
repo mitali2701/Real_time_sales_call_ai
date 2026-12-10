@@ -15,7 +15,7 @@ const FUTURE_WORKFLOWS = [
   },
   {
     name: "Knowledge Base & Catalog Grounding",
-    detail: "Hybrid pgvector RAG ingestion and approved answer playbooks ship in M2.",
+    detail: "Hybrid pgvector RAG ingestion and products/offers catalogue are active in M2.",
   },
   {
     name: "CRM Sync, Follow-Ups & Analytics",

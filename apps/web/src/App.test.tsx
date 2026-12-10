@@ -1166,4 +1166,213 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
       expect(completedSteps).toContain("privacy");
     });
   });
+
+  it("uploads docs, polls job, tests hybrid retrieval with XSS escaping & confirms delete (CNV-021 / F-05 / F-07)", async () => {
+    const user = userEvent.setup();
+    const docs: Record<string, unknown>[] = [];
+    let deletedDocId = "";
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+
+      if (url.endsWith("/api/v1/me") && method === "GET") {
+        return jsonResponse({
+          user_id: "u-kb",
+          email: "admin@convora.ai",
+          active_org_id: "org-kb",
+          role: "admin",
+          csrf_token: "csrf-kb",
+          email_verified_at: "2026-01-01T00:00:00Z",
+          expires_at: "2026-12-30T00:00:00Z",
+        });
+      }
+      if (url.endsWith("/api/v1/orgs") && method === "GET") {
+        return jsonResponse([
+          {
+            id: "org-kb",
+            name: "KB Org",
+            industry: "general",
+            plan: "free",
+            status: "active",
+            role: "admin",
+            membership_status: "active",
+            created_at: "2026-12-01T00:00:00Z",
+            updated_at: "2026-12-01T00:00:00Z",
+          },
+        ]);
+      }
+      if (url.endsWith("/api/v1/knowledge/documents") && method === "GET") {
+        return jsonResponse(docs);
+      }
+      if (url.endsWith("/api/v1/knowledge/documents") && method === "POST") {
+        const doc = {
+          id: "doc-kb-1",
+          org_id: "org-kb",
+          title: "Service FAQ",
+          kind: "faq",
+          language: "en",
+          branch_id: null,
+          active_version_id: "ver-kb-1",
+          status: "pending",
+          failure_reason: null,
+          warning_flags: ["prompt_injection_suspected"],
+          created_at: "2026-12-10T00:00:00Z",
+          updated_at: "2026-12-10T00:00:00Z",
+        };
+        docs.push(doc);
+        return jsonResponse(
+          {
+            document: doc,
+            version: {
+              id: "ver-kb-1",
+              version_number: 1,
+              status: "pending",
+              is_active: false,
+              failure_reason: null,
+              warning_flags: ["prompt_injection_suspected"],
+              page_count: null,
+              chunk_count: 0,
+              created_at: "2026-12-10T00:00:00Z",
+              activated_at: null,
+            },
+            job: {
+              id: "job-kb-1",
+              org_id: "org-kb",
+              job_type: "knowledge.ingest_version",
+              resource_type: "document_version",
+              resource_id: "ver-kb-1",
+              state: "queued",
+              attempts: 0,
+              max_attempts: 3,
+              last_error: null,
+              created_at: "2026-12-10T00:00:00Z",
+              updated_at: "2026-12-10T00:00:00Z",
+              finished_at: null,
+            },
+            warnings: ["prompt_injection_suspected"],
+          },
+          201,
+        );
+      }
+      if (url.endsWith("/api/v1/jobs/job-kb-1") && method === "GET") {
+        if (docs[0]) {
+          docs[0].status = "indexed";
+        }
+        return jsonResponse({
+          id: "job-kb-1",
+          org_id: "org-kb",
+          job_type: "knowledge.ingest_version",
+          resource_type: "document_version",
+          resource_id: "ver-kb-1",
+          state: "succeeded",
+          attempts: 1,
+          max_attempts: 3,
+          last_error: null,
+          created_at: "2026-12-10T00:00:00Z",
+          updated_at: "2026-12-10T00:00:01Z",
+          finished_at: "2026-12-10T00:00:01Z",
+        });
+      }
+      if (url.endsWith("/api/v1/knowledge/documents/doc-kb-1") && method === "GET") {
+        return jsonResponse({
+          document: docs[0],
+          versions: [
+            {
+              id: "ver-kb-1",
+              version_number: 1,
+              status: "indexed",
+              is_active: true,
+              failure_reason: null,
+              warning_flags: ["prompt_injection_suspected"],
+              page_count: 2,
+              chunk_count: 3,
+              created_at: "2026-12-10T00:00:00Z",
+              activated_at: "2026-12-10T00:00:01Z",
+            },
+          ],
+        });
+      }
+      if (url.endsWith("/api/v1/knowledge/search") && method === "POST") {
+        const body = JSON.parse(String(init?.body ?? "{}")) as { query: string };
+        if (body.query.includes("unrelated")) {
+          return jsonResponse({
+            query: body.query,
+            abstained: true,
+            message: "Not found in your knowledge base.",
+            hits: [],
+            vector_candidates: 1,
+            keyword_candidates: 0,
+            threshold_applied: 0.24,
+          });
+        }
+        return jsonResponse({
+          query: body.query,
+          abstained: false,
+          message: null,
+          hits: [
+            {
+              chunk_id: "chk-1",
+              document_id: "doc-kb-1",
+              document_title: "Service FAQ",
+              version_number: 1,
+              kind: "faq",
+              section: "Warranty",
+              page_number: 1,
+              language: "en",
+              branch_id: null,
+              content: "Extended coverage 5 years. <script>alert('xss')</script>",
+              rrf_score: 0.0328,
+              vector_score: 0.78,
+              keyword_score: 0.65,
+              signal_score: 0.78,
+              untrusted_data: true,
+            },
+          ],
+          vector_candidates: 1,
+          keyword_candidates: 1,
+          threshold_applied: 0.24,
+        });
+      }
+      if (url.endsWith("/api/v1/knowledge/documents/doc-kb-1") && method === "DELETE") {
+        deletedDocId = "doc-kb-1";
+        docs.length = 0;
+        return emptyResponse(204);
+      }
+      return jsonResponse({}, 404);
+    });
+
+    window.history.pushState({}, "", "/knowledge");
+    const { container } = render(<App />);
+
+    await screen.findByRole("heading", { name: /Knowledge Base/i });
+    const file = new File(["Warranty rules"], "service.docx", {
+      type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    });
+    await user.upload(screen.getByLabelText("Knowledge document file"), file);
+    await user.click(screen.getByRole("button", { name: /Upload & Index/i }));
+
+    await screen.findByText(/Indexing job: succeeded/i);
+    await screen.findByText(/3 chunks/i);
+
+    await user.type(screen.getByLabelText("Test Question / Query"), "warranty coverage");
+    await user.click(screen.getByRole("button", { name: /Test Retrieval/i }));
+
+    await screen.findByText(/RRF 0\.0328/i);
+    expect(screen.getByText(/<script>alert\('xss'\)<\/script>/i)).toBeInTheDocument();
+    expect(container.querySelector("script")).toBeNull();
+
+    await user.clear(screen.getByLabelText("Test Question / Query"));
+    await user.type(screen.getByLabelText("Test Question / Query"), "unrelated chocolate cake");
+    await user.click(screen.getByRole("button", { name: /Test Retrieval/i }));
+    await screen.findByText(/Not found in your knowledge base\./i);
+
+    await user.click(screen.getByRole("button", { name: /Delete Service FAQ/i }));
+    await screen.findByRole("heading", { name: /Confirm Knowledge Deletion/i });
+    await user.click(screen.getByRole("button", { name: /Confirm Delete/i }));
+
+    await waitFor(() => {
+      expect(deletedDocId).toBe("doc-kb-1");
+    });
+  });
 });

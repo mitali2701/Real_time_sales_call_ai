@@ -512,4 +512,45 @@ export interface KnowledgeUploadOut {
   warnings: string[];
 }
 
+export interface KnowledgeDocumentDetailOut {
+  document: KnowledgeDocumentOut;
+  versions: KnowledgeVersionOut[];
+}
+
+export interface KnowledgeSearchIn {
+  query: string;
+  kind?: KnowledgeKind | null;
+  branch_id?: string | null;
+  language?: string | null;
+  top_k?: number;
+}
+
+export interface KnowledgeSearchHitOut {
+  chunk_id: string;
+  document_id: string;
+  document_title: string;
+  version_number: number;
+  kind: string;
+  section: string | null;
+  page_number: number | null;
+  language: string;
+  branch_id: string | null;
+  content: string;
+  rrf_score: number;
+  vector_score: number | null;
+  keyword_score: number | null;
+  signal_score: number;
+  untrusted_data: boolean;
+}
+
+export interface KnowledgeSearchOut {
+  query: string;
+  abstained: boolean;
+  message: string | null;
+  hits: KnowledgeSearchHitOut[];
+  vector_candidates: number;
+  keyword_candidates: number;
+  threshold_applied: number;
+}
+
 

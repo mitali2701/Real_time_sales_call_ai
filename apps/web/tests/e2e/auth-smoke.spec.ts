@@ -461,4 +461,129 @@ test.describe("CONVORA AI Web Auth Smoke", () => {
     await expect(page.getByRole("heading", { name: /Step 2 — Business Profile/i })).toBeVisible();
     expect(cspErrors).toEqual([]);
   });
+
+  test("manages documents and tests retrieval safely on /knowledge under strict CSP (CNV-021)", async ({
+    page,
+  }) => {
+    const cspErrors: string[] = [];
+    page.on("pageerror", (err) => cspErrors.push(err.message));
+
+    const docs: Record<string, unknown>[] = [
+      {
+        id: "doc-e2e-1",
+        org_id: "org-e2e-kb",
+        title: "Warranty Sheet",
+        kind: "policy",
+        language: "en",
+        branch_id: null,
+        active_version_id: "ver-e2e-1",
+        status: "indexed",
+        failure_reason: null,
+        warning_flags: [],
+        created_at: "2026-12-10T00:00:00Z",
+        updated_at: "2026-12-10T00:00:00Z",
+      },
+    ];
+
+    await page.route("**/api/v1/**", async (route) => {
+      const req = route.request();
+      const url = new URL(req.url());
+      if (url.pathname === "/api/v1/me") {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            user_id: "u-e2e-kb",
+            email: "admin@convora.example",
+            active_org_id: "org-e2e-kb",
+            role: "admin",
+            csrf_token: "csrf-e2e-kb",
+            email_verified_at: "2026-01-01T00:00:00Z",
+            expires_at: "2026-12-30T00:00:00Z",
+          }),
+        });
+        return;
+      }
+      if (url.pathname === "/api/v1/orgs") {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify([
+            {
+              id: "org-e2e-kb",
+              name: "Knowledge Corp",
+              industry: "general",
+              plan: "free",
+              status: "active",
+              role: "admin",
+              membership_status: "active",
+              created_at: "2026-12-01T00:00:00Z",
+              updated_at: "2026-12-01T00:00:00Z",
+            },
+          ]),
+        });
+        return;
+      }
+      if (url.pathname === "/api/v1/knowledge/documents" && req.method() === "GET") {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(docs),
+        });
+        return;
+      }
+      if (url.pathname === "/api/v1/knowledge/search" && req.method() === "POST") {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            query: "warranty",
+            abstained: false,
+            message: null,
+            hits: [
+              {
+                chunk_id: "c-e2e-1",
+                document_id: "doc-e2e-1",
+                document_title: "Warranty Sheet",
+                version_number: 1,
+                kind: "policy",
+                section: "Coverage",
+                page_number: 1,
+                language: "en",
+                branch_id: null,
+                content: "Standard warranty lasts 5 years. <img src=x onerror=alert(1)>",
+                rrf_score: 0.0328,
+                vector_score: 0.82,
+                keyword_score: 0.71,
+                signal_score: 0.82,
+                untrusted_data: true,
+              },
+            ],
+            vector_candidates: 1,
+            keyword_candidates: 1,
+            threshold_applied: 0.24,
+          }),
+        });
+        return;
+      }
+      if (url.pathname === "/api/v1/knowledge/documents/doc-e2e-1" && req.method() === "DELETE") {
+        docs.length = 0;
+        await route.fulfill({ status: 204 });
+        return;
+      }
+      await route.fulfill({ status: 404, body: "{}" });
+    });
+
+    await page.goto("/knowledge");
+    await expect(page.getByRole("heading", { name: /Knowledge Base/i })).toBeVisible();
+    await page.getByLabel("Test Question / Query").fill("warranty");
+    await page.getByRole("button", { name: /Test Retrieval/i }).click();
+    await expect(page.getByText(/RRF 0\.0328/i)).toBeVisible();
+    await expect(page.getByText(/<img src=x onerror=alert\(1\)>/i)).toBeVisible();
+
+    await page.getByRole("button", { name: /Delete Warranty Sheet/i }).click();
+    await page.getByRole("button", { name: /Confirm Delete/i }).click();
+    await expect(page.getByText(/No knowledge documents yet/i)).toBeVisible();
+    expect(cspErrors).toEqual([]);
+  });
 });
