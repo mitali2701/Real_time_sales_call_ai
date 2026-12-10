@@ -26,7 +26,12 @@ from app.ai.fallback.rules import (
 )
 from app.ai.guards.security import mask_sensitive_text, sanitize_model_output_text
 from app.ai.prompts.templates import build_analysis_prompt
-from app.ai.router import ModelRouter, SqlAiUsageRepository
+from app.ai.router import (
+    CircuitBreaker,
+    ModelRouter,
+    PerOrgFairScheduler,
+    SqlAiUsageRepository,
+)
 from app.ai.schemas.tasks import (
     ConversationAnalysisV1Out,
     EntitiesOut,
@@ -43,7 +48,7 @@ from app.consent.repository import ConsentRepository
 from app.consent.router import ConversationOut, _to_conv_out, get_consent_repository
 from app.core.db import set_tenant_context
 from app.core.models import ConversationAnalysis
-from app.core.permissions import require_permission
+from app.core.permissions import can, require_permission
 from app.core.rate_limit import RateLimitDecision, rate_limit_dependency
 from app.deps import get_app_settings, get_db_session, get_request_id
 from app.errors import ProblemError
@@ -527,17 +532,36 @@ def get_model_router(
     session: AsyncSession = Depends(get_db_session),
     settings: Settings = Depends(get_app_settings),
 ) -> ModelRouter:
-    """Resolve ModelRouter from app state override or build from Settings & DB session."""
+    """Resolve ModelRouter from app state override or build with app-scoped breaker/scheduler."""
     cached = getattr(request.app.state, "model_router", None)
     if cached is not None:
         return cached  # type: ignore[no-any-return]
-    adapter = OllamaHttpLLMAdapter(base_url=settings.ollama_base_url)
+    breaker = getattr(request.app.state, "ai_circuit_breaker", None)
+    if breaker is None:
+        breaker = CircuitBreaker(
+            failure_threshold=settings.ai_circuit_failure_threshold,
+            open_seconds=settings.ai_circuit_open_seconds,
+        )
+        request.app.state.ai_circuit_breaker = breaker
+    scheduler = getattr(request.app.state, "ai_fair_scheduler", None)
+    if scheduler is None:
+        scheduler = PerOrgFairScheduler(
+            max_per_model=settings.ai_max_concurrent_per_model,
+            max_per_org=settings.ai_max_concurrent_per_org,
+        )
+        request.app.state.ai_fair_scheduler = scheduler
+    adapter = OllamaHttpLLMAdapter(
+        base_url=settings.ollama_base_url,
+        allowed_service_hosts=settings.allowed_ollama_hosts,
+    )
     return ModelRouter(
         settings=settings,
         primary_adapter=adapter,
         secondary_adapter=adapter,
         config_repo=SqlModelConfigRepository(session),
         usage_repo=SqlAiUsageRepository(session),
+        circuit_breaker=breaker,
+        scheduler=scheduler,
     )
 
 
@@ -550,6 +574,19 @@ def _require_active_org_id(auth: AuthenticatedSession) -> uuid.UUID:
             problem_type="tenancy/active-org-required",
         )
     return auth.session.active_org_id
+
+
+def _assert_conversation_access(
+    auth: AuthenticatedSession, conv: Any, required_permission: str
+) -> None:
+    """Enforce resource-level ownership unless caller holds org-wide `conv:read_all`."""
+    if not can(auth, "conv:read_all") and not can(auth, required_permission, conv):
+        raise ProblemError(
+            status=403,
+            title="Forbidden",
+            detail=f"Missing resource permission: {required_permission}.",
+            problem_type="auth/forbidden",
+        )
 
 
 @conversations_analysis_router.post(
@@ -576,6 +613,15 @@ async def analyze_conversation_route(
         settings=settings,
     )
     org_id = _require_active_org_id(auth)
+    conv = await consent_repo.get_conversation(org_id=org_id, conversation_id=conversation_id)
+    if conv is None:
+        raise ProblemError(
+            status=404,
+            title="Conversation not found",
+            detail="Conversation does not exist in the active organization.",
+            problem_type="conversations/not-found",
+        )
+    _assert_conversation_access(auth, conv, "conv:write")
     service = ConversationAnalysisService(model_router=model_router)
     return await service.analyze_conversation(
         org_id=org_id,
@@ -613,6 +659,7 @@ async def get_conversation_detail(
             detail="Conversation does not exist in the active organization.",
             problem_type="conversations/not-found",
         )
+    _assert_conversation_access(auth, conv, "conv:read")
     segments = await speech_repo.list_segments(
         org_id=org_id,
         conversation_id=conversation_id,
