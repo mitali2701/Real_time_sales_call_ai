@@ -91,6 +91,9 @@ from app.orgs.setup import (
     SetupResourceCounts,
     get_setup_repository,
 )
+from app.speech.repository import ConversationSegmentRecord
+from app.speech.router import get_speech_repository
+from app.speech.transcriber import TranscribedSegment
 
 
 @dataclass
@@ -2601,6 +2604,109 @@ class InMemoryConsentRepository:
         return len(expired_convs), len(expired_files), blob_keys
 
 
+class InMemorySpeechRepository:
+    """In-memory SpeechRepository double sharing file_objects with InMemoryAuthRepository."""
+
+    def __init__(self, auth: InMemoryAuthRepository) -> None:
+        self._auth = auth
+        self.segments: dict[uuid.UUID, list[ConversationSegmentRecord]] = {}
+
+    async def create_temp_audio_file(
+        self,
+        *,
+        org_id: uuid.UUID,
+        storage_key: str,
+        content_type: str,
+        size_bytes: int,
+        sha256: str,
+        created_by: uuid.UUID | None,
+        expires_at: datetime,
+        now: datetime,
+    ) -> FileObjectRecord:
+        rec = FileObjectRecord(
+            id=uuid.uuid4(),
+            org_id=org_id,
+            storage_key=storage_key,
+            original_filename="audio_upload",
+            content_type=content_type,
+            size_bytes=size_bytes,
+            sha256=sha256,
+            created_by=created_by,
+            created_at=now,
+            expires_at=expires_at,
+        )
+        self._auth.file_objects[rec.id] = rec
+        return rec
+
+    async def get_file_object(
+        self, org_id: uuid.UUID, file_object_id: uuid.UUID
+    ) -> FileObjectRecord | None:
+        rec = self._auth.file_objects.get(file_object_id)
+        if rec is None or rec.org_id != org_id:
+            return None
+        return rec
+
+    async def delete_file_object(self, org_id: uuid.UUID, file_object_id: uuid.UUID) -> str | None:
+        rec = self._auth.file_objects.get(file_object_id)
+        if rec is None or rec.org_id != org_id:
+            return None
+        self._auth.file_objects.pop(file_object_id, None)
+        return rec.storage_key
+
+    async def list_expired_temp_audio_files(
+        self, *, org_id: uuid.UUID, now: datetime
+    ) -> list[FileObjectRecord]:
+        return [
+            f
+            for f in self._auth.file_objects.values()
+            if f.org_id == org_id and f.expires_at is not None and f.expires_at <= now
+        ]
+
+    async def replace_segments(
+        self,
+        *,
+        org_id: uuid.UUID,
+        conversation_id: uuid.UUID,
+        segments: list[TranscribedSegment],
+        append: bool,
+        now: datetime,
+    ) -> list[ConversationSegmentRecord]:
+        existing = list(self.segments.get(conversation_id, [])) if append else []
+        base_idx = len(existing)
+        created: list[ConversationSegmentRecord] = []
+        for offset, seg in enumerate(segments):
+            rec = ConversationSegmentRecord(
+                id=uuid.uuid4(),
+                org_id=org_id,
+                conversation_id=conversation_id,
+                segment_index=base_idx + offset,
+                speaker_label=seg.speaker_label,
+                speaker_role=seg.speaker_role,
+                start_ms=seg.start_ms,
+                end_ms=seg.end_ms,
+                text=seg.text,
+                confidence=round(seg.confidence, 3),
+                words=[
+                    {
+                        "word": w.word,
+                        "start_ms": w.start_ms,
+                        "end_ms": w.end_ms,
+                        "probability": w.probability,
+                    }
+                    for w in seg.words
+                ],
+                created_at=now,
+            )
+            created.append(rec)
+        self.segments[conversation_id] = [*existing, *created]
+        return created
+
+    async def list_segments(
+        self, org_id: uuid.UUID, conversation_id: uuid.UUID
+    ) -> list[ConversationSegmentRecord]:
+        return [s for s in self.segments.get(conversation_id, []) if s.org_id == org_id]
+
+
 @dataclass
 class StubClock:
     """Mutable UTC test clock avoiding flaky real-time sleeps in rate-limit tests."""
@@ -2639,6 +2745,7 @@ class AuthTestHarness:
     retrieval_repo: InMemoryRetrievalRepository
     setup_repo: InMemorySetupRepository
     consent_repo: InMemoryConsentRepository
+    speech_repo: InMemorySpeechRepository
     storage: LocalFileStorageBackend
 
     def new_client(self, *, cookies: dict[str, str] | None = None) -> TestClient:
@@ -2678,6 +2785,7 @@ def auth_harness(tmp_path: Path) -> AuthTestHarness:
     retrieval_repo = InMemoryRetrievalRepository(repo)
     setup_repo = InMemorySetupRepository(repo)
     consent_repo = InMemoryConsentRepository(auth=repo, setup=setup_repo, knowledge=knowledge_repo)
+    speech_repo = InMemorySpeechRepository(repo)
     storage = LocalFileStorageBackend(storage_dir)
     rate_limits = InMemoryRateLimitBackend()
     email_sink = ConsoleEmailSink()
@@ -2700,6 +2808,7 @@ def auth_harness(tmp_path: Path) -> AuthTestHarness:
     app.dependency_overrides[get_retrieval_repository] = lambda: retrieval_repo
     app.dependency_overrides[get_setup_repository] = lambda: setup_repo
     app.dependency_overrides[get_consent_repository] = lambda: consent_repo
+    app.dependency_overrides[get_speech_repository] = lambda: speech_repo
     app.dependency_overrides[get_file_storage_backend] = lambda: storage
     app.dependency_overrides[get_rate_limit_backend] = lambda: rate_limits
 
@@ -2717,6 +2826,7 @@ def auth_harness(tmp_path: Path) -> AuthTestHarness:
         retrieval_repo=retrieval_repo,
         setup_repo=setup_repo,
         consent_repo=consent_repo,
+        speech_repo=speech_repo,
         storage=storage,
         rate_limits=rate_limits,
         email_sink=email_sink,
