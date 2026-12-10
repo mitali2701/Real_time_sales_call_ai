@@ -76,7 +76,7 @@ Canonical system roles (`roles` table & [`apps/api/app/core/permissions.py`](../
 ## Tenant Isolation Guarantees (`CNV-012` + `CNV-016`)
 
 - [`apps/api/app/core/tenancy.py`](../../apps/api/app/core/tenancy.py) enforces server-derived `TenantContext` strictly from authenticated session memberships (`TenantContextMiddleware`, `resolve_tenant_context`, `require_tenant_context`) and rejects conflicting client `X-Org-Id`, `X-Tenant-Id`, or `?org_id=` overrides with `403 tenant-context-invalid`.
-- All tables carrying `org_id` (`organization_memberships`, `invitations`, `audit_logs`, `organization_settings`, `products`, `offers`) are registered in `TENANT_TABLE_CATALOGUE`, enforce `ENABLE` + `FORCE ROW LEVEL SECURITY` in PostgreSQL via migrations `0001`, `0005`, `0008`, and `0009`, and return 0 rows when `app.org_id` is unset.
+- All tables carrying `org_id` (`organization_memberships`, `invitations`, `audit_logs`, `organization_settings`, `products`, `offers`, `file_objects`, `knowledge_documents`, `document_versions`, `document_chunks`, `jobs`) are registered in `TENANT_TABLE_CATALOGUE`, enforce `ENABLE` + `FORCE ROW LEVEL SECURITY` in PostgreSQL via migrations `0001`, `0005`, `0008`, `0009`, and `0010`, and return 0 rows when `app.org_id` is unset.
 - `TenantScopedRepository` and AST check `find_raw_tenant_text_queries()` ban un-scoped queries and raw SQL `text()` calls on tenant tables.
 
 ## Audit Logging Endpoints (`CNV-013`)
@@ -128,8 +128,21 @@ Authoritative pricing and structured attributes ([`apps/api/app/business/product
 | `PATCH` | `/api/v1/offers/{offer_id}` | `catalog:write` + CSRF | `200 OfferOut` | Updates offer validity window, value, or active flag. |
 | `DELETE` | `/api/v1/offers/{offer_id}` | `catalog:write` + CSRF | `204` | Deletes offer within org. |
 
+## Knowledge Ingestion & Background Jobs Endpoints (`CNV-019`)
+
+Tenant-isolated private file uploads (`file_objects`, `knowledge_documents`, `document_versions`, `document_chunks`) and PostgreSQL `FOR UPDATE SKIP LOCKED` job queue (`jobs`, `convora_claim_next_jobs`). Supports `.txt` and `.pdf` uploads with magic-byte verification, invisible/micro-font text stripping, embedded script warnings, prompt-injection flagging, heading/table-preserving chunking, and atomic active version switching so failed new uploads preserve previously active versions.
+
+| Method | Path | Auth / Permission | Success | Notes |
+|---|---|---|---|---|
+| `GET` | `/api/v1/knowledge/documents` | `kb:read` | `200 KnowledgeDocumentOut[]` | Lists knowledge documents owned by active org. |
+| `POST` | `/api/v1/knowledge/documents` | `kb:write` + CSRF + `upload` rate limit | `201 KnowledgeUploadOut` | Validates filename/signature/size (`400`/`413`/`415`/`429`), persists private blob, queues `knowledge.ingest_version`. |
+| `GET` | `/api/v1/knowledge/documents/{document_id}` | `kb:read` | `200 KnowledgeDocumentDetailOut` | Returns document metadata plus ordered version history (`404` across orgs). |
+| `POST` | `/api/v1/knowledge/documents/{document_id}/reindex` | `kb:write` + CSRF | `202 JobOut` | Enqueues background re-chunking/reindexing of the target version. |
+| `DELETE` | `/api/v1/knowledge/documents/{document_id}` | `kb:write` + CSRF | `204` | Deletes document, versions, chunks, and private stored blobs. |
+| `GET` | `/api/v1/jobs/{job_id}` | `kb:read` | `200 JobOut` | Polls queued/running/succeeded/failed/dead_letter status scoped to active org. |
+
 ## Migrations (`apps/api/`)
 ```powershell
-alembic upgrade head   # applies 0001 -> 0002 -> ... -> 0009
+alembic upgrade head   # applies 0001 -> 0002 -> ... -> 0010
 alembic check          # verifies zero ORM/schema drift
 ```
