@@ -44,6 +44,7 @@ def test_cnv027_postgres_consent_append_only_and_cascade() -> None:
                     text("INSERT INTO organizations (id, name) VALUES (:oid, 'PG Consent Org')"),
                     {"oid": org_id},
                 )
+                await s.commit()
 
             async with tenant_session_scope(factory, org_id) as s:
                 repo = SqlConsentRepository(s)
@@ -82,6 +83,7 @@ def test_cnv027_postgres_consent_append_only_and_cascade() -> None:
                 )
                 cust_id = cust.id
                 consent_id = consent_row.id
+                await s.commit()
 
             # Direct UPDATE or DELETE on consent_records as convora_app is forbidden
             with pytest.raises(DBAPIError):

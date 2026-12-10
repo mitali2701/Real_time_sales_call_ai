@@ -45,6 +45,7 @@ def test_cnv024_postgres_usage_logs_quotas_and_rls() -> None:
                     ),
                     {"oa": org_a, "ob": org_b},
                 )
+                await s.commit()
 
             async with tenant_session_scope(factory, org_a) as s:
                 usage_repo = SqlAiUsageRepository(s)
@@ -71,6 +72,7 @@ def test_cnv024_postgres_usage_logs_quotas_and_rls() -> None:
                         user_prompt="secret user message",
                         request_id="pg-cnv024-2",
                     )
+                await s.commit()
 
             async with tenant_session_scope(factory, org_b) as s:
                 rows_b = (await s.execute(select(AiUsageLog))).scalars().all()
