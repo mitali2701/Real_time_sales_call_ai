@@ -232,3 +232,50 @@ def test_a01_deterministic_fallback_missing_transcript_and_cross_tenant_isolatio
         client_b.post(f"/api/v1/conversations/{conv_a}/analyze", headers=headers_b).status_code
         == 404
     )
+
+
+def test_def_m3_05_same_org_sales_rep_cannot_read_or_analyze_other_reps_conversation(
+    auth_harness: AuthTestHarness,
+) -> None:
+    """DEF-M3-05: A sales rep lacking conv:read_all gets 403 on another rep's conversation."""
+    from urllib.parse import parse_qs, urlparse
+
+    owner_client, owner_csrf, _owner_uid, org_id = _register_and_login(
+        auth_harness,
+        email="owner-idor-028@example.com",
+        org_name="Ownership Org",
+    )
+    owner_headers = _csrf(owner_csrf)
+    conv_id = _seed_conversation_with_segments(
+        auth_harness,
+        client=owner_client,
+        headers=owner_headers,
+        org_id=org_id,
+        texts=["Owner's private customer conversation."],
+    )
+
+    # Invite a sales rep into the same organization
+    inv = owner_client.post(
+        "/api/v1/org/invitations",
+        json={"email": "sales-rep-028@example.com", "role": "sales"},
+        headers=owner_headers,
+    )
+    assert inv.status_code == 201, inv.text
+    inv_url = auth_harness.email_sink.invitation_outbox[-1].invitation_url
+    assert inv_url is not None
+    tok = parse_qs(urlparse(inv_url).query)["token"][0]
+
+    rep_client = auth_harness.new_client()
+    acc = rep_client.post(
+        "/api/v1/invitations/accept",
+        json={"token": tok, "password": "StrongPassword!1234"},
+    )
+    assert acc.status_code == 200, acc.text
+    rep_headers = _csrf(acc.json()["csrf_token"])
+
+    # Sales rep without conv:read_all cannot GET or POST /analyze on owner's conversation -> 403
+    assert rep_client.get(f"/api/v1/conversations/{conv_id}").status_code == 403
+    assert (
+        rep_client.post(f"/api/v1/conversations/{conv_id}/analyze", headers=rep_headers).status_code
+        == 403
+    )
