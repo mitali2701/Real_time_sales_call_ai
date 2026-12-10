@@ -325,6 +325,7 @@ class RetrievalRepository(Protocol):
 
 
 def _format_vector_literal(vec: list[float]) -> str:
+    """Serialize float vector into pgvector text literal."""
     return "[" + ",".join(f"{float(v):.8f}" for v in vec) + "]"
 
 
@@ -394,7 +395,7 @@ class SqlRetrievalRepository:
     ) -> list[RankedCandidate]:
         await set_tenant_context(self._session, org_id)
         await self._maybe_enable_iterative_scan()
-        vec_param = cast(_format_vector_literal(query_embedding), VectorType(len(query_embedding)))
+        vec_param = cast(query_embedding, VectorType(len(query_embedding)))
         distance_expr = DocumentChunk.embedding.op("<=>", return_type=Float)(vec_param)
         stmt = (
             select(
