@@ -37,6 +37,15 @@ from app.business.templates.repository import (
 )
 from app.business.templates.router import get_template_repository
 from app.config import Settings
+from app.consent.repository import (
+    ConsentRecordItem,
+    ConsentType,
+    ConversationRecord,
+    CustomerRecord,
+    LawfulBasis,
+    RetentionBounds,
+)
+from app.consent.router import get_consent_repository
 from app.core.audit import (
     AuditRecord,
     AuditResult,
@@ -2314,6 +2323,284 @@ class InMemorySetupRepository(SetupRepository):
         self._auth.commits += 1
 
 
+class InMemoryConsentRepository:
+    """In-memory ConsentRepository sharing retention/files/audit state for offline M3 tests."""
+
+    def __init__(
+        self,
+        *,
+        auth: InMemoryAuthRepository,
+        setup: InMemorySetupRepository,
+        knowledge: InMemoryKnowledgeRepository,
+    ) -> None:
+        self._auth = auth
+        self._setup = setup
+        self._knowledge = knowledge
+        self.customers: dict[uuid.UUID, CustomerRecord] = {}
+        self.conversations: dict[uuid.UUID, ConversationRecord] = {}
+        self.consent_records: list[ConsentRecordItem] = []
+
+    async def record_audit_event(self, event: AuditEventInput) -> None:
+        self._auth.audit_logs.append(event)
+
+    async def commit(self) -> None:
+        self._auth.commits += 1
+
+    async def get_retention_bounds(self, org_id: uuid.UUID) -> RetentionBounds:
+        rec = self._auth.retention_policies.get(org_id)
+        if rec is None:
+            return RetentionBounds(
+                transcript_days=365,
+                audit_days=730,
+                audio_retention_enabled=False,
+                audio_days=30,
+                consent_notice=(
+                    "This call may be transcribed to assist our team during your conversation. "
+                    "No audio is retained unless explicitly enabled."
+                ),
+            )
+        return RetentionBounds(
+            transcript_days=rec.transcript_days,
+            audit_days=rec.audit_days,
+            audio_retention_enabled=rec.audio_retention_enabled,
+            audio_days=rec.audio_days,
+            consent_notice=rec.consent_notice,
+        )
+
+    async def create_customer(
+        self,
+        *,
+        org_id: uuid.UUID,
+        full_name: str,
+        email: str,
+        phone: str,
+        source: str,
+        owner_user_id: uuid.UUID | None,
+        now: datetime,
+    ) -> CustomerRecord:
+        rec = CustomerRecord(
+            id=uuid.uuid4(),
+            org_id=org_id,
+            full_name=full_name,
+            email=email,
+            phone=phone,
+            source=source,
+            owner_user_id=owner_user_id,
+            preferences={},
+            created_at=now,
+            updated_at=now,
+        )
+        self.customers[rec.id] = rec
+        return rec
+
+    async def get_customer(
+        self, org_id: uuid.UUID, customer_id: uuid.UUID
+    ) -> CustomerRecord | None:
+        rec = self.customers.get(customer_id)
+        if rec is None or rec.org_id != org_id:
+            return None
+        return rec
+
+    async def create_conversation(
+        self,
+        *,
+        org_id: uuid.UUID,
+        customer_id: uuid.UUID | None,
+        branch_id: uuid.UUID | None,
+        owner_user_id: uuid.UUID | None,
+        channel: str,
+        title: str,
+        language: str,
+        expires_at: datetime | None,
+        now: datetime,
+    ) -> ConversationRecord:
+        rec = ConversationRecord(
+            id=uuid.uuid4(),
+            org_id=org_id,
+            customer_id=customer_id,
+            branch_id=branch_id,
+            owner_user_id=owner_user_id,
+            channel=channel,
+            title=title,
+            language=language,
+            duration_seconds=None,
+            status="created",
+            audio_file_object_id=None,
+            handoff_required=False,
+            handoff_reason="",
+            handoff_assignee_id=None,
+            started_at=now,
+            expires_at=expires_at,
+            created_at=now,
+            updated_at=now,
+        )
+        self.conversations[rec.id] = rec
+        return rec
+
+    async def get_conversation(
+        self, org_id: uuid.UUID, conversation_id: uuid.UUID
+    ) -> ConversationRecord | None:
+        rec = self.conversations.get(conversation_id)
+        if rec is None or rec.org_id != org_id:
+            return None
+        return rec
+
+    async def list_conversations(
+        self,
+        *,
+        org_id: uuid.UUID,
+        owner_user_id: uuid.UUID | None,
+        limit: int = 50,
+    ) -> list[ConversationRecord]:
+        items = [
+            c
+            for c in self.conversations.values()
+            if c.org_id == org_id and (owner_user_id is None or c.owner_user_id == owner_user_id)
+        ]
+        items.sort(key=lambda c: c.created_at, reverse=True)
+        return items[:limit]
+
+    async def update_conversation_audio(
+        self,
+        *,
+        org_id: uuid.UUID,
+        conversation_id: uuid.UUID,
+        audio_file_object_id: uuid.UUID | None,
+        duration_seconds: int | None,
+        status: str,
+        now: datetime,
+    ) -> ConversationRecord | None:
+        cur = await self.get_conversation(org_id, conversation_id)
+        if cur is None:
+            return None
+        updated = replace(
+            cur,
+            audio_file_object_id=audio_file_object_id,
+            duration_seconds=(
+                duration_seconds if duration_seconds is not None else cur.duration_seconds
+            ),
+            status=status,
+            updated_at=now,
+        )
+        self.conversations[cur.id] = updated
+        return updated
+
+    async def append_consent_record(
+        self,
+        *,
+        org_id: uuid.UUID,
+        conversation_id: uuid.UUID,
+        customer_id: uuid.UUID | None,
+        consent_type: ConsentType,
+        granted: bool,
+        notice_version: str,
+        notice_text: str,
+        lawful_basis: LawfulBasis,
+        captured_by: uuid.UUID | None,
+        now: datetime,
+        withdrawn_at: datetime | None,
+    ) -> ConsentRecordItem:
+        rec = ConsentRecordItem(
+            id=uuid.uuid4(),
+            org_id=org_id,
+            conversation_id=conversation_id,
+            customer_id=customer_id,
+            consent_type=consent_type,
+            granted=granted,
+            notice_version=notice_version,
+            notice_text=notice_text,
+            lawful_basis=lawful_basis,
+            captured_by=captured_by,
+            captured_at=now,
+            withdrawn_at=withdrawn_at,
+        )
+        self.consent_records.append(rec)
+        return rec
+
+    async def list_consent_history(
+        self, org_id: uuid.UUID, conversation_id: uuid.UUID
+    ) -> list[ConsentRecordItem]:
+        items = [
+            c
+            for c in self.consent_records
+            if c.org_id == org_id and c.conversation_id == conversation_id
+        ]
+        items.sort(key=lambda c: c.captured_at)
+        return items
+
+    async def delete_conversation_cascade(
+        self, org_id: uuid.UUID, conversation_id: uuid.UUID
+    ) -> tuple[bool, list[str]]:
+        conv = await self.get_conversation(org_id, conversation_id)
+        if conv is None:
+            return False, []
+        blob_keys: list[str] = []
+        if conv.audio_file_object_id is not None:
+            f = self._auth.file_objects.pop(conv.audio_file_object_id, None)
+            if f is not None and f.org_id == org_id:
+                blob_keys.append(f.storage_key)
+        self.conversations.pop(conversation_id, None)
+        self.consent_records = [
+            c
+            for c in self.consent_records
+            if not (c.org_id == org_id and c.conversation_id == conversation_id)
+        ]
+        return True, blob_keys
+
+    async def delete_customer_cascade(
+        self, org_id: uuid.UUID, customer_id: uuid.UUID
+    ) -> tuple[bool, int, list[str]]:
+        cust = await self.get_customer(org_id, customer_id)
+        if cust is None:
+            return False, 0, []
+        convs = [
+            c
+            for c in self.conversations.values()
+            if c.org_id == org_id and c.customer_id == customer_id
+        ]
+        all_keys: list[str] = []
+        for conv in convs:
+            _, keys = await self.delete_conversation_cascade(org_id, conv.id)
+            all_keys.extend(keys)
+        self.customers.pop(customer_id, None)
+        return True, len(convs), all_keys
+
+    async def purge_expired_data(
+        self, *, org_id: uuid.UUID, now: datetime
+    ) -> tuple[int, int, list[str]]:
+        bounds = await self.get_retention_bounds(org_id)
+        transcript_cutoff = now - timedelta(days=bounds.transcript_days)
+        audio_cutoff = now - timedelta(days=bounds.audio_days)
+        expired_convs = [
+            c
+            for c in list(self.conversations.values())
+            if c.org_id == org_id
+            and (
+                (c.expires_at is not None and c.expires_at <= now)
+                or c.created_at <= transcript_cutoff
+            )
+        ]
+        blob_keys: list[str] = []
+        for conv in expired_convs:
+            _, keys = await self.delete_conversation_cascade(org_id, conv.id)
+            blob_keys.extend(keys)
+
+        expired_files = [
+            f
+            for f in list(self._auth.file_objects.values())
+            if f.org_id == org_id
+            and (
+                (f.expires_at is not None and f.expires_at <= now)
+                or f.created_at <= audio_cutoff
+            )
+        ]
+        for f in expired_files:
+            self._auth.file_objects.pop(f.id, None)
+            if f.storage_key not in blob_keys:
+                blob_keys.append(f.storage_key)
+        return len(expired_convs), len(expired_files), blob_keys
+
+
 @dataclass
 class StubClock:
     """Mutable UTC test clock avoiding flaky real-time sleeps in rate-limit tests."""
@@ -2351,6 +2638,7 @@ class AuthTestHarness:
     knowledge_repo: InMemoryKnowledgeRepository
     retrieval_repo: InMemoryRetrievalRepository
     setup_repo: InMemorySetupRepository
+    consent_repo: InMemoryConsentRepository
     storage: LocalFileStorageBackend
 
     def new_client(self, *, cookies: dict[str, str] | None = None) -> TestClient:
@@ -2389,6 +2677,7 @@ def auth_harness(tmp_path: Path) -> AuthTestHarness:
     knowledge_repo = InMemoryKnowledgeRepository(repo)
     retrieval_repo = InMemoryRetrievalRepository(repo)
     setup_repo = InMemorySetupRepository(repo)
+    consent_repo = InMemoryConsentRepository(auth=repo, setup=setup_repo, knowledge=knowledge_repo)
     storage = LocalFileStorageBackend(storage_dir)
     rate_limits = InMemoryRateLimitBackend()
     email_sink = ConsoleEmailSink()
@@ -2410,6 +2699,7 @@ def auth_harness(tmp_path: Path) -> AuthTestHarness:
     app.dependency_overrides[get_knowledge_repository] = lambda: knowledge_repo
     app.dependency_overrides[get_retrieval_repository] = lambda: retrieval_repo
     app.dependency_overrides[get_setup_repository] = lambda: setup_repo
+    app.dependency_overrides[get_consent_repository] = lambda: consent_repo
     app.dependency_overrides[get_file_storage_backend] = lambda: storage
     app.dependency_overrides[get_rate_limit_backend] = lambda: rate_limits
 
@@ -2426,6 +2716,7 @@ def auth_harness(tmp_path: Path) -> AuthTestHarness:
         knowledge_repo=knowledge_repo,
         retrieval_repo=retrieval_repo,
         setup_repo=setup_repo,
+        consent_repo=consent_repo,
         storage=storage,
         rate_limits=rate_limits,
         email_sink=email_sink,
