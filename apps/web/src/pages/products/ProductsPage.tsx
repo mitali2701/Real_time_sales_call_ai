@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   createOffer,
   createProduct,
@@ -93,6 +93,13 @@ export function ProductsPage() {
   const [confirmDeleteProd, setConfirmDeleteProd] = useState<ProductOut | null>(null);
   const [offerFormError, setOfferFormError] = useState<string | null>(null);
 
+  const activeOrgRef = useRef(orgId);
+  activeOrgRef.current = orgId;
+  const prevOrgRef = useRef(orgId);
+  const pendingSaveOrgRef = useRef(orgId);
+  const pendingDeleteOrgRef = useRef(orgId);
+  const pendingOfferOrgRef = useRef(orgId);
+
   const productsQuery = useQuery({
     queryKey: ["org", orgId, "products", { searchQ, kindFilter, statusFilter, sortBy }],
     queryFn: () =>
@@ -150,6 +157,7 @@ export function ProductsPage() {
 
   const saveProductMutation = useMutation({
     mutationFn: async () => {
+      pendingSaveOrgRef.current = orgId;
       const cleanedSku = formSku.trim();
       const cleanedName = formName.trim();
       const parsedPrice = Number.parseFloat(formPrice);
@@ -193,26 +201,41 @@ export function ProductsPage() {
       });
     },
     onSuccess: async (saved) => {
+      const requestOrgId = pendingSaveOrgRef.current;
+      await queryClient.invalidateQueries({ queryKey: ["org", requestOrgId, "products"] });
+      if (activeOrgRef.current !== requestOrgId) {
+        return;
+      }
       setProductSaved(`${saved.name} (${saved.sku})`);
       resetProductForm();
-      await queryClient.invalidateQueries({ queryKey: ["org", orgId, "products"] });
     },
     onError: (err) => {
+      if (activeOrgRef.current !== pendingSaveOrgRef.current) {
+        return;
+      }
       setFormError(err instanceof Error ? err.message : "Could not save catalogue item.");
     },
   });
 
   const deleteProductMutation = useMutation({
-    mutationFn: deleteProduct,
+    mutationFn: (productId: string) => {
+      pendingDeleteOrgRef.current = orgId;
+      return deleteProduct(productId);
+    },
     onSuccess: async () => {
+      const requestOrgId = pendingDeleteOrgRef.current;
+      await queryClient.invalidateQueries({ queryKey: ["org", requestOrgId, "products"] });
+      await queryClient.invalidateQueries({ queryKey: ["org", requestOrgId, "offers"] });
+      if (activeOrgRef.current !== requestOrgId) {
+        return;
+      }
       setConfirmDeleteProd(null);
-      await queryClient.invalidateQueries({ queryKey: ["org", orgId, "products"] });
-      await queryClient.invalidateQueries({ queryKey: ["org", orgId, "offers"] });
     },
   });
 
   const createOfferMutation = useMutation({
     mutationFn: async () => {
+      pendingOfferOrgRef.current = orgId;
       const cleanedTitle = offerTitle.trim();
       if (cleanedTitle.length < 2) {
         throw new Error("Offer title must be at least 2 characters.");
@@ -240,11 +263,18 @@ export function ProductsPage() {
       });
     },
     onSuccess: async () => {
+      const requestOrgId = pendingOfferOrgRef.current;
+      await queryClient.invalidateQueries({ queryKey: ["org", requestOrgId, "offers"] });
+      if (activeOrgRef.current !== requestOrgId) {
+        return;
+      }
       setOfferTitle("");
       setOfferFormError(null);
-      await queryClient.invalidateQueries({ queryKey: ["org", orgId, "offers"] });
     },
     onError: (err) => {
+      if (activeOrgRef.current !== pendingOfferOrgRef.current) {
+        return;
+      }
       setOfferFormError(err instanceof Error ? err.message : "Could not create offer.");
     },
   });
@@ -252,17 +282,68 @@ export function ProductsPage() {
   const toggleOfferMutation = useMutation({
     mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) =>
       updateOffer(id, { is_active: isActive }),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["org", orgId, "offers"] });
+    onSuccess: async (updated) => {
+      await queryClient.invalidateQueries({ queryKey: ["org", updated.org_id, "offers"] });
     },
   });
 
   const deleteOfferMutation = useMutation({
-    mutationFn: deleteOffer,
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["org", orgId, "offers"] });
+    mutationFn: async (offerId: string) => {
+      const requestOrgId = orgId;
+      await deleteOffer(offerId);
+      return requestOrgId;
+    },
+    onSuccess: async (requestOrgId) => {
+      await queryClient.invalidateQueries({ queryKey: ["org", requestOrgId, "offers"] });
     },
   });
+
+  const { reset: resetSaveProduct } = saveProductMutation;
+  const { reset: resetDeleteProduct } = deleteProductMutation;
+  const { reset: resetCreateOffer } = createOfferMutation;
+  const { reset: resetToggleOffer } = toggleOfferMutation;
+  const { reset: resetDeleteOffer } = deleteOfferMutation;
+
+  useEffect(() => {
+    if (prevOrgRef.current === orgId) {
+      return;
+    }
+    prevOrgRef.current = orgId;
+    setSearchQ("");
+    setKindFilter("");
+    setStatusFilter("");
+    setSortBy("newest");
+    setEditingProduct(null);
+    setFormKind("product");
+    setFormSku("");
+    setFormName("");
+    setFormDescription("");
+    setFormPrice("0");
+    setFormCurrency("USD");
+    setFormStatus("active");
+    setFormAttributes({});
+    setProductSaved(null);
+    setFormError(null);
+    setOfferTitle("");
+    setOfferProductId("");
+    setOfferType("percent");
+    setOfferValue("10");
+    setActiveOnlyOffers(false);
+    setConfirmDeleteProd(null);
+    setOfferFormError(null);
+    resetSaveProduct();
+    resetDeleteProduct();
+    resetCreateOffer();
+    resetToggleOffer();
+    resetDeleteOffer();
+  }, [
+    orgId,
+    resetSaveProduct,
+    resetDeleteProduct,
+    resetCreateOffer,
+    resetToggleOffer,
+    resetDeleteOffer,
+  ]);
 
   if (productsQuery.isLoading) {
     return <LoadingState label="Loading product catalogue and offers..." />;
