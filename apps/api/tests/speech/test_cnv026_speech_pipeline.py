@@ -210,3 +210,71 @@ async def test_failed_transcription_retry_and_ttl_sweeper_cleanup(
         == 1
     )
     assert len(auth_harness.repo.file_objects) == 0
+
+
+def test_def_m3_04_worker_offloads_to_thread_and_strips_pii_from_words_json(
+    auth_harness: AuthTestHarness,
+) -> None:
+    """DEF-M3-04: STT runs off the event loop via to_thread & PII never leaks into words_json."""
+    import threading
+
+    from app.speech.transcriber import TranscribedSegment, TranscriptionResult, WordTimestamp
+
+    client, csrf, _uid, _org_id = _register_and_login(
+        auth_harness, email="stt-pii@example.com", org_name="PII Speech Org"
+    )
+    conv_id = client.post(
+        "/api/v1/conversations",
+        json={"channel": "upload", "title": "Card Readout"},
+        headers=_csrf(csrf),
+    ).json()["id"]
+    _grant_recording_and_transcription(client, csrf, conv_id)
+
+    main_thread_id = threading.get_ident()
+    worker_thread_ids: list[int] = []
+
+    class _PiiTranscriber:
+        def transcribe(
+            self, wav_bytes: bytes, *, language: str = "en", model_size: str = "small"
+        ) -> TranscriptionResult:
+            del wav_bytes
+            worker_thread_ids.append(threading.get_ident())
+            return TranscriptionResult(
+                language=language,
+                model_size=model_size,
+                duration_seconds=1.0,
+                segments=(
+                    TranscribedSegment(
+                        segment_index=0,
+                        start_ms=0,
+                        end_ms=1000,
+                        text="My card is 4532-0151-1283-0366 and SSN 123-45-6789.",
+                        confidence=0.95,
+                        words=(
+                            WordTimestamp("4532-0151-1283-0366", 200, 600, 0.99),
+                            WordTimestamp("123-45-6789", 700, 950, 0.99),
+                        ),
+                    ),
+                ),
+            )
+
+    app_ref: Any = auth_harness.client.app
+    app_ref.state.speech_transcriber = _PiiTranscriber()
+
+    res = client.post(
+        f"/api/v1/conversations/{conv_id}/audio",
+        files={"file": ("card.wav", _make_wav_bytes(duration_seconds=1.0), "audio/wav")},
+        headers=_csrf(csrf),
+    )
+    assert res.status_code == 202, res.text
+    segs = res.json()["segments"]
+    assert len(segs) == 1
+    assert "[MASKED_CARD]" in segs[0]["text"]
+    assert "4532-0151-1283-0366" not in segs[0]["text"]
+    assert "123-45-6789" not in segs[0]["text"]
+    # Raw PII digits must not leak through words_json either, while preserving timestamps
+    assert len(segs[0]["words"]) == 2
+    assert all(w["word"] == "[MASKED]" for w in segs[0]["words"])
+    assert "4532" not in str(segs[0]["words"])
+    assert "123-45-6789" not in str(segs[0]["words"])
+    assert worker_thread_ids and worker_thread_ids[0] != main_thread_id

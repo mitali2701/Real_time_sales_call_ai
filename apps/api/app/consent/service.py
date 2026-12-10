@@ -366,11 +366,33 @@ class ConsentService:
         request_id: str,
         client_ip: str,
         now: datetime | None = None,
+        delete_blobs_now: bool = True,
     ) -> RetentionPurgeSummary:
         """Execute B-17 retention cleanup for one tenant and log metadata-only audit event."""
+        summary, blob_keys = await self._purge_org_db_only(
+            repo=repo,
+            org_id=org_id,
+            actor_user_id=actor_user_id,
+            request_id=request_id,
+            client_ip=client_ip,
+            now=now,
+        )
+        if delete_blobs_now and blob_keys:
+            self._delete_blobs_best_effort(org_id, blob_keys)
+        return summary
+
+    async def _purge_org_db_only(
+        self,
+        *,
+        repo: ConsentRepository,
+        org_id: uuid.UUID,
+        actor_user_id: uuid.UUID | None,
+        request_id: str,
+        client_ip: str,
+        now: datetime | None = None,
+    ) -> tuple[RetentionPurgeSummary, list[str]]:
         ts = now or datetime.now(UTC)
         conv_cnt, audio_cnt, blob_keys = await repo.purge_expired_data(org_id=org_id, now=ts)
-        self._delete_blobs_best_effort(org_id, blob_keys)
         if conv_cnt > 0 or audio_cnt > 0:
             await self._audit.record_security_event(
                 self._audit_adapter(repo),
@@ -387,10 +409,13 @@ class ConsentService:
                     "audio_files_deleted": audio_cnt,
                 },
             )
-        return RetentionPurgeSummary(
-            org_id=org_id,
-            deleted_conversations=conv_cnt,
-            deleted_audio_files=audio_cnt,
+        return (
+            RetentionPurgeSummary(
+                org_id=org_id,
+                deleted_conversations=conv_cnt,
+                deleted_audio_files=audio_cnt,
+            ),
+            blob_keys,
         )
 
 
@@ -407,17 +432,24 @@ async def run_daily_retention_job(
     svc = ConsentService(settings=settings, storage=storage)
     summaries: list[RetentionPurgeSummary] = []
     for org_id in org_ids:
-        async with tenant_session_scope(session_factory, org_id) as tenant_sess:
-            repo = SqlConsentRepository(tenant_sess)
-            summary = await svc.run_retention_purge_for_org(
-                repo=repo,
-                org_id=org_id,
-                actor_user_id=None,
-                request_id=f"retention-{org_id}",
-                client_ip="system-worker",
-                now=now,
-            )
+        try:
+            async with tenant_session_scope(session_factory, org_id) as tenant_sess:
+                repo = SqlConsentRepository(tenant_sess)
+                summary, blob_keys = await svc._purge_org_db_only(
+                    repo=repo,
+                    org_id=org_id,
+                    actor_user_id=None,
+                    request_id=f"retention-{org_id}",
+                    client_ip="system-worker",
+                    now=now,
+                )
+                # Commit DB deletion & audit event BEFORE removing disk blobs
+                await tenant_sess.commit()
+            if blob_keys:
+                svc._delete_blobs_best_effort(org_id, blob_keys)
             summaries.append(summary)
+        except Exception:
+            logger.exception("Retention purge failed for org_id=%s; isolating failure.", org_id)
     return summaries
 
 

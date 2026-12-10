@@ -98,6 +98,8 @@ class LLMAdapter(Protocol):
 
 def _is_permitted_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     """Allow loopback or RFC1918/ULA private addresses only; reject link-local/metadata/public."""
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
     if ip.is_multicast or ip.is_unspecified or ip.is_link_local or ip.is_reserved:
         return False
     if ip.is_loopback:

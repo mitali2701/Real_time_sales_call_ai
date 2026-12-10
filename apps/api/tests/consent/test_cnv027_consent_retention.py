@@ -257,3 +257,78 @@ async def test_b17_b18_retention_purge_and_customer_delete_cascade(
     assert summary.deleted_conversations == 1
     assert conv_exp.id not in auth_harness.consent_repo.conversations
     assert any(a.action == "retention.purged" for a in auth_harness.repo.audit_logs)
+
+
+@pytest.mark.anyio
+async def test_def_m3_03_daily_retention_job_commits_before_blob_delete_and_isolates_org_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """DEF-M3-03: run_daily_retention_job commits DB before blob deletion & isolates failures."""
+    from contextlib import asynccontextmanager
+
+    from app.config import Settings
+    from app.consent import service as consent_mod
+    from app.consent.service import RetentionPurgeSummary, run_daily_retention_job
+    from app.knowledge.storage import InMemoryFileStorageBackend
+
+    org_fail = uuid.uuid4()
+    org_ok = uuid.uuid4()
+    events: list[str] = []
+
+    class _FakeSession:
+        def __init__(self, tag: str) -> None:
+            self._tag = tag
+
+        async def commit(self) -> None:
+            events.append(f"commit:{self._tag}")
+
+    @asynccontextmanager
+    async def _fake_session_scope(_factory: object):
+        yield _FakeSession("root")
+
+    @asynccontextmanager
+    async def _fake_tenant_scope(_factory: object, org_id: uuid.UUID):
+        yield _FakeSession(str(org_id))
+
+    async def _fake_list_orgs(_s: object) -> list[uuid.UUID]:
+        return [org_fail, org_ok]
+
+    async def _fake_purge(
+        self: ConsentService,
+        *,
+        repo: object,
+        org_id: uuid.UUID,
+        actor_user_id: object,
+        request_id: str,
+        client_ip: str,
+        now: object = None,
+    ) -> tuple[RetentionPurgeSummary, list[str]]:
+        del self, repo, actor_user_id, request_id, client_ip, now
+        if org_id == org_fail:
+            raise RuntimeError("Simulated DB error for org_fail")
+        return (
+            RetentionPurgeSummary(org_id=org_id, deleted_conversations=2, deleted_audio_files=1),
+            [f"org/{org_id}/audio/expired.wav"],
+        )
+
+    class _TrackingStorage(InMemoryFileStorageBackend):
+        def delete_object(self, *, org_id: uuid.UUID, storage_key: str) -> None:
+            events.append(f"delete_blob:{org_id}:{storage_key}")
+
+    monkeypatch.setattr(consent_mod, "session_scope", _fake_session_scope)
+    monkeypatch.setattr(consent_mod, "tenant_session_scope", _fake_tenant_scope)
+    monkeypatch.setattr(consent_mod, "list_active_organization_ids", _fake_list_orgs)
+    monkeypatch.setattr(ConsentService, "_purge_org_db_only", _fake_purge)
+
+    summaries = await run_daily_retention_job(
+        session_factory=object(),  # type: ignore[arg-type]
+        settings=Settings(app_env="test"),
+        storage=_TrackingStorage(),
+    )
+    assert len(summaries) == 1
+    assert summaries[0].org_id == org_ok
+    assert summaries[0].deleted_conversations == 2
+    assert events == [
+        f"commit:{org_ok}",
+        f"delete_blob:{org_ok}:org/{org_ok}/audio/expired.wav",
+    ]
