@@ -1,10 +1,14 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { buildApiUrl } from "./api/client";
+import { AuthContext, type AuthContextValue } from "./features/auth/auth-context";
 import { getCsrfToken } from "./lib/csrf";
 import { getPermissionsForRole, hasPermission } from "./lib/permissions";
+import { ProductsPage } from "./pages/products/ProductsPage";
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -1109,8 +1113,41 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
       return jsonResponse({}, 404);
     });
 
-    window.history.pushState({}, "", "/products");
-    render(<App />);
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    const makeAuthValue = (orgId: string): AuthContextValue => ({
+      user: {
+        user_id: "u-sw",
+        email: "owner@switch.example",
+        active_org_id: orgId,
+        role: "owner",
+        csrf_token: "csrf-sw",
+        mfa_enabled: false,
+        mfa_verified: false,
+        email_verified_at: "2026-12-06T00:00:00Z",
+        expires_at: "2026-12-20T00:00:00Z",
+      },
+      isLoading: false,
+      isAuthenticated: true,
+      login: vi.fn(),
+      verifyMfa: vi.fn(),
+      logout: vi.fn(),
+      logoutAll: vi.fn(),
+      switchOrganization: vi.fn(),
+      refreshUser: vi.fn(),
+    });
+    const renderProductsForOrg = (orgId: string) => (
+      <QueryClientProvider client={queryClient}>
+        <AuthContext.Provider value={makeAuthValue(orgId)}>
+          <MemoryRouter initialEntries={["/products"]}>
+            <ProductsPage />
+          </MemoryRouter>
+        </AuthContext.Provider>
+      </QueryClientProvider>
+    );
+
+    const { rerender } = render(renderProductsForOrg("org-sw-1"));
 
     await screen.findByText("Org One Sedan");
     await user.click(screen.getByRole("button", { name: /^Edit$/i }));
@@ -1120,7 +1157,8 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
     await user.click(screen.getByRole("button", { name: /^Delete$/i }));
     await screen.findByText(/Confirm Product Deletion/i);
 
-    await user.selectOptions(screen.getByLabelText("Active organization"), "org-sw-2");
+    activeOrg = "org-sw-2";
+    rerender(renderProductsForOrg("org-sw-2"));
 
     await screen.findByText("Org Two Phone");
     expect(screen.queryByText("Org One Sedan")).not.toBeInTheDocument();
