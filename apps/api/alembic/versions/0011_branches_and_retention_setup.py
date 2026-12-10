@@ -11,7 +11,7 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision: str = "0011_branches_and_retention_setup"
+revision: str = "0011_branches_retention"
 down_revision: str | None = "0010_knowledge_ingestion_jobs"
 branch_labels: str | tuple[str, ...] | None = None
 depends_on: str | tuple[str, ...] | None = None

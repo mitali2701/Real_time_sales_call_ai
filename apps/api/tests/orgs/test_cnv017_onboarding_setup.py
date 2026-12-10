@@ -68,10 +68,10 @@ def test_cnv017_models_tenancy_and_migration_0011_offline_ddl(
     cfg.set_main_option("script_location", str(alembic_dir / "alembic"))
 
     command.upgrade(
-        cfg, "0010_knowledge_ingestion_jobs:0011_branches_and_retention_setup", sql=True
+        cfg, "0010_knowledge_ingestion_jobs:0011_branches_retention", sql=True
     )
     command.downgrade(
-        cfg, "0011_branches_and_retention_setup:0010_knowledge_ingestion_jobs", sql=True
+        cfg, "0011_branches_retention:0010_knowledge_ingestion_jobs", sql=True
     )
 
     ddl_sql = capsys.readouterr().out
