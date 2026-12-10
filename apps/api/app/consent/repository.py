@@ -257,6 +257,9 @@ class ConsentRepository(Protocol):
     ) -> tuple[int, int, list[str]]:
         """Delete expired conversations and expired audio file refs per RetentionPolicy."""
 
+    async def commit(self) -> None:
+        """Commit pending conversation, consent, deletion, and audit writes."""
+
 
 class SqlConsentRepository:
     """PostgreSQL TenantScopedRepository-backed consent, conversation, and deletion store."""
@@ -579,6 +582,10 @@ class SqlConsentRepository:
         keys = await self._collect_and_delete_file_objects(org_id, audio_ids)
         await self._session.flush()
         return len(conv_ids), len(audio_ids), keys
+
+    async def commit(self) -> None:
+        """Commit active transaction for HTTP request durability."""
+        await self._session.commit()
 
 
 async def list_active_organization_ids(session: AsyncSession) -> list[uuid.UUID]:

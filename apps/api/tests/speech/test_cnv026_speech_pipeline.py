@@ -278,3 +278,5 @@ def test_def_m3_04_worker_offloads_to_thread_and_strips_pii_from_words_json(
     assert "4532" not in str(segs[0]["words"])
     assert "123-45-6789" not in str(segs[0]["words"])
     assert worker_thread_ids and worker_thread_ids[0] != main_thread_id
+    # DEF-M3-FINAL-03: Audio upload & transcription commit DB transactions durably
+    assert auth_harness.repo.commits >= 2

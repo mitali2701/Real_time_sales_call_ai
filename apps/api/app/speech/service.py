@@ -132,6 +132,7 @@ class SpeechPipelineService:
             max_attempts=2,
             now=now,
         )
+        await speech_repo.commit()
 
         segments: list[ConversationSegmentRecord] = []
         if self._settings.speech_process_inline:
@@ -242,12 +243,10 @@ class SpeechPipelineService:
 
             bounds = await consent_repo.get_retention_bounds(org_id)
             next_file_id: uuid.UUID | None = file_object_id
+            removed_key: str | None = None
             if not bounds.audio_retention_enabled:
-                # FR-PRIV-01: Delete temp audio immediately after successful transcription
+                # FR-PRIV-01: Delete temp audio DB reference now; remove disk blob after commit
                 removed_key = await speech_repo.delete_file_object(org_id, file_object_id)
-                if removed_key is not None:
-                    with contextlib.suppress(FileStorageError):
-                        self._storage.delete_object(org_id=org_id, storage_key=removed_key)
                 next_file_id = None
 
             await consent_repo.update_conversation_audio(
@@ -261,6 +260,10 @@ class SpeechPipelineService:
             finished_job = (
                 await jobs.mark_succeeded(org_id=org_id, job_id=job.id, now=now) or job
             )
+            await speech_repo.commit()
+            if removed_key is not None:
+                with contextlib.suppress(FileStorageError):
+                    self._storage.delete_object(org_id=org_id, storage_key=removed_key)
             logger.info(
                 "speech.transcribe.succeeded org_id=%s conv_id=%s segments=%d model=%s",
                 org_id,
@@ -294,6 +297,7 @@ class SpeechPipelineService:
                 )
                 or job
             )
+            await speech_repo.commit()
             logger.warning(
                 "speech.transcribe.failed org_id=%s conv_id=%s err_type=%s",
                 org_id,
@@ -312,11 +316,14 @@ class SpeechPipelineService:
         """Delete expired temporary audio blobs & FileObjects after failed/crashed jobs."""
         ts = now or datetime.now(UTC)
         expired = await speech_repo.list_expired_temp_audio_files(org_id=org_id, now=ts)
-        removed = 0
+        keys_to_delete: list[str] = []
         for rec in expired:
             key = await speech_repo.delete_file_object(org_id, rec.id)
             if key is not None:
+                keys_to_delete.append(key)
+        if keys_to_delete:
+            await speech_repo.commit()
+            for key in keys_to_delete:
                 with contextlib.suppress(FileStorageError):
                     self._storage.delete_object(org_id=org_id, storage_key=key)
-                removed += 1
-        return removed
+        return len(keys_to_delete)
