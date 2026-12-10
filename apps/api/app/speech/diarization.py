@@ -295,6 +295,9 @@ class ParticipantRepository(Protocol):
     ) -> list[ParticipantRecord]:
         """Upsert participant speaker roles and propagate role changes to conversation_segments."""
 
+    async def commit(self) -> None:
+        """Commit pending participant & segment role updates."""
+
 
 def _to_participant_record(row: ConversationParticipant) -> ParticipantRecord:
     return ParticipantRecord(
@@ -383,6 +386,10 @@ class SqlParticipantRepository:
 
         await self._session.flush()
         return await self.list_participants(org_id=org_id, conversation_id=conversation_id)
+
+    async def commit(self) -> None:
+        """Commit active transaction for HTTP request durability."""
+        await self._session.commit()
 
 
 def get_participant_repository(
@@ -547,6 +554,7 @@ async def update_conversation_speakers(
         updates=updates,
         now=now,
     )
+    await participant_repo.commit()
     segments = await speech_repo.list_segments(org_id=org_id, conversation_id=conversation_id)
     customer_lines = extract_customer_dialogue(segments)
     return SpeakersResponseOut(

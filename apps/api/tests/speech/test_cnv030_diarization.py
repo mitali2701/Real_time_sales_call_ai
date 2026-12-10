@@ -156,6 +156,8 @@ def test_r05_r07_speaker_role_patch_endpoint_and_cross_tenant_isolation(
         headers=headers_a,
     )
     assert patch_resp.status_code == 200, patch_resp.text
+    # DEF-M3-FINAL-06: Speaker role updates commit durably
+    assert auth_harness.participant_repo.commits >= 1
     body = patch_resp.json()
     assert body["customer_utterance_count"] == 1
     role_by_label = {p["speaker_label"]: p["role"] for p in body["participants"]}

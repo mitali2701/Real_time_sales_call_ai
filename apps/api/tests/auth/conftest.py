@@ -2786,6 +2786,7 @@ class InMemoryParticipantRepository:
     def __init__(self, speech_repo: InMemorySpeechRepository) -> None:
         self._speech = speech_repo
         self.participants: dict[tuple[uuid.UUID, uuid.UUID, str], ParticipantRecord] = {}
+        self.commits: int = 0
 
     async def list_participants(
         self, *, org_id: uuid.UUID, conversation_id: uuid.UUID
@@ -2830,6 +2831,9 @@ class InMemoryParticipantRepository:
                 for s in segs
             ]
         return await self.list_participants(org_id=org_id, conversation_id=conversation_id)
+
+    async def commit(self) -> None:
+        self.commits += 1
 
 
 class _OfflineStubLLMAdapter:
