@@ -2,10 +2,11 @@
 
 Modular-monolith backend service built with FastAPI, Pydantic v2, SQLAlchemy 2 (async), and Alembic.
 
-## Current Milestone State (`CNV-015`)
-- **Implemented (`M1 Identity & Tenancy Complete` — `CNV-007`, `CNV-009`..`CNV-015`):**
+## Current Milestone State (`CNV-016` in M2)
+- **Implemented (`M1 Complete` + `CNV-016` Industry Templates):**
   - FastAPI application wiring (`app/main.py`, `app/config.py`, `app/errors.py`, `app/deps.py`).
-  - PostgreSQL foundation, RLS, and reversible Alembic migrations `0001_core_foundation` through `0007_mfa_credentials`.
+  - PostgreSQL foundation, RLS, and reversible Alembic migrations `0001_core_foundation` through `0008_industry_templates_settings`.
+  - Versioned industry template catalogue (`app/business/templates/`): Pydantic v2 + JSON Schema validator with executable-content guard, 3 Class A templates (`general`, `car_showroom`, `mobile_retail`) and 7 Class B seeded templates (`ecommerce`, `education`, `real_estate`, `healthcare_admin`, `travel_hospitality`, `banking_support`, `b2b_services`), global `industry_templates`, tenant RLS `organization_settings` snapshot isolation, and `/api/v1/industry-templates` + `/api/v1/org/template*` endpoints.
   - Authentication lifecycle (`POST /api/v1/auth/register`, `GET /api/v1/auth/verify`, `POST /api/v1/auth/login`, `POST /api/v1/auth/mfa/verify`, `POST /api/v1/auth/switch-org`, `POST /api/v1/auth/password-reset/request` & `/forgot-password`, `POST /api/v1/auth/password-reset/confirm` & `/reset-password`, `POST /api/v1/auth/logout`, `POST /api/v1/auth/logout-all`, `GET /api/v1/me`, `/api/v1/me/mfa/*`).
   - Optional TOTP Multi-Factor Authentication (`app/auth/mfa.py`) with AES-256-GCM envelope encryption (`DATA_ENCRYPTION_KEY`), replay-protected 6-digit TOTP codes, 10 single-use recovery codes, rate-limited challenge verification, and step-up checks.
   - Organizations, memberships, single-use hashed invitations, and canonical Section 6.3 7-role RBAC permission matrix (`app/orgs/*`, `app/core/permissions.py`) with automated unprotected-route CI guard.

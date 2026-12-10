@@ -46,6 +46,7 @@ class TenantTableSpec:
 
 TENANT_TABLE_CATALOGUE: tuple[TenantTableSpec, ...] = (
     TenantTableSpec(table_name="organization_memberships"),
+    TenantTableSpec(table_name="organization_settings"),
     TenantTableSpec(table_name="invitations"),
     TenantTableSpec(table_name="audit_logs", nullable_org_id=True),
 )
@@ -260,8 +261,11 @@ async def tenant_session_scope(
         await set_tenant_context(session, org_id)
         try:
             yield session
-        finally:
-            if session.in_transaction():
+        except BaseException:
+            await session.rollback()
+            raise
+        else:
+            if session.is_active and session.in_transaction():
                 await clear_tenant_context(session)
 
 

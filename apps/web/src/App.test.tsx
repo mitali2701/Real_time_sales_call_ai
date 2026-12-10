@@ -508,4 +508,313 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
     await user.click(screen.getByRole("button", { name: /Verify & enter workspace/i }));
     expect(await screen.findByRole("heading", { name: "MFA Security Co" })).toBeInTheDocument();
   });
+
+  it("displays active org template snapshot, product schema preview, and applies another template (CNV-016)", async () => {
+    const user = userEvent.setup();
+    let activeSlug = "general";
+    let appliedPayload: Record<string, unknown> | null = null;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+
+      if (url.endsWith("/api/v1/me") && method === "GET") {
+        return jsonResponse({
+          user_id: "u-tpl",
+          email: "owner@motors.example",
+          active_org_id: "org-tpl",
+          role: "owner",
+          csrf_token: "csrf-tpl",
+          email_verified_at: "2026-12-06T00:00:00Z",
+          expires_at: "2026-12-20T00:00:00Z",
+        });
+      }
+      if (url.endsWith("/api/v1/orgs") && method === "GET") {
+        return jsonResponse([
+          {
+            id: "org-tpl",
+            name: "Motors Group",
+            industry: activeSlug,
+            plan: "free",
+            status: "active",
+            role: "owner",
+            membership_status: "active",
+            created_at: "2026-12-06T00:00:00Z",
+            updated_at: "2026-12-06T00:00:00Z",
+          },
+        ]);
+      }
+      if (url.endsWith("/api/v1/org") && method === "GET") {
+        return jsonResponse({
+          id: "org-tpl",
+          name: "Motors Group",
+          industry: activeSlug,
+          plan: "free",
+          status: "active",
+          role: "owner",
+          created_at: "2026-12-06T00:00:00Z",
+          updated_at: "2026-12-06T00:00:00Z",
+        });
+      }
+      if (url.endsWith("/api/v1/industry-templates") && method === "GET") {
+        return jsonResponse([
+          {
+            id: "tpl-1",
+            slug: "general",
+            version: "1.0.0",
+            name: "General Business",
+            description: "Default workspace template.",
+            support_class: "class_a",
+            schema_version: "2026-01",
+            intent_count: 5,
+            product_field_count: 2,
+          },
+          {
+            id: "tpl-2",
+            slug: "car_showroom",
+            version: "1.0.0",
+            name: "Car Showroom",
+            description: "Automotive showroom template.",
+            support_class: "class_a",
+            schema_version: "2026-01",
+            intent_count: 8,
+            product_field_count: 8,
+          },
+          {
+            id: "tpl-3",
+            slug: "healthcare_admin",
+            version: "1.0.0",
+            name: "Healthcare Administration",
+            description: "Class B regulated admin scheduling template.",
+            support_class: "class_b",
+            schema_version: "2026-01",
+            intent_count: 2,
+            product_field_count: 3,
+            compliance_notice: "Class E regulated vertical: no diagnosis or triage.",
+          },
+        ]);
+      }
+      if (url.endsWith("/api/v1/org/template") && method === "GET") {
+        const isCar = activeSlug === "car_showroom";
+        const schema = isCar
+          ? {
+              type: "object",
+              properties: {
+                make: { type: "string", title: "Make" },
+                fuel: { type: "string", title: "Fuel Type", enum: ["petrol", "ev"] },
+              },
+              required: ["make", "fuel"],
+            }
+          : {
+              type: "object",
+              properties: {
+                sku: { type: "string", title: "SKU" },
+              },
+              required: ["sku"],
+            };
+        const def = {
+          schema_version: "2026-01",
+          slug: activeSlug,
+          version: "1.0.0",
+          name: isCar ? "Car Showroom" : "General Business",
+          description: "Template definition",
+          support_class: "class_a",
+          compliance_notice: null,
+          intents: [],
+          product_schema: schema,
+          entity_types: [],
+          pipeline_stages: [],
+          disclaimers: [],
+        };
+        return jsonResponse({
+          org_id: "org-tpl",
+          template_slug: activeSlug,
+          template_version: "1.0.0",
+          latest_available_version: isCar ? "2.0.0" : "1.0.0",
+          upgrade_available: isCar,
+          template_snapshot: def,
+          effective_template: def,
+          effective_product_schema: schema,
+          custom_overrides: {},
+          updated_at: "2026-12-06T00:00:00Z",
+        });
+      }
+      if (url.endsWith("/api/v1/org/template/apply") && method === "POST") {
+        const parsed = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        appliedPayload = parsed;
+        activeSlug = String(parsed.slug);
+        const schema = {
+          type: "object",
+          properties: {
+            make: { type: "string", title: "Make" },
+            fuel: { type: "string", title: "Fuel Type", enum: ["petrol", "ev"] },
+          },
+          required: ["make", "fuel"],
+        };
+        const def = {
+          schema_version: "2026-01",
+          slug: activeSlug,
+          version: "1.0.0",
+          name: "Car Showroom",
+          description: "Automotive showroom template.",
+          support_class: "class_a",
+          compliance_notice: null,
+          intents: [],
+          product_schema: schema,
+          entity_types: [],
+          pipeline_stages: [],
+          disclaimers: [],
+        };
+        return jsonResponse({
+          org_id: "org-tpl",
+          template_slug: activeSlug,
+          template_version: "1.0.0",
+          latest_available_version: "2.0.0",
+          upgrade_available: true,
+          template_snapshot: def,
+          effective_template: def,
+          effective_product_schema: schema,
+          custom_overrides: {},
+          updated_at: "2026-12-06T00:00:00Z",
+        });
+      }
+      return jsonResponse({ detail: "Not mocked" }, 404);
+    });
+
+    window.history.pushState({}, "", "/settings/org");
+    render(<App />);
+
+    await screen.findByRole("heading", { name: /Industry Template & Snapshot/i });
+    expect(await screen.findByText("SKU")).toBeInTheDocument();
+    expect(screen.getByText(/scheduled in CNV-017/i)).toBeInTheDocument();
+
+    const selector = await screen.findByLabelText("Industry template selector");
+    await user.selectOptions(selector, "car_showroom");
+    await user.click(screen.getByRole("button", { name: /Apply industry template/i }));
+
+    await waitFor(() => {
+      expect(appliedPayload).toEqual({ slug: "car_showroom", preserve_overrides: true });
+    });
+    expect(await screen.findByText(/Active tenant snapshot updated/i)).toBeInTheDocument();
+    expect(await screen.findByText("Fuel Type")).toBeInTheDocument();
+    expect(await screen.findByText(/Upgrade available: v2\.0\.0/i)).toBeInTheDocument();
+
+    // Selecting regulated Class B vertical previews compliance notice before applying.
+    await user.selectOptions(selector, "healthcare_admin");
+    expect(
+      await screen.findByText(/Class E regulated vertical: no diagnosis or triage\./i),
+    ).toBeInTheDocument();
+  });
+
+  it("enforces read-only template state for manager role on /settings/org", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/v1/me")) {
+        return jsonResponse({
+          user_id: "u-mgr",
+          email: "mgr@motors.example",
+          active_org_id: "org-mgr",
+          role: "manager",
+          csrf_token: "csrf-mgr",
+          email_verified_at: "2026-12-06T00:00:00Z",
+          expires_at: "2026-12-20T00:00:00Z",
+        });
+      }
+      if (url.endsWith("/api/v1/orgs")) {
+        return jsonResponse([
+          {
+            id: "org-mgr",
+            name: "Managed Motors",
+            industry: "banking_support",
+            plan: "free",
+            status: "active",
+            role: "manager",
+            membership_status: "active",
+            created_at: "2026-12-06T00:00:00Z",
+            updated_at: "2026-12-06T00:00:00Z",
+          },
+        ]);
+      }
+      if (url.endsWith("/api/v1/org")) {
+        return jsonResponse({
+          id: "org-mgr",
+          name: "Managed Motors",
+          industry: "banking_support",
+          plan: "free",
+          status: "active",
+          role: "manager",
+          created_at: "2026-12-06T00:00:00Z",
+          updated_at: "2026-12-06T00:00:00Z",
+        });
+      }
+      if (url.endsWith("/api/v1/industry-templates")) {
+        return jsonResponse([
+          {
+            id: "tpl-bank",
+            slug: "banking_support",
+            version: "1.0.0",
+            name: "Banking Support",
+            description: "Class B regulated banking FAQ template.",
+            support_class: "class_b",
+            schema_version: "2026-01",
+            intent_count: 2,
+            product_field_count: 3,
+            compliance_notice: "Class E regulated banking notice.",
+          },
+        ]);
+      }
+      if (url.endsWith("/api/v1/org/template")) {
+        const schema = {
+          type: "object",
+          properties: { product_category: { type: "string", title: "Product Category" } },
+          required: ["product_category"],
+        };
+        const def = {
+          schema_version: "2026-01",
+          slug: "banking_support",
+          version: "1.0.0",
+          name: "Banking Support",
+          description: "Class B regulated banking FAQ template.",
+          support_class: "class_b",
+          compliance_notice: "Class E regulated banking notice.",
+          intents: [],
+          product_schema: schema,
+          entity_types: [],
+          pipeline_stages: [],
+          disclaimers: [
+            {
+              code: "no_financial_advice",
+              severity: "compliance",
+              text: "General informational response only; not financial advice.",
+            },
+          ],
+        };
+        return jsonResponse({
+          org_id: "org-mgr",
+          template_slug: "banking_support",
+          template_version: "1.0.0",
+          latest_available_version: "1.0.0",
+          upgrade_available: false,
+          template_snapshot: def,
+          effective_template: def,
+          effective_product_schema: schema,
+          custom_overrides: {},
+          updated_at: "2026-12-06T00:00:00Z",
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    window.history.pushState({}, "", "/settings/org");
+    render(<App />);
+
+    expect(
+      await screen.findByText(/General informational response only; not financial advice\./i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/only owners or admins can apply or upgrade industry templates\./i),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Industry template selector")).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /Apply industry template/i })).not.toBeInTheDocument();
+  });
 });
