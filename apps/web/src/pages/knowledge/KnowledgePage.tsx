@@ -1,6 +1,6 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw, Search, Trash2, UploadCloud } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   deleteKnowledgeDocument,
   getJobStatus,
@@ -31,6 +31,24 @@ const STATUS_BADGE: Record<string, "success" | "warning" | "neutral"> = {
   failed: "warning",
 };
 
+const ALLOWED_KB_EXTENSIONS = [".pdf", ".txt", ".docx", ".csv"];
+const MAX_KB_BYTES = 10 * 1024 * 1024;
+
+function validateKnowledgeFile(file: File): string | null {
+  const lower = file.name.trim().toLowerCase();
+  const hasAllowedExt = ALLOWED_KB_EXTENSIONS.some((ext) => lower.endsWith(ext));
+  if (!hasAllowedExt) {
+    return `Unsupported file type for "${file.name}". Allowed formats: PDF, TXT, DOCX, CSV.`;
+  }
+  if (file.size <= 0) {
+    return `"${file.name}" is empty (0 bytes) and cannot be indexed.`;
+  }
+  if (file.size > MAX_KB_BYTES) {
+    return `"${file.name}" exceeds the 10 MB upload limit.`;
+  }
+  return null;
+}
+
 export function KnowledgePage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
@@ -41,21 +59,39 @@ export function KnowledgePage() {
     queryKey: ["org", orgId, "knowledge", "documents"],
     queryFn: listKnowledgeDocuments,
     enabled: Boolean(orgId),
+    refetchInterval: (query) => {
+      const hasInFlight = (query.state.data ?? []).some(
+        (doc) => doc.status === "pending" || doc.status === "processing",
+      );
+      return hasInFlight ? 1500 : false;
+    },
   });
 
   const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
   const [confirmDeleteDoc, setConfirmDeleteDoc] = useState<KnowledgeDocumentOut | null>(null);
-  const [activeJobId, setActiveJobId] = useState<string | null>(null);
+  const [activeJobIds, setActiveJobIds] = useState<string[]>([]);
 
+  const [targetDocumentId, setTargetDocumentId] = useState<string>("");
   const [title, setTitle] = useState("");
   const [kind, setKind] = useState<KnowledgeKind>("faq");
   const [language, setLanguage] = useState("en");
   const [pickedFile, setPickedFile] = useState<File | null>(null);
+  const [uploadValidationError, setUploadValidationError] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [searchKind, setSearchKind] = useState<string>("");
   const [searchResult, setSearchResult] = useState<KnowledgeSearchOut | null>(null);
+
+  useEffect(() => {
+    setSelectedDocId(null);
+    setConfirmDeleteDoc(null);
+    setActiveJobIds([]);
+    setTargetDocumentId("");
+    setPickedFile(null);
+    setUploadValidationError(null);
+    setSearchResult(null);
+  }, [orgId]);
 
   const detailQuery = useQuery({
     queryKey: ["org", orgId, "knowledge", "detail", selectedDocId],
@@ -63,37 +99,68 @@ export function KnowledgePage() {
     enabled: Boolean(orgId && selectedDocId),
   });
 
-  const jobQuery = useQuery({
-    queryKey: ["org", orgId, "jobs", activeJobId],
-    queryFn: () => getJobStatus(activeJobId ?? ""),
-    enabled: Boolean(orgId && activeJobId),
-    refetchInterval: (query) => {
-      const state = query.state.data?.state;
-      if (state === "succeeded" || state === "failed" || state === "dead_letter") {
-        return false;
-      }
-      return 1200;
-    },
+  const jobQueries = useQueries({
+    queries: activeJobIds.map((jobId) => ({
+      queryKey: ["org", orgId, "jobs", jobId],
+      queryFn: () => getJobStatus(jobId),
+      enabled: Boolean(orgId && jobId),
+      refetchInterval: (query: { state: { data?: { state?: string } } }) => {
+        const state = query.state.data?.state;
+        if (state === "succeeded" || state === "failed" || state === "dead_letter") {
+          return false;
+        }
+        return 1200;
+      },
+    })),
   });
 
+  const terminalJobsKey = useMemo(
+    () =>
+      jobQueries
+        .map((q) => (q.data ? `${q.data.id}:${q.data.state}` : ""))
+        .filter((item) =>
+          item.endsWith(":succeeded") ||
+          item.endsWith(":failed") ||
+          item.endsWith(":dead_letter"),
+        )
+        .join("|"),
+    [jobQueries],
+  );
+
   useEffect(() => {
-    const state = jobQuery.data?.state;
-    if (state === "succeeded" || state === "failed" || state === "dead_letter") {
+    if (terminalJobsKey) {
       void queryClient.invalidateQueries({ queryKey: ["org", orgId, "knowledge"] });
     }
-  }, [jobQuery.data?.state, orgId, queryClient]);
+  }, [terminalJobsKey, orgId, queryClient]);
+
+  const handleFileSelection = (file: File | null) => {
+    if (!file) {
+      setPickedFile(null);
+      setUploadValidationError(null);
+      return;
+    }
+    const validationErr = validateKnowledgeFile(file);
+    if (validationErr) {
+      setPickedFile(null);
+      setUploadValidationError(validationErr);
+      return;
+    }
+    setUploadValidationError(null);
+    setPickedFile(file);
+    if (!title) {
+      setTitle(file.name.replace(/\.[^.]+$/, ""));
+    }
+  };
 
   const uploadMutation = useMutation({
     mutationFn: uploadKnowledgeDocument,
     onSuccess: async (res) => {
       setTitle("");
       setPickedFile(null);
+      setTargetDocumentId("");
+      setUploadValidationError(null);
       setSelectedDocId(res.document.id);
-      if (res.job.state === "queued" || res.job.state === "running") {
-        setActiveJobId(res.job.id);
-      } else {
-        setActiveJobId(null);
-      }
+      setActiveJobIds((prev) => (prev.includes(res.job.id) ? prev : [...prev, res.job.id]));
       await queryClient.invalidateQueries({ queryKey: ["org", orgId, "knowledge"] });
     },
   });
@@ -101,7 +168,7 @@ export function KnowledgePage() {
   const reindexMutation = useMutation({
     mutationFn: reindexKnowledgeDocument,
     onSuccess: async (job) => {
-      setActiveJobId(job.id);
+      setActiveJobIds((prev) => (prev.includes(job.id) ? prev : [...prev, job.id]));
       await queryClient.invalidateQueries({ queryKey: ["org", orgId, "knowledge"] });
     },
   });
@@ -148,22 +215,40 @@ export function KnowledgePage() {
         <section className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
           <h2 className="text-base font-semibold text-slate-900">Upload Knowledge Document</h2>
           {uploadMutation.error ? <Alert error={uploadMutation.error} /> : null}
-          {jobQuery.data ? (
-            <Alert
-              variant={
-                jobQuery.data.state === "failed" || jobQuery.data.state === "dead_letter"
-                  ? "error"
-                  : jobQuery.data.state === "succeeded"
-                    ? "success"
-                    : "info"
-              }
-              title={`Indexing job: ${jobQuery.data.state}`}
-            >
-              {jobQuery.data.last_error
-                ? jobQuery.data.last_error
-                : `Attempts: ${jobQuery.data.attempts}/${jobQuery.data.max_attempts}`}
+          {uploadValidationError ? (
+            <Alert variant="error" title="Invalid document file">
+              {uploadValidationError}
             </Alert>
           ) : null}
+          <div aria-live="polite" className="space-y-2">
+            {jobQueries.map((q, idx) => {
+              const job = q.data;
+              const jid = activeJobIds[idx] ?? String(idx);
+              if (q.error) {
+                return <Alert key={jid} error={q.error} onRetry={() => void q.refetch()} />;
+              }
+              if (!job) {
+                return null;
+              }
+              return (
+                <Alert
+                  key={job.id}
+                  variant={
+                    job.state === "failed" || job.state === "dead_letter"
+                      ? "error"
+                      : job.state === "succeeded"
+                        ? "success"
+                        : "info"
+                  }
+                  title={`Indexing job: ${job.state}`}
+                >
+                  {job.last_error
+                    ? job.last_error
+                    : `Attempts: ${job.attempts}/${job.max_attempts}`}
+                </Alert>
+              );
+            })}
+          </div>
 
           <div
             onDragOver={(e) => {
@@ -175,12 +260,7 @@ export function KnowledgePage() {
               e.preventDefault();
               setDragActive(false);
               const dropped = e.dataTransfer.files?.[0] ?? null;
-              if (dropped) {
-                setPickedFile(dropped);
-                if (!title) {
-                  setTitle(dropped.name.replace(/\.[^.]+$/, ""));
-                }
-              }
+              handleFileSelection(dropped);
             }}
             className={`rounded-xl border-2 border-dashed p-5 text-center transition ${
               dragActive ? "border-indigo-500 bg-indigo-50/70" : "border-slate-300 bg-slate-50"
@@ -198,14 +278,50 @@ export function KnowledgePage() {
               accept=".pdf,.txt,.docx,.csv"
               className="mt-3 text-xs text-slate-700"
               onChange={(e) => {
-                const f = e.target.files?.[0] ?? null;
-                setPickedFile(f);
-                if (f && !title) {
-                  setTitle(f.name.replace(/\.[^.]+$/, ""));
-                }
+                handleFileSelection(e.target.files?.[0] ?? null);
               }}
             />
           </div>
+
+          {docsQuery.data?.length ? (
+            <div>
+              <label
+                htmlFor="kb-upload-target-doc"
+                className="block text-sm font-medium text-slate-700 mb-1"
+              >
+                Upload Mode (Optional New Version)
+              </label>
+              <select
+                id="kb-upload-target-doc"
+                value={targetDocumentId}
+                onChange={(e) => {
+                  const chosenId = e.target.value;
+                  setTargetDocumentId(chosenId);
+                  const existing = docsQuery.data?.find((d) => d.id === chosenId);
+                  if (existing) {
+                    setTitle(existing.title);
+                    if (
+                      existing.kind === "faq" ||
+                      existing.kind === "policy" ||
+                      existing.kind === "catalog" ||
+                      existing.kind === "manual"
+                    ) {
+                      setKind(existing.kind);
+                    }
+                    setLanguage(existing.language);
+                  }
+                }}
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+              >
+                <option value="">Create new document</option>
+                {docsQuery.data.map((doc) => (
+                  <option key={doc.id} value={doc.id}>
+                    New version of: {doc.title} ({doc.kind})
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
 
           <div className="grid gap-3 sm:grid-cols-4 items-end">
             <Input
@@ -239,14 +355,20 @@ export function KnowledgePage() {
             />
             <Button
               type="button"
-              disabled={!pickedFile || title.trim().length < 2 || uploadMutation.isPending}
+              disabled={
+                !pickedFile ||
+                Boolean(uploadValidationError) ||
+                title.trim().length < 2 ||
+                uploadMutation.isPending
+              }
               onClick={() => {
-                if (pickedFile) {
+                if (pickedFile && !uploadValidationError) {
                   uploadMutation.mutate({
                     file: pickedFile,
                     title: title.trim(),
                     kind,
                     language: language.trim() || "en",
+                    documentId: targetDocumentId || undefined,
                   });
                 }
               }}
@@ -336,28 +458,36 @@ export function KnowledgePage() {
             </ul>
           )}
 
-          {selectedDocId && detailQuery.data ? (
+          {selectedDocId ? (
             <div className="border-t border-slate-200 pt-4 space-y-2">
-              <h3 className="text-sm font-semibold text-slate-900">
-                Version History — {detailQuery.data.document.title}
-              </h3>
-              <ul className="space-y-1.5 text-xs">
-                {detailQuery.data.versions.map((ver) => (
-                  <li
-                    key={ver.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-200 bg-slate-50 px-3 py-2"
-                  >
-                    <span>
-                      v{ver.version_number} • {ver.chunk_count} chunks
-                      {ver.page_count ? ` • ${ver.page_count} pages` : ""}
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      {ver.is_active ? <Badge tone="success">Active</Badge> : null}
-                      <Badge tone={STATUS_BADGE[ver.status] ?? "neutral"}>{ver.status}</Badge>
-                    </div>
-                  </li>
-                ))}
-              </ul>
+              {detailQuery.isLoading ? (
+                <LoadingState label="Loading document versions..." />
+              ) : detailQuery.error ? (
+                <Alert error={detailQuery.error} onRetry={() => void detailQuery.refetch()} />
+              ) : detailQuery.data ? (
+                <>
+                  <h3 className="text-sm font-semibold text-slate-900">
+                    Version History — {detailQuery.data.document.title}
+                  </h3>
+                  <ul className="space-y-1.5 text-xs">
+                    {detailQuery.data.versions.map((ver) => (
+                      <li
+                        key={ver.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-200 bg-slate-50 px-3 py-2"
+                      >
+                        <span>
+                          v{ver.version_number} • {ver.chunk_count} chunks
+                          {ver.page_count ? ` • ${ver.page_count} pages` : ""}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          {ver.is_active ? <Badge tone="success">Active</Badge> : null}
+                          <Badge tone={STATUS_BADGE[ver.status] ?? "neutral"}>{ver.status}</Badge>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : null}
             </div>
           ) : null}
         </section>

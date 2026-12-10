@@ -8,7 +8,11 @@ import { EmptyState, LoadingState } from "../components/ui/LoadingState";
 import { useAuth } from "../features/auth/auth-context";
 import { hasPermission } from "../lib/permissions";
 
-const FUTURE_WORKFLOWS = [
+const FUTURE_WORKFLOWS: ReadonlyArray<{
+  name: string;
+  detail: string;
+  active?: boolean;
+}> = [
   {
     name: "Real-Time Sales Call Assistant",
     detail: "Live call capture, transcription, and coaching suggestions ship in M3.",
@@ -16,12 +20,13 @@ const FUTURE_WORKFLOWS = [
   {
     name: "Knowledge Base & Catalog Grounding",
     detail: "Hybrid pgvector RAG ingestion and products/offers catalogue are active in M2.",
+    active: true,
   },
   {
     name: "CRM Sync, Follow-Ups & Analytics",
     detail: "Pipeline updates, automated call summaries, and team KPIs ship in M3–M4.",
   },
-] as const;
+];
 
 export function DashboardPage() {
   const { user } = useAuth();
@@ -153,7 +158,9 @@ export function DashboardPage() {
             <div key={card.name} className="rounded-xl border border-slate-200 bg-white p-5">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-sm font-semibold text-slate-900">{card.name}</h3>
-                <Badge tone="muted">Not yet available</Badge>
+                <Badge tone={card.active ? "success" : "muted"}>
+                  {card.active ? "Active in M2" : "Not yet available"}
+                </Badge>
               </div>
               <p className="mt-2 text-xs leading-relaxed text-slate-600">{card.detail}</p>
             </div>

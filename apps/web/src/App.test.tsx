@@ -131,6 +131,7 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
 
     await screen.findByText(/Email address verified\./i);
     expect(screen.getAllByText("alex@convora.ai").length).toBeGreaterThan(0);
+    expect(screen.getByText("Active in M2")).toBeInTheDocument();
 
     const orgSelect = await screen.findByLabelText("Active organization");
     await user.selectOptions(orgSelect, "org-2");
@@ -1239,9 +1240,11 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
     });
   });
 
-  it("uploads docs, polls job, tests hybrid retrieval with XSS escaping & confirms delete (CNV-021 / F-05 / F-07)", async () => {
-    const user = userEvent.setup();
+  it("uploads docs, validates files, polls multi-version jobs, tests retrieval & confirms delete (CNV-021 / F-05 / F-07)", async () => {
+    const user = userEvent.setup({ applyAccept: false });
     const docs: Record<string, unknown>[] = [];
+    const uploadedDocIds: Array<string | null> = [];
+    let detailShouldFail = false;
     let deletedDocId = "";
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -1278,6 +1281,10 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
         return jsonResponse(docs);
       }
       if (url.endsWith("/api/v1/knowledge/documents") && method === "POST") {
+        const form = init?.body as FormData | undefined;
+        const targetDocId = form?.get("document_id");
+        uploadedDocIds.push(typeof targetDocId === "string" ? targetDocId : null);
+        const versionNum = uploadedDocIds.length;
         const doc = {
           id: "doc-kb-1",
           org_id: "org-kb",
@@ -1285,20 +1292,24 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
           kind: "faq",
           language: "en",
           branch_id: null,
-          active_version_id: "ver-kb-1",
+          active_version_id: `ver-kb-${versionNum}`,
           status: "pending",
           failure_reason: null,
           warning_flags: ["prompt_injection_suspected"],
           created_at: "2026-12-10T00:00:00Z",
           updated_at: "2026-12-10T00:00:00Z",
         };
-        docs.push(doc);
+        if (docs.length === 0) {
+          docs.push(doc);
+        } else {
+          docs[0] = doc;
+        }
         return jsonResponse(
           {
             document: doc,
             version: {
-              id: "ver-kb-1",
-              version_number: 1,
+              id: `ver-kb-${versionNum}`,
+              version_number: versionNum,
               status: "pending",
               is_active: false,
               failure_reason: null,
@@ -1309,11 +1320,11 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
               activated_at: null,
             },
             job: {
-              id: "job-kb-1",
+              id: `job-kb-${versionNum}`,
               org_id: "org-kb",
               job_type: "knowledge.ingest_version",
               resource_type: "document_version",
-              resource_id: "ver-kb-1",
+              resource_id: `ver-kb-${versionNum}`,
               state: "queued",
               attempts: 0,
               max_attempts: 3,
@@ -1327,12 +1338,13 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
           201,
         );
       }
-      if (url.endsWith("/api/v1/jobs/job-kb-1") && method === "GET") {
+      if (url.includes("/api/v1/jobs/job-kb-") && method === "GET") {
         if (docs[0]) {
           docs[0].status = "indexed";
         }
+        const jobId = url.split("/").pop() ?? "job-kb-1";
         return jsonResponse({
-          id: "job-kb-1",
+          id: jobId,
           org_id: "org-kb",
           job_type: "knowledge.ingest_version",
           resource_type: "document_version",
@@ -1347,6 +1359,9 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
         });
       }
       if (url.endsWith("/api/v1/knowledge/documents/doc-kb-1") && method === "GET") {
+        if (detailShouldFail) {
+          return jsonResponse({ detail: "Temporary detail read outage" }, 503);
+        }
         return jsonResponse({
           document: docs[0],
           versions: [
@@ -1354,7 +1369,7 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
               id: "ver-kb-1",
               version_number: 1,
               status: "indexed",
-              is_active: true,
+              is_active: uploadedDocIds.length < 2,
               failure_reason: null,
               warning_flags: ["prompt_injection_suspected"],
               page_count: 2,
@@ -1362,6 +1377,22 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
               created_at: "2026-12-10T00:00:00Z",
               activated_at: "2026-12-10T00:00:01Z",
             },
+            ...(uploadedDocIds.length >= 2
+              ? [
+                  {
+                    id: "ver-kb-2",
+                    version_number: 2,
+                    status: "indexed",
+                    is_active: true,
+                    failure_reason: null,
+                    warning_flags: [],
+                    page_count: 2,
+                    chunk_count: 4,
+                    created_at: "2026-12-10T00:01:00Z",
+                    activated_at: "2026-12-10T00:01:01Z",
+                  },
+                ]
+              : []),
           ],
         });
       }
@@ -1418,6 +1449,13 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
     const { container } = render(<App />);
 
     await screen.findByRole("heading", { name: /Knowledge Base/i });
+
+    // Unsupported extension is rejected client-side before upload.
+    const badFile = new File(["MZ"], "malware.exe", { type: "application/x-msdownload" });
+    await user.upload(screen.getByLabelText("Knowledge document file"), badFile);
+    expect(await screen.findByText(/Unsupported file type for "malware\.exe"/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Upload & Index/i })).toBeDisabled();
+
     const file = new File(["Warranty rules"], "service.docx", {
       type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     });
@@ -1426,6 +1464,20 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
 
     await screen.findByText(/Indexing job: succeeded/i);
     await screen.findByText(/3 chunks/i);
+
+    // Upload new version of existing document via optional selector and recover transient detail error.
+    detailShouldFail = true;
+    await user.selectOptions(screen.getByLabelText(/Upload Mode/i), "doc-kb-1");
+    const v2File = new File(["Updated warranty v2"], "service_v2.csv", { type: "text/csv" });
+    await user.upload(screen.getByLabelText("Knowledge document file"), v2File);
+    await user.click(screen.getByRole("button", { name: /Upload & Index/i }));
+    await waitFor(() => {
+      expect(uploadedDocIds).toEqual([null, "doc-kb-1"]);
+    });
+    const retryBtn = await screen.findByRole("button", { name: /Retry/i });
+    detailShouldFail = false;
+    await user.click(retryBtn);
+    await screen.findByText(/4 chunks/i);
 
     await user.type(screen.getByLabelText("Test Question / Query"), "warranty coverage");
     await user.click(screen.getByRole("button", { name: /Test Retrieval/i }));
