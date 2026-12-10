@@ -173,11 +173,13 @@ class SqlAiUsageRepository:
         default_token_limit: int,
         today: date,
         now: datetime,
+        for_update: bool = False,
     ) -> AiQuota:
         await set_tenant_context(self._session, org_id)
-        row = (
-            await self._session.execute(select(AiQuota).where(AiQuota.org_id == org_id))
-        ).scalar_one_or_none()
+        stmt = select(AiQuota).where(AiQuota.org_id == org_id)
+        if for_update:
+            stmt = stmt.with_for_update()
+        row = (await self._session.execute(stmt)).scalar_one_or_none()
         if row is None:
             row = AiQuota(
                 org_id=org_id,
@@ -213,11 +215,17 @@ class SqlAiUsageRepository:
             default_token_limit=default_token_limit,
             today=today,
             now=now,
+            for_update=True,
         )
         allowed = (
             row.requests_used_today < row.daily_request_limit
             and row.tokens_used_today < row.daily_token_limit
         )
+        if allowed:
+            # Atomically reserve the request slot under row lock to prevent concurrent bypass
+            row.requests_used_today += 1
+            row.updated_at = now
+            await self._session.flush()
         return allowed, _to_quota_record(row)
 
     async def record_usage(
@@ -246,9 +254,22 @@ class SqlAiUsageRepository:
                 default_token_limit=500_000,
                 today=today,
                 now=now,
+                for_update=True,
             )
-            quota_row.requests_used_today += 1
+            # Request slot was already atomically reserved in check_and_reserve_quota
             quota_row.tokens_used_today += max(0, prompt_tokens) + max(0, completion_tokens)
+            quota_row.updated_at = now
+        elif status == "escalated":
+            # Release the reserved request slot if both tiers and fallback declined the task
+            quota_row = await self._ensure_quota_row(
+                org_id=org_id,
+                default_request_limit=500,
+                default_token_limit=500_000,
+                today=today,
+                now=now,
+                for_update=True,
+            )
+            quota_row.requests_used_today = max(0, quota_row.requests_used_today - 1)
             quota_row.updated_at = now
 
         log_row = AiUsageLog(
@@ -276,6 +297,7 @@ class InMemoryAiUsageRepository:
 
     quotas: dict[uuid.UUID, AiQuotaRecord] = field(default_factory=dict)
     logs: list[AiUsageLogRecord] = field(default_factory=list)
+    _lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
 
     def set_quota(
         self,
@@ -304,33 +326,44 @@ class InMemoryAiUsageRepository:
         default_token_limit: int,
         now: datetime,
     ) -> tuple[bool, AiQuotaRecord]:
-        today = now.astimezone(UTC).date()
-        current = self.quotas.get(org_id)
-        if current is None:
-            current = AiQuotaRecord(
-                org_id=org_id,
-                daily_request_limit=default_request_limit,
-                daily_token_limit=default_token_limit,
-                requests_used_today=0,
-                tokens_used_today=0,
-                usage_date=today,
+        async with self._lock:
+            today = now.astimezone(UTC).date()
+            current = self.quotas.get(org_id)
+            if current is None:
+                current = AiQuotaRecord(
+                    org_id=org_id,
+                    daily_request_limit=default_request_limit,
+                    daily_token_limit=default_token_limit,
+                    requests_used_today=0,
+                    tokens_used_today=0,
+                    usage_date=today,
+                )
+                self.quotas[org_id] = current
+            elif current.usage_date != today:
+                current = AiQuotaRecord(
+                    org_id=org_id,
+                    daily_request_limit=current.daily_request_limit,
+                    daily_token_limit=current.daily_token_limit,
+                    requests_used_today=0,
+                    tokens_used_today=0,
+                    usage_date=today,
+                )
+                self.quotas[org_id] = current
+            allowed = (
+                current.requests_used_today < current.daily_request_limit
+                and current.tokens_used_today < current.daily_token_limit
             )
-            self.quotas[org_id] = current
-        elif current.usage_date != today:
-            current = AiQuotaRecord(
-                org_id=org_id,
-                daily_request_limit=current.daily_request_limit,
-                daily_token_limit=current.daily_token_limit,
-                requests_used_today=0,
-                tokens_used_today=0,
-                usage_date=today,
-            )
-            self.quotas[org_id] = current
-        allowed = (
-            current.requests_used_today < current.daily_request_limit
-            and current.tokens_used_today < current.daily_token_limit
-        )
-        return allowed, current
+            if allowed:
+                current = AiQuotaRecord(
+                    org_id=org_id,
+                    daily_request_limit=current.daily_request_limit,
+                    daily_token_limit=current.daily_token_limit,
+                    requests_used_today=current.requests_used_today + 1,
+                    tokens_used_today=current.tokens_used_today,
+                    usage_date=today,
+                )
+                self.quotas[org_id] = current
+            return allowed, current
 
     async def record_usage(
         self,
@@ -349,24 +382,29 @@ class InMemoryAiUsageRepository:
         now: datetime,
         consume_quota: bool,
     ) -> AiUsageLogRecord:
-        today = now.astimezone(UTC).date()
-        if consume_quota:
-            _, cur = await self.check_and_reserve_quota(
-                org_id=org_id,
-                default_request_limit=500,
-                default_token_limit=500_000,
-                now=now,
-            )
-            self.quotas[org_id] = AiQuotaRecord(
-                org_id=org_id,
-                daily_request_limit=cur.daily_request_limit,
-                daily_token_limit=cur.daily_token_limit,
-                requests_used_today=cur.requests_used_today + 1,
-                tokens_used_today=cur.tokens_used_today
-                + max(0, prompt_tokens)
-                + max(0, completion_tokens),
-                usage_date=today,
-            )
+        async with self._lock:
+            today = now.astimezone(UTC).date()
+            cur = self.quotas.get(org_id)
+            if consume_quota and cur is not None:
+                self.quotas[org_id] = AiQuotaRecord(
+                    org_id=org_id,
+                    daily_request_limit=cur.daily_request_limit,
+                    daily_token_limit=cur.daily_token_limit,
+                    requests_used_today=cur.requests_used_today,
+                    tokens_used_today=cur.tokens_used_today
+                    + max(0, prompt_tokens)
+                    + max(0, completion_tokens),
+                    usage_date=today,
+                )
+            elif status == "escalated" and not consume_quota and cur is not None:
+                self.quotas[org_id] = AiQuotaRecord(
+                    org_id=org_id,
+                    daily_request_limit=cur.daily_request_limit,
+                    daily_token_limit=cur.daily_token_limit,
+                    requests_used_today=max(0, cur.requests_used_today - 1),
+                    tokens_used_today=cur.tokens_used_today,
+                    usage_date=today,
+                )
         rec = AiUsageLogRecord(
             id=uuid.uuid4(),
             org_id=org_id,

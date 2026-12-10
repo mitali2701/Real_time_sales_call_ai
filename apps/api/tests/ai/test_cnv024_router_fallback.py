@@ -278,3 +278,56 @@ async def test_per_org_fair_scheduler_bounds_concurrency() -> None:
 
     await asyncio.gather(_work(org_a), _work(org_a), _work(org_b))
     assert max_seen_a == 1
+
+
+@pytest.mark.anyio
+async def test_def_m3_02_concurrent_requests_cannot_exceed_daily_quota() -> None:
+    """DEF-M3-02: Atomic quota reservation blocks concurrent requests from exceeding limit."""
+    usage = InMemoryAiUsageRepository()
+    org_id = uuid.uuid4()
+    now = datetime(2026, 4, 18, 12, 0, tzinfo=UTC)
+    usage.set_quota(
+        org_id=org_id,
+        daily_request_limit=2,
+        daily_token_limit=500_000,
+        usage_date=now.date(),
+    )
+
+    async def _slow_handler(req: LLMGenerateRequest) -> LLMGenerateResult:
+        await asyncio.sleep(0.03)
+        return LLMGenerateResult(
+            text='{"label":"positive","score":0.9}',
+            model=req.model,
+            digest="sha256:slow",
+            prompt_tokens=10,
+            completion_tokens=5,
+            latency_ms=30,
+        )
+
+    adapter = DeterministicStubLLMAdapter(handler=_slow_handler)
+    router = ModelRouter(
+        settings=Settings(app_env="test"),
+        primary_adapter=adapter,
+        usage_repo=usage,
+        clock=lambda: now,
+    )
+
+    outcomes = await asyncio.gather(
+        *[
+            router.execute(
+                org_id=org_id,
+                actor_user_id=None,
+                task_type="sentiment",
+                system_prompt="s",
+                user_prompt="u",
+            )
+            for _ in range(5)
+        ],
+        return_exceptions=True,
+    )
+    succeeded = [o for o in outcomes if not isinstance(o, Exception)]
+    denied = [o for o in outcomes if isinstance(o, QuotaExceededError)]
+    assert len(succeeded) == 2
+    assert len(denied) == 3
+    assert len(adapter.calls) == 2
+    assert usage.quotas[org_id].requests_used_today == 2
