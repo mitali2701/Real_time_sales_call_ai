@@ -13,8 +13,8 @@ from sqlalchemy.dialects import postgresql
 
 from app.core.models import VectorType
 
-revision: str = "0012_document_chunks_vectors_fts"
-down_revision: str | None = "0011_branches_and_retention_setup"
+revision: str = "0012_chunks_vectors_fts"
+down_revision: str | None = "0011_branches_retention"
 branch_labels: str | tuple[str, ...] | None = None
 depends_on: str | tuple[str, ...] | None = None
 
