@@ -399,3 +399,88 @@ class MfaCredential(Base):
         server_default=func.now(),
         onupdate=func.now(),
     )
+
+
+class IndustryTemplate(Base):
+    """Global versioned industry template catalogue (Blueprint Section 10.1 & 11.3)."""
+
+    __tablename__ = "industry_templates"
+    __table_args__ = (
+        UniqueConstraint("slug", "version", name="uq_industry_templates_slug_version"),
+        CheckConstraint("support_class IN ('class_a', 'class_b')", name="support_class_valid"),
+        Index("ix_industry_templates_slug_active", "slug", "is_active"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    slug: Mapped[str] = mapped_column(String(64), nullable=False)
+    version: Mapped[str] = mapped_column(String(32), nullable=False)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    support_class: Mapped[str] = mapped_column(String(16), nullable=False)
+    schema_version: Mapped[str] = mapped_column(
+        String(32), nullable=False, server_default=text("'2026-01'")
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
+    definition: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class OrganizationSettings(Base):
+    """Per-organization configuration, template snapshot, and overrides (Section 11.3)."""
+
+    __tablename__ = "organization_settings"
+    __table_args__ = (UniqueConstraint("org_id", name="uq_organization_settings_org_id"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    template_slug: Mapped[str] = mapped_column(
+        String(64), nullable=False, server_default=text("'general'")
+    )
+    template_version: Mapped[str] = mapped_column(
+        String(32), nullable=False, server_default=text("'1.0.0'")
+    )
+    template_snapshot: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
+    custom_overrides: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
+    business_profile: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
+    ai_settings: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{\"cloud_opt_in\": false}'::jsonb")
+    )
+    enabled_modules: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'[]'::jsonb")
+    )
+    setup_state: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{\"completed_steps\": []}'::jsonb")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )

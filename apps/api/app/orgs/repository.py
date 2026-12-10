@@ -282,7 +282,15 @@ class SqlOrgRepository:
             role_id=owner_role.id,
             status="active",
         )
+        from app.business.templates.repository import seed_default_org_settings_row
+
         await scoped_members.add_scoped(membership)
+        await seed_default_org_settings_row(
+            self._session,
+            org_id=org.id,
+            industry=industry,
+            now=now,
+        )
         return _to_org_record(org)
 
     async def list_user_organizations(self, user_id: uuid.UUID) -> list[UserOrgMembershipRecord]:

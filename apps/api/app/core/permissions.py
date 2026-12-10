@@ -187,6 +187,8 @@ USER_SESSION_ROUTES: Final[frozenset[tuple[str, str]]] = frozenset(
         ("POST", "/api/v1/me/mfa/disable"),
         ("GET", "/api/v1/orgs"),
         ("POST", "/api/v1/orgs"),
+        ("GET", "/api/v1/industry-templates"),
+        ("GET", "/api/v1/industry-templates/{slug}"),
     }
 )
 

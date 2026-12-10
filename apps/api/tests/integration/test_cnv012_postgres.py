@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import (
 
 from app.auth.email import ConsoleEmailSink
 from app.auth.security import PasswordService, hash_token
+from app.business.templates.repository import seed_default_org_settings_row
 from app.config import Settings
 from app.core.db import (
     Base,
@@ -188,6 +189,9 @@ def test_cnv012_postgres_catalogue_rls_and_pool_reset() -> None:
                         diff_summary={},
                     )
                 )
+                await seed_default_org_settings_row(
+                    s, org_id=org_a, industry="general", now=now
+                )
                 await s.flush()
 
                 await set_tenant_context(s, org_b)
@@ -221,6 +225,9 @@ def test_cnv012_postgres_catalogue_rls_and_pool_reset() -> None:
                         request_id="rls-seed-b",
                         diff_summary={},
                     )
+                )
+                await seed_default_org_settings_row(
+                    s, org_id=org_b, industry="car_showroom", now=now
                 )
                 await s.commit()
 

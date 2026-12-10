@@ -7,6 +7,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -16,6 +17,16 @@ from app.auth.mfa import MfaCredentialRecord, get_mfa_repository
 from app.auth.repository import AuditEventInput, SessionRecord, UserRecord
 from app.auth.router import get_auth_repository
 from app.auth.security import PasswordService
+from app.business.templates.catalogue import (
+    CANONICAL_TEMPLATES,
+    build_default_org_settings_payload,
+)
+from app.business.templates.repository import (
+    IndustryTemplateRecord,
+    OrgSettingsRecord,
+    _parse_semver,
+)
+from app.business.templates.router import get_template_repository
 from app.config import Settings
 from app.core.audit import (
     AuditRecord,
@@ -269,6 +280,7 @@ class InMemoryAuthRepository:
     invitations: dict[uuid.UUID, InvitationRecord] = field(default_factory=dict)
     sessions: dict[uuid.UUID, SessionRecord] = field(default_factory=dict)
     mfa_credentials: dict[uuid.UUID, MfaCredentialRecord] = field(default_factory=dict)
+    org_settings: dict[uuid.UUID, OrgSettingsRecord] = field(default_factory=dict)
     audit_logs: list[AuditEventInput] = field(default_factory=list)
     commits: int = 0
 
@@ -300,7 +312,23 @@ class InMemoryAuthRepository:
     ) -> tuple[uuid.UUID, uuid.UUID]:
         org_id = uuid.uuid4()
         user_id = uuid.uuid4()
+        now = datetime.now(UTC)
         self.orgs[org_id] = InMemoryOrg(id=org_id, name=org_name, industry=industry)
+        defaults = build_default_org_settings_payload(industry)
+        self.org_settings[org_id] = OrgSettingsRecord(
+            id=uuid.uuid4(),
+            org_id=org_id,
+            template_slug=defaults["template_slug"],
+            template_version=defaults["template_version"],
+            template_snapshot=defaults["template_snapshot"],
+            custom_overrides={},
+            business_profile={},
+            ai_settings={"cloud_opt_in": False},
+            enabled_modules=[],
+            setup_state={"completed_steps": []},
+            created_at=now,
+            updated_at=now,
+        )
         self.users[user_id] = UserRecord(
             id=user_id,
             email=email,
@@ -519,6 +547,21 @@ class InMemoryOrgRepository:
                 created_at=now,
                 updated_at=now,
             )
+        )
+        defaults = build_default_org_settings_payload(industry)
+        self._auth.org_settings[org.id] = OrgSettingsRecord(
+            id=uuid.uuid4(),
+            org_id=org.id,
+            template_slug=defaults["template_slug"],
+            template_version=defaults["template_version"],
+            template_snapshot=defaults["template_snapshot"],
+            custom_overrides={},
+            business_profile={},
+            ai_settings={"cloud_opt_in": False},
+            enabled_modules=[],
+            setup_state={"completed_steps": []},
+            created_at=now,
+            updated_at=now,
         )
         return OrgRecord(
             id=org.id,
@@ -1058,6 +1101,160 @@ class InMemoryMfaRepository:
             self._auth.sessions[session_id] = replace(sess, mfa_verified_at=now, last_seen_at=now)
 
 
+class InMemoryTemplateRepository:
+    """In-memory TemplateRepository double seeded with all 10 canonical templates."""
+
+    def __init__(self, auth_repo: InMemoryAuthRepository) -> None:
+        self._auth = auth_repo
+        now = datetime.now(UTC)
+        self.templates: dict[tuple[str, str], IndustryTemplateRecord] = {}
+        for tpl in CANONICAL_TEMPLATES:
+            self.templates[(tpl.slug, tpl.version)] = IndustryTemplateRecord(
+                id=uuid.uuid4(),
+                slug=tpl.slug,
+                version=tpl.version,
+                name=tpl.name,
+                description=tpl.description,
+                support_class=tpl.support_class,
+                schema_version=tpl.schema_version,
+                is_active=True,
+                definition=tpl.model_dump(mode="json", by_alias=True),
+                created_at=now,
+                updated_at=now,
+            )
+
+    async def list_active_templates(self) -> list[IndustryTemplateRecord]:
+        latest_by_slug: dict[str, IndustryTemplateRecord] = {}
+        for row in self.templates.values():
+            if not row.is_active:
+                continue
+            current = latest_by_slug.get(row.slug)
+            if current is None or _parse_semver(row.version) > _parse_semver(current.version):
+                latest_by_slug[row.slug] = row
+        order_index = {tpl.slug: idx for idx, tpl in enumerate(CANONICAL_TEMPLATES)}
+        return sorted(
+            latest_by_slug.values(),
+            key=lambda item: (order_index.get(item.slug, 999), item.slug),
+        )
+
+    async def get_template(
+        self, slug: str, version: str | None = None
+    ) -> IndustryTemplateRecord | None:
+        cleaned = slug.strip().lower()
+        matches = [
+            row
+            for row in self.templates.values()
+            if row.slug == cleaned
+            and row.is_active
+            and (version is None or row.version == version.strip())
+        ]
+        if not matches:
+            return None
+        return max(matches, key=lambda r: _parse_semver(r.version))
+
+    async def upsert_template(
+        self,
+        *,
+        slug: str,
+        version: str,
+        name: str,
+        description: str,
+        support_class: str,
+        schema_version: str,
+        definition: dict[str, Any],
+        now: datetime,
+    ) -> IndustryTemplateRecord:
+        existing = self.templates.get((slug, version))
+        rec = IndustryTemplateRecord(
+            id=existing.id if existing is not None else uuid.uuid4(),
+            slug=slug,
+            version=version,
+            name=name,
+            description=description,
+            support_class=support_class,
+            schema_version=schema_version,
+            is_active=True,
+            definition=dict(definition),
+            created_at=existing.created_at if existing is not None else now,
+            updated_at=now,
+        )
+        self.templates[(slug, version)] = rec
+        return rec
+
+    async def get_org_settings(self, org_id: uuid.UUID) -> OrgSettingsRecord | None:
+        return self._auth.org_settings.get(org_id)
+
+    async def ensure_org_settings(
+        self, *, org_id: uuid.UUID, default_industry: str, now: datetime
+    ) -> OrgSettingsRecord:
+        existing = self._auth.org_settings.get(org_id)
+        if existing is not None:
+            return existing
+        defaults = build_default_org_settings_payload(default_industry)
+        created = OrgSettingsRecord(
+            id=uuid.uuid4(),
+            org_id=org_id,
+            template_slug=defaults["template_slug"],
+            template_version=defaults["template_version"],
+            template_snapshot=defaults["template_snapshot"],
+            custom_overrides={},
+            business_profile={},
+            ai_settings={"cloud_opt_in": False},
+            enabled_modules=[],
+            setup_state={"completed_steps": []},
+            created_at=now,
+            updated_at=now,
+        )
+        self._auth.org_settings[org_id] = created
+        return created
+
+    async def update_org_template_snapshot(
+        self,
+        *,
+        org_id: uuid.UUID,
+        template_slug: str,
+        template_version: str,
+        template_snapshot: dict[str, Any],
+        custom_overrides: dict[str, Any],
+        now: datetime,
+    ) -> OrgSettingsRecord:
+        existing = self._auth.org_settings.get(org_id)
+        updated = OrgSettingsRecord(
+            id=existing.id if existing is not None else uuid.uuid4(),
+            org_id=org_id,
+            template_slug=template_slug,
+            template_version=template_version,
+            template_snapshot=dict(template_snapshot),
+            custom_overrides=dict(custom_overrides),
+            business_profile=dict(existing.business_profile) if existing is not None else {},
+            ai_settings=(
+                dict(existing.ai_settings)
+                if existing is not None
+                else {"cloud_opt_in": False}
+            ),
+            enabled_modules=list(existing.enabled_modules) if existing is not None else [],
+            setup_state=(
+                dict(existing.setup_state)
+                if existing is not None
+                else {"completed_steps": []}
+            ),
+            created_at=existing.created_at if existing is not None else now,
+            updated_at=now,
+        )
+        self._auth.org_settings[org_id] = updated
+        org = self._auth.orgs.get(org_id)
+        if org is not None:
+            org.industry = template_slug
+            org.updated_at = now
+        return updated
+
+    async def record_audit_event(self, event: AuditEventInput) -> None:
+        self._auth.audit_logs.append(event)
+
+    async def commit(self) -> None:
+        self._auth.commits += 1
+
+
 @dataclass
 class StubClock:
     """Mutable UTC test clock avoiding flaky real-time sleeps in rate-limit tests."""
@@ -1089,6 +1286,7 @@ class AuthTestHarness:
     org_repo: InMemoryOrgRepository
     audit_repo: InMemoryAuditRepository
     mfa_repo: InMemoryMfaRepository
+    template_repo: InMemoryTemplateRepository
 
     def new_client(self, *, cookies: dict[str, str] | None = None) -> TestClient:
         """Create a separate HTTPS TestClient sharing app state and repos cleanly."""
@@ -1118,6 +1316,7 @@ def auth_harness() -> AuthTestHarness:
     org_repo = InMemoryOrgRepository(repo)
     audit_repo = InMemoryAuditRepository(repo)
     mfa_repo = InMemoryMfaRepository(repo)
+    template_repo = InMemoryTemplateRepository(repo)
     rate_limits = InMemoryRateLimitBackend()
     email_sink = ConsoleEmailSink()
     password_service = PasswordService(time_cost=2, memory_cost=19456, parallelism=1)
@@ -1132,6 +1331,7 @@ def auth_harness() -> AuthTestHarness:
     app.dependency_overrides[get_org_repository] = lambda: org_repo
     app.dependency_overrides[get_audit_repository] = lambda: audit_repo
     app.dependency_overrides[get_mfa_repository] = lambda: mfa_repo
+    app.dependency_overrides[get_template_repository] = lambda: template_repo
     app.dependency_overrides[get_rate_limit_backend] = lambda: rate_limits
 
     client = TestClient(app, base_url="https://testserver")
@@ -1141,6 +1341,7 @@ def auth_harness() -> AuthTestHarness:
         org_repo=org_repo,
         audit_repo=audit_repo,
         mfa_repo=mfa_repo,
+        template_repo=template_repo,
         rate_limits=rate_limits,
         email_sink=email_sink,
         settings=settings,

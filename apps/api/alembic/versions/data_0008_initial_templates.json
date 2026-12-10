@@ -1,0 +1,2261 @@
+[
+  {
+    "compliance_notice": null,
+    "description": "Default multi-industry sales and support template with flexible owner-defined offerings, baseline grounding rules, and standard lead/ticket lifecycle.",
+    "disclaimers": [
+      {
+        "code": "pricing_subject_to_catalogue",
+        "severity": "info",
+        "text": "Quoted prices and terms are governed by active organization records."
+      }
+    ],
+    "entity_types": [
+      {
+        "description": "Stated customer budget or spend range.",
+        "label": "Budget",
+        "name": "budget",
+        "required_for_summary": true,
+        "value_type": "currency"
+      },
+      {
+        "description": "Core business or customer requirement.",
+        "label": "Primary Need",
+        "name": "requirement",
+        "required_for_summary": true,
+        "value_type": "string"
+      },
+      {
+        "description": "Expected purchase or resolution timeframe.",
+        "label": "Target Timeline",
+        "name": "timeline",
+        "required_for_summary": false,
+        "value_type": "date"
+      }
+    ],
+    "escalation_rules": [
+      {
+        "code": "insufficient_grounding",
+        "handoff_message": "Connecting you with a specialist for an accurate answer.",
+        "priority": "medium",
+        "target_role": "support",
+        "trigger": "Query falls below knowledge confidence threshold."
+      },
+      {
+        "code": "explicit_human_request",
+        "handoff_message": "Routing your request directly to an available team member.",
+        "priority": "high",
+        "target_role": "sales",
+        "trigger": "Customer asks to speak to a human representative."
+      }
+    ],
+    "intents": [
+      {
+        "category": "sales",
+        "code": "product_enquiry",
+        "description": "Customer asks about available products, services, or pricing.",
+        "label": "Product or Service Enquiry"
+      },
+      {
+        "category": "sales",
+        "code": "qualification",
+        "description": "Customer shares requirements, budget, or timeline.",
+        "label": "Requirement Qualification"
+      },
+      {
+        "category": "support",
+        "code": "support_issue",
+        "description": "Customer requests help, troubleshooting, or policy clarification.",
+        "label": "Customer Support Request"
+      },
+      {
+        "category": "general",
+        "code": "human_handoff",
+        "description": "Customer requests or triggers escalation to a human specialist.",
+        "label": "Human Escalation Request"
+      }
+    ],
+    "kb_structure": [
+      {
+        "description": "Approved answers for common customer enquiries.",
+        "kind": "faq",
+        "required": true,
+        "title": "General Offerings FAQ"
+      },
+      {
+        "description": "Refund, escalation, and SLA terms.",
+        "kind": "policy",
+        "required": true,
+        "title": "Service and Support Policy"
+      }
+    ],
+    "kpis": [
+      {
+        "aggregation": "count",
+        "key": "conversations_total",
+        "label": "Total Conversations",
+        "metric_id": "conversations_total",
+        "unit": "calls"
+      },
+      {
+        "aggregation": "count",
+        "key": "qualified_leads",
+        "label": "Qualified Leads",
+        "metric_id": "qualified_leads_total",
+        "unit": "leads"
+      },
+      {
+        "aggregation": "rate",
+        "key": "resolution_rate",
+        "label": "Support Resolution Rate",
+        "metric_id": "resolution_rate",
+        "unit": "%"
+      }
+    ],
+    "name": "General Sales and Customer Support",
+    "pipeline_stages": [
+      {
+        "key": "new",
+        "label": "New Enquiry",
+        "order": 1,
+        "terminal": false
+      },
+      {
+        "key": "qualified",
+        "label": "Qualified",
+        "order": 2,
+        "terminal": false
+      },
+      {
+        "key": "follow_up",
+        "label": "Follow-Up Scheduled",
+        "order": 3,
+        "terminal": false
+      },
+      {
+        "key": "won",
+        "label": "Converted",
+        "order": 4,
+        "terminal": true
+      },
+      {
+        "key": "closed_lost",
+        "label": "Closed",
+        "order": 5,
+        "terminal": true
+      }
+    ],
+    "product_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": true,
+      "properties": {
+        "availability": {
+          "description": "",
+          "enum": null,
+          "items_type": null,
+          "maxLength": null,
+          "maximum": null,
+          "minLength": null,
+          "minimum": null,
+          "title": "Availability",
+          "type": "string"
+        },
+        "category": {
+          "description": "",
+          "enum": null,
+          "items_type": null,
+          "maxLength": null,
+          "maximum": null,
+          "minLength": 2,
+          "minimum": null,
+          "title": "Category",
+          "type": "string"
+        },
+        "pricing_note": {
+          "description": "",
+          "enum": null,
+          "items_type": null,
+          "maxLength": null,
+          "maximum": null,
+          "minLength": null,
+          "minimum": null,
+          "title": "Pricing Note",
+          "type": "string"
+        },
+        "summary": {
+          "description": "",
+          "enum": null,
+          "items_type": null,
+          "maxLength": null,
+          "maximum": null,
+          "minLength": 4,
+          "minimum": null,
+          "title": "Summary",
+          "type": "string"
+        }
+      },
+      "required": [
+        "category",
+        "summary"
+      ],
+      "type": "object"
+    },
+    "prompt_fragments": {
+      "do_instructions": [
+        "Answer product and pricing questions strictly from verified catalogue entries.",
+        "Cite verified knowledge base sections for policy explanations."
+      ],
+      "do_not_instructions": [
+        "Never invent prices, discounts, warranties, or delivery commitments.",
+        "Never answer outside verified knowledge or catalogue records."
+      ],
+      "fallback_message": "I could not find verified information on that in our knowledge base. Let me connect you with our team to assist further.",
+      "terminology": [
+        "offering",
+        "policy",
+        "support team",
+        "follow-up"
+      ],
+      "tone": "Clear, helpful, and strictly grounded in verified organization records."
+    },
+    "qualification_rules": {
+      "minimum_score": 50,
+      "optional_fields": [
+        "budget",
+        "timeline"
+      ],
+      "required_fields": [
+        "requirement"
+      ]
+    },
+    "schema_version": "2026-01",
+    "sensitive_fields": [
+      {
+        "classification": "pii",
+        "field": "phone",
+        "note": "Customer phone number.",
+        "redact_in_logs": true
+      },
+      {
+        "classification": "pii",
+        "field": "email",
+        "note": "Customer email address.",
+        "redact_in_logs": true
+      }
+    ],
+    "slug": "general",
+    "support_class": "class_a",
+    "version": "1.0.0",
+    "workflow_presets": [
+      {
+        "action": "create_follow_up_task",
+        "key": "new_lead_follow_up",
+        "name": "Lead Follow-Up Task (Class B)",
+        "requires_approval": true,
+        "scope_class": "class_b",
+        "trigger": "lead.created"
+      }
+    ]
+  },
+  {
+    "compliance_notice": null,
+    "description": "Full Class A automotive retail template covering vehicle specifications, showroom branches, variant comparisons, warranty/offers knowledge, and test-drive enquiries.",
+    "disclaimers": [
+      {
+        "code": "no_unverified_offers",
+        "severity": "warning",
+        "text": "Ex-showroom prices exclude registration and insurance unless listed in an active offer. Delivery timelines require confirmation by showroom staff."
+      }
+    ],
+    "entity_types": [
+      {
+        "description": "Target on-road or ex-showroom budget.",
+        "label": "Vehicle Budget",
+        "name": "budget",
+        "required_for_summary": true,
+        "value_type": "currency"
+      },
+      {
+        "description": "Preferred powertrain (petrol, diesel, hybrid, EV).",
+        "label": "Fuel Preference",
+        "name": "fuel_preference",
+        "required_for_summary": false,
+        "value_type": "enum"
+      },
+      {
+        "description": "Manual or automatic preference.",
+        "label": "Transmission Preference",
+        "name": "transmission_preference",
+        "required_for_summary": false,
+        "value_type": "enum"
+      },
+      {
+        "description": "City or branch location for test drive.",
+        "label": "Preferred Showroom",
+        "name": "showroom_branch",
+        "required_for_summary": false,
+        "value_type": "location"
+      },
+      {
+        "description": "Requested date/time window for test drive.",
+        "label": "Preferred Test Drive Date",
+        "name": "test_drive_date",
+        "required_for_summary": false,
+        "value_type": "date"
+      }
+    ],
+    "escalation_rules": [
+      {
+        "code": "finance_or_exchange",
+        "handoff_message": "Transferring to a showroom finance and valuation specialist.",
+        "priority": "high",
+        "target_role": "sales",
+        "trigger": "Customer requests custom loan terms or used-car exchange valuation."
+      }
+    ],
+    "intents": [
+      {
+        "category": "sales",
+        "code": "vehicle_enquiry",
+        "description": "Customer asks about vehicle variants, fuel, seating, or features.",
+        "label": "Vehicle Specification Enquiry"
+      },
+      {
+        "category": "sales",
+        "code": "variant_comparison",
+        "description": "Customer compares models or trims against budget and usage.",
+        "label": "Variant Comparison"
+      },
+      {
+        "category": "booking",
+        "code": "test_drive_request",
+        "description": "Customer requests a showroom or doorstep test-drive booking.",
+        "label": "Test Drive Request"
+      },
+      {
+        "category": "support",
+        "code": "service_warranty",
+        "description": "Customer asks about service intervals, warranty, or roadside care.",
+        "label": "Warranty and Service Enquiry"
+      },
+      {
+        "category": "sales",
+        "code": "finance_escalation",
+        "description": "Customer requests custom financing or exchange evaluation.",
+        "label": "Finance and Trade-In Handoff"
+      }
+    ],
+    "kb_structure": [
+      {
+        "description": "Official brochures and trim comparisons.",
+        "kind": "catalog",
+        "required": true,
+        "title": "Model Brochures and Variant Sheets"
+      },
+      {
+        "description": "Verified dealership service policies and active offers.",
+        "kind": "policy",
+        "required": true,
+        "title": "Warranty, Service and Offer Terms"
+      }
+    ],
+    "kpis": [
+      {
+        "aggregation": "count",
+        "key": "enquiries_total",
+        "label": "Showroom Enquiries",
+        "metric_id": "conversations_total",
+        "unit": "calls"
+      },
+      {
+        "aggregation": "count",
+        "key": "test_drive_requests",
+        "label": "Test-Drive Requests",
+        "metric_id": "booking_requests_total",
+        "unit": "requests"
+      },
+      {
+        "aggregation": "count",
+        "key": "qualified_leads",
+        "label": "Qualified Car Leads",
+        "metric_id": "qualified_leads_total",
+        "unit": "leads"
+      }
+    ],
+    "name": "Automotive and Car Showrooms",
+    "pipeline_stages": [
+      {
+        "key": "enquiry",
+        "label": "Enquiry",
+        "order": 1,
+        "terminal": false
+      },
+      {
+        "key": "shortlisted",
+        "label": "Model Shortlisted",
+        "order": 2,
+        "terminal": false
+      },
+      {
+        "key": "test_drive",
+        "label": "Test Drive Scheduled",
+        "order": 3,
+        "terminal": false
+      },
+      {
+        "key": "quotation",
+        "label": "Quotation Shared",
+        "order": 4,
+        "terminal": false
+      },
+      {
+        "key": "booked",
+        "label": "Vehicle Booked",
+        "order": 5,
+        "terminal": true
+      }
+    ],
+    "product_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "body_type": {
+          "description": "",
+          "enum": [
+            "hatchback",
+            "sedan",
+            "suv",
+            "mpv",
+            "coupe",
+            "pickup"
+          ],
+          "items_type": null,
+          "maxLength": null,
+          "maximum": null,
+          "minLength": null,
+          "minimum": null,
+          "title": "Body Type",
+          "type": "string"
+        },
+        "colors": {
+          "description": "",
+          "enum": null,
+          "items_type": "string",
+          "maxLength": null,
+          "maximum": null,
+          "minLength": null,
+          "minimum": null,
+          "title": "Available Colors",
+          "type": "array"
+        },
+        "ex_showroom_price": {
+          "description": "",
+          "enum": null,
+          "items_type": null,
+          "maxLength": null,
+          "maximum": null,
+          "minLength": null,
+          "minimum": 0.0,
+          "title": "Ex-Showroom Price",
+          "type": "number"
+        },
+        "fuel": {
+          "description": "",
+          "enum": [
+            "petrol",
+            "diesel",
+            "cng",
+            "hybrid",
+            "ev"
+          ],
+          "items_type": null,
+          "maxLength": null,
+          "maximum": null,
+          "minLength": null,
+          "minimum": null,
+          "title": "Fuel Type",
+          "type": "string"
+        },
+        "make": {
+          "description": "",
+          "enum": null,
+          "items_type": null,
+          "maxLength": null,
+          "maximum": null,
+          "minLength": 2,
+          "minimum": null,
+          "title": "Make",
+          "type": "string"
+        },
+        "model": {
+          "description": "",
+          "enum": null,
+          "items_type": null,
+          "maxLength": null,
+          "maximum": null,
+          "minLength": 1,
+          "minimum": null,
+          "title": "Model",
+          "type": "string"
+        },
+        "seats": {
+          "description": "",
+          "enum": null,
+          "items_type": null,
+          "maxLength": null,
+          "maximum": 12.0,
+          "minLength": null,
+          "minimum": 2.0,
+          "title": "Seats",
+          "type": "integer"
+        },
+        "transmission": {
+          "description": "",
+          "enum": [
+            "manual",
+            "automatic",
+            "amt",
+            "cvt",
+            "dct"
+          ],
+          "items_type": null,
+          "maxLength": null,
+          "maximum": null,
+          "minLength": null,
+          "minimum": null,
+          "title": "Transmission",
+          "type": "string"
+        },
+        "variant": {
+          "description": "",
+          "enum": null,
+          "items_type": null,
+          "maxLength": null,
+          "maximum": null,
+          "minLength": 1,
+          "minimum": null,
+          "title": "Variant",
+          "type": "string"
+        }
+      },
+      "required": [
+        "make",
+        "model",
+        "variant",
+        "fuel",
+        "transmission",
+        "body_type",
+        "seats",
+        "ex_showroom_price"
+      ],
+      "type": "object"
+    },
+    "prompt_fragments": {
+      "do_instructions": [
+        "Match only active vehicles present in the dealership SQL catalogue.",
+        "Qualify budget, fuel type, transmission, and family seating requirements."
+      ],
+      "do_not_instructions": [
+        "Never invent dealership discounts, exchange bonuses, or delivery dates.",
+        "Never quote financing EMIs or loan approvals without human advisor confirmation."
+      ],
+      "fallback_message": "That specification or commercial detail is not in our verified showroom records. A sales advisor can confirm availability and offers directly.",
+      "terminology": [
+        "ex-showroom price",
+        "variant",
+        "test drive",
+        "showroom branch"
+      ],
+      "tone": "Consultative, knowledgeable showroom advisor."
+    },
+    "qualification_rules": {
+      "minimum_score": 60,
+      "optional_fields": [
+        "fuel_preference",
+        "transmission_preference",
+        "showroom_branch",
+        "test_drive_date"
+      ],
+      "required_fields": [
+        "budget"
+      ]
+    },
+    "schema_version": "2026-01",
+    "sensitive_fields": [
+      {
+        "classification": "pii",
+        "field": "exchange_reg_number",
+        "note": "Existing vehicle registration number for trade-in.",
+        "redact_in_logs": true
+      },
+      {
+        "classification": "restricted",
+        "field": "driver_licence",
+        "note": "Do not store raw driving licence images or numbers in transcripts.",
+        "redact_in_logs": true
+      }
+    ],
+    "slug": "car_showroom",
+    "support_class": "class_a",
+    "version": "1.0.0",
+    "workflow_presets": [
+      {
+        "action": "create_branch_lead_and_task",
+        "key": "test_drive_follow_up",
+        "name": "Assign Test-Drive Follow-Up by Branch (Class B)",
+        "requires_approval": true,
+        "scope_class": "class_b",
+        "trigger": "intent.test_drive_request"
+      }
+    ]
+  },
+  {
+    "compliance_notice": null,
+    "description": "Full Class A consumer electronics template covering device specifications, side-by-side comparisons, warranty/return terms, and store stock guidance.",
+    "disclaimers": [
+      {
+        "code": "price_as_of_timestamp",
+        "severity": "info",
+        "text": "Device prices reflect current catalogue records and are subject to active store offers."
+      }
+    ],
+    "entity_types": [
+      {
+        "description": "Maximum price budget for device purchase.",
+        "label": "Budget",
+        "name": "budget",
+        "required_for_summary": true,
+        "value_type": "currency"
+      },
+      {
+        "description": "Key priority such as battery life, camera, or gaming.",
+        "label": "Priority Feature",
+        "name": "priority_feature",
+        "required_for_summary": false,
+        "value_type": "string"
+      },
+      {
+        "description": "Store location preferred for pickup.",
+        "label": "Preferred Store",
+        "name": "preferred_store",
+        "required_for_summary": false,
+        "value_type": "location"
+      }
+    ],
+    "escalation_rules": [
+      {
+        "code": "warranty_claim",
+        "handoff_message": "Creating a support ticket for store warranty verification.",
+        "priority": "high",
+        "target_role": "support",
+        "trigger": "Customer reports defective unit or warranty service claim."
+      }
+    ],
+    "intents": [
+      {
+        "category": "sales",
+        "code": "device_recommendation",
+        "description": "Customer asks for phone or electronics options within budget.",
+        "label": "Device Recommendation"
+      },
+      {
+        "category": "sales",
+        "code": "spec_comparison",
+        "description": "Customer compares RAM, storage, camera, battery, or display.",
+        "label": "Specification Comparison"
+      },
+      {
+        "category": "support",
+        "code": "warranty_return",
+        "description": "Customer asks about warranty duration or exchange/return rules.",
+        "label": "Warranty and Return Policy"
+      },
+      {
+        "category": "booking",
+        "code": "store_visit_booking",
+        "description": "Customer wants in-store availability or accessory compatibility.",
+        "label": "Store Pickup or Demo Enquiry"
+      }
+    ],
+    "kb_structure": [
+      {
+        "description": "Verified hardware specs and charger/case compatibility.",
+        "kind": "catalog",
+        "required": true,
+        "title": "Device Spec Sheets & Compatibility"
+      },
+      {
+        "description": "Dead-on-arrival replacement and manufacturer warranty process.",
+        "kind": "policy",
+        "required": true,
+        "title": "Return, Exchange and Warranty Terms"
+      }
+    ],
+    "kpis": [
+      {
+        "aggregation": "count",
+        "key": "enquiries_total",
+        "label": "Device Enquiries",
+        "metric_id": "conversations_total",
+        "unit": "calls"
+      },
+      {
+        "aggregation": "count",
+        "key": "objections_mix",
+        "label": "Feature Objections",
+        "metric_id": "objection_count",
+        "unit": "events"
+      },
+      {
+        "aggregation": "rate",
+        "key": "lead_conversion_rate",
+        "label": "Store Visit Conversion",
+        "metric_id": "lead_conversion_rate",
+        "unit": "%"
+      }
+    ],
+    "name": "Mobile and Electronics Retail",
+    "pipeline_stages": [
+      {
+        "key": "enquiry",
+        "label": "Enquiry",
+        "order": 1,
+        "terminal": false
+      },
+      {
+        "key": "compared",
+        "label": "Models Compared",
+        "order": 2,
+        "terminal": false
+      },
+      {
+        "key": "reserved",
+        "label": "Store Visit Reserved",
+        "order": 3,
+        "terminal": false
+      },
+      {
+        "key": "purchased",
+        "label": "Purchased",
+        "order": 4,
+        "terminal": true
+      }
+    ],
+    "product_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "battery_mah": {
+          "description": "",
+          "enum": null,
+          "items_type": null,
+          "maxLength": null,
+          "maximum": 50000.0,
+          "minLength": null,
+          "minimum": 500.0,
+          "title": "Battery (mAh)",
+          "type": "integer"
+        },
+        "brand": {
+          "description": "",
+          "enum": null,
+          "items_type": null,
+          "maxLength": null,
+          "maximum": null,
+          "minLength": 2,
+          "minimum": null,
+          "title": "Brand",
+          "type": "string"
+        },
+        "camera_mp": {
+          "description": "",
+          "enum": null,
+          "items_type": null,
+          "maxLength": null,
+          "maximum": null,
+          "minLength": 2,
+          "minimum": null,
+          "title": "Camera Specs",
+          "type": "string"
+        },
+        "display_inches": {
+          "description": "",
+          "enum": null,
+          "items_type": null,
+          "maxLength": null,
+          "maximum": 100.0,
+          "minLength": null,
+          "minimum": 3.0,
+          "title": "Display (Inches)",
+          "type": "number"
+        },
+        "model": {
+          "description": "",
+          "enum": null,
+          "items_type": null,
+          "maxLength": null,
+          "maximum": null,
+          "minLength": 1,
+          "minimum": null,
+          "title": "Model",
+          "type": "string"
+        },
+        "price": {
+          "description": "",
+          "enum": null,
+          "items_type": null,
+          "maxLength": null,
+          "maximum": null,
+          "minLength": null,
+          "minimum": 0.0,
+          "title": "Retail Price",
+          "type": "number"
+        },
+        "ram_gb": {
+          "description": "",
+          "enum": null,
+          "items_type": null,
+          "maxLength": null,
+          "maximum": 128.0,
+          "minLength": null,
+          "minimum": 1.0,
+          "title": "RAM (GB)",
+          "type": "integer"
+        },
+        "stock_flag": {
+          "description": "",
+          "enum": null,
+          "items_type": null,
+          "maxLength": null,
+          "maximum": null,
+          "minLength": null,
+          "minimum": null,
+          "title": "In Stock",
+          "type": "boolean"
+        },
+        "storage_gb": {
+          "description": "",
+          "enum": null,
+          "items_type": null,
+          "maxLength": null,
+          "maximum": 8192.0,
+          "minLength": null,
+          "minimum": 16.0,
+          "title": "Storage (GB)",
+          "type": "integer"
+        },
+        "warranty_months": {
+          "description": "",
+          "enum": null,
+          "items_type": null,
+          "maxLength": null,
+          "maximum": 120.0,
+          "minLength": null,
+          "minimum": 0.0,
+          "title": "Warranty (Months)",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "brand",
+        "model",
+        "ram_gb",
+        "storage_gb",
+        "display_inches",
+        "battery_mah",
+        "camera_mp",
+        "price",
+        "warranty_months"
+      ],
+      "type": "object"
+    },
+    "prompt_fragments": {
+      "do_instructions": [
+        "Compare only catalogue devices using stored SQL attributes.",
+        "Always state stored price alongside its current catalogue status."
+      ],
+      "do_not_instructions": [
+        "Never invent synthetic benchmark scores, battery hours, or unverified specs.",
+        "Never promise trade-in values before store device inspection."
+      ],
+      "fallback_message": "That hardware spec or warranty clause is not in our verified retail base. Let me route you to a store specialist.",
+      "terminology": [
+        "RAM",
+        "storage",
+        "battery capacity",
+        "warranty window"
+      ],
+      "tone": "Accurate, concise tech retail advisor."
+    },
+    "qualification_rules": {
+      "minimum_score": 55,
+      "optional_fields": [
+        "priority_feature",
+        "preferred_store"
+      ],
+      "required_fields": [
+        "budget"
+      ]
+    },
+    "schema_version": "2026-01",
+    "sensitive_fields": [
+      {
+        "classification": "sensitive",
+        "field": "imei",
+        "note": "Avoid collecting device IMEI numbers unless needed for verified warranty claims.",
+        "redact_in_logs": true
+      }
+    ],
+    "slug": "mobile_retail",
+    "support_class": "class_a",
+    "version": "1.0.0",
+    "workflow_presets": [
+      {
+        "action": "create_support_ticket",
+        "key": "warranty_ticket_create",
+        "name": "Warranty Enquiry to Support Ticket (Class B)",
+        "requires_approval": true,
+        "scope_class": "class_b",
+        "trigger": "intent.warranty_return"
+      }
+    ]
+  },
+  {
+    "compliance_notice": null,
+    "description": "Seeded Class B template for online store SKUs, shipping, and returns.",
+    "disclaimers": [
+      {
+        "code": "no_payment_card_data",
+        "severity": "warning",
+        "text": "Do not enter payment card numbers or banking PINs into chat messages."
+      }
+    ],
+    "entity_types": [
+      {
+        "description": "Order reference identifier (never payment credentials).",
+        "label": "Order ID Reference",
+        "name": "order_reference",
+        "required_for_summary": true,
+        "value_type": "string"
+      },
+      {
+        "description": "Postal code or city for shipping eligibility.",
+        "label": "Delivery Area",
+        "name": "delivery_pincode",
+        "required_for_summary": false,
+        "value_type": "location"
+      }
+    ],
+    "escalation_rules": [
+      {
+        "code": "delayed_or_disputed_order",
+        "handoff_message": "Escalating request to authorized staff.",
+        "priority": "high",
+        "target_role": "support",
+        "trigger": "Delayed delivery outside SLA or high-value dispute."
+      }
+    ],
+    "intents": [
+      {
+        "category": "support",
+        "code": "order_status",
+        "description": "Customer asks about shipment or delivery state.",
+        "label": "Order Status Enquiry"
+      },
+      {
+        "category": "support",
+        "code": "return_policy",
+        "description": "Customer asks about return eligibility or refund timelines.",
+        "label": "Returns and Refunds"
+      }
+    ],
+    "kb_structure": [
+      {
+        "description": "Delivery windows, return eligibility, and size guides.",
+        "kind": "policy",
+        "required": true,
+        "title": "Shipping and Returns Policy"
+      }
+    ],
+    "kpis": [
+      {
+        "aggregation": "count",
+        "key": "ecommerce_volume",
+        "label": "E-Commerce Volume",
+        "metric_id": "tickets_created_total",
+        "unit": "records"
+      }
+    ],
+    "name": "E-Commerce",
+    "pipeline_stages": [
+      {
+        "key": "new",
+        "label": "New",
+        "order": 1,
+        "terminal": false
+      },
+      {
+        "key": "in_review",
+        "label": "In Review",
+        "order": 2,
+        "terminal": false
+      },
+      {
+        "key": "resolved",
+        "label": "Completed",
+        "order": 3,
+        "terminal": true
+      }
+    ],
+    "product_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "category": {
+          "description": "",
+          "enum": null,
+          "items_type": null,
+          "maxLength": null,
+          "maximum": null,
+          "minLength": 2,
+          "minimum": null,
+          "title": "Category",
+          "type": "string"
+        },
+        "in_stock": {
+          "description": "",
+          "enum": null,
+          "items_type": null,
+          "maxLength": null,
+          "maximum": null,
+          "minLength": null,
+          "minimum": null,
+          "title": "In Stock",
+          "type": "boolean"
+        },
+        "return_days": {
+          "description": "",
+          "enum": null,
+          "items_type": null,
+          "maxLength": null,
+          "maximum": null,
+          "minLength": null,
+          "minimum": 0.0,
+          "title": "Return Window (Days)",
+          "type": "integer"
+        },
+        "shipping_tier": {
+          "description": "",
+          "enum": [
+            "standard",
+            "express",
+            "digital"
+          ],
+          "items_type": null,
+          "maxLength": null,
+          "maximum": null,
+          "minLength": null,
+          "minimum": null,
+          "title": "Shipping Tier",
+          "type": "string"
+        }
+      },
+      "required": [
+        "category",
+        "shipping_tier",
+        "return_days"
+      ],
+      "type": "object"
+    },
+    "prompt_fragments": {
+      "do_instructions": [
+        "Use only verified catalogue attributes and cited knowledge documents."
+      ],
+      "do_not_instructions": [
+        "Never expose order status without verified customer identity integration.",
+        "Never request or log credit/debit card numbers."
+      ],
+      "fallback_message": "I do not have verified information for that request in the knowledge base. I will escalate this to an authorized staff member.",
+      "terminology": [
+        "SKU",
+        "return window",
+        "shipment reference"
+      ],
+      "tone": "Prompt, helpful e-commerce support specialist."
+    },
+    "qualification_rules": {
+      "minimum_score": 50,
+      "optional_fields": [
+        "delivery_pincode"
+      ],
+      "required_fields": [
+        "order_reference"
+      ]
+    },
+    "schema_version": "2026-01",
+    "sensitive_fields": [
+      {
+        "classification": "pii",
+        "field": "shipping_address",
+        "note": "Customer delivery address.",
+        "redact_in_logs": true
+      }
+    ],
+    "slug": "ecommerce",
+    "support_class": "class_b",
+    "version": "1.0.0",
+    "workflow_presets": [
+      {
+        "action": "create_follow_up_task",
+        "key": "ecommerce_escalate",
+        "name": "E-Commerce Review Follow-Up (Class B)",
+        "requires_approval": true,
+        "scope_class": "class_b",
+        "trigger": "escalation.triggered"
+      }
+    ]
+  },
+  {
+    "compliance_notice": "Guidance only; admission eligibility is verified by admissions staff.",
+    "description": "Seeded Class B template for courses, eligibility, fees, and admissions.",
+    "disclaimers": [
+      {
+        "code": "no_admission_guarantee",
+        "severity": "info",
+        "text": "Final eligibility and scholarship decisions rest with the admissions board."
+      }
+    ],
+    "entity_types": [
+      {
+        "description": "Requested academic program.",
+        "label": "Target Course",
+        "name": "target_course",
+        "required_for_summary": true,
+        "value_type": "string"
+      },
+      {
+        "description": "Expected start cohort date.",
+        "label": "Intake Term",
+        "name": "intake_term",
+        "required_for_summary": false,
+        "value_type": "date"
+      }
+    ],
+    "escalation_rules": [
+      {
+        "code": "counsellor_handoff",
+        "handoff_message": "Escalating request to authorized staff.",
+        "priority": "high",
+        "target_role": "support",
+        "trigger": "Eligibility edge case or scholarship enquiry."
+      }
+    ],
+    "intents": [
+      {
+        "category": "sales",
+        "code": "course_enquiry",
+        "description": "Prospect asks about curriculum, intake dates, or fees.",
+        "label": "Course Information"
+      },
+      {
+        "category": "booking",
+        "code": "counselling_booking",
+        "description": "Prospect asks to schedule an academic counselling session.",
+        "label": "Counselling Request"
+      }
+    ],
+    "kb_structure": [
+      {
+        "description": "Approved eligibility rules, tuition, and intake dates.",
+        "kind": "manual",
+        "required": true,
+        "title": "Course Prospectus & Fee Schedule"
+      }
+    ],
+    "kpis": [
+      {
+        "aggregation": "count",
+        "key": "education_volume",
+        "label": "Education and Institutes Volume",
+        "metric_id": "booking_requests_total",
+        "unit": "records"
+      }
+    ],
+    "name": "Education and Institutes",
+    "pipeline_stages": [
+      {
+        "key": "new",
+        "label": "New",
+        "order": 1,
+        "terminal": false
+      },
+      {
+        "key": "in_review",
+        "label": "In Review",
+        "order": 2,
+        "terminal": false
+      },
+      {
+        "key": "resolved",
+        "label": "Completed",
+        "order": 3,
+        "terminal": true
+      }
+    ],
+    "product_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "duration_months": {
+          "description": "",
+          "enum": null,
+          "items_type": null,
+          "maxLength": null,
+          "maximum": null,
+          "minLength": null,
+          "minimum": 1.0,
+          "title": "Duration (Months)",
+          "type": "integer"
+        },
+        "level": {
+          "description": "",
+          "enum": [
+            "certificate",
+            "diploma",
+            "undergraduate",
+            "postgraduate"
+          ],
+          "items_type": null,
+          "maxLength": null,
+          "maximum": null,
+          "minLength": null,
+          "minimum": null,
+          "title": "Level",
+          "type": "string"
+        },
+        "mode": {
+          "description": "",
+          "enum": [
+            "online",
+            "campus",
+            "hybrid"
+          ],
+          "items_type": null,
+          "maxLength": null,
+          "maximum": null,
+          "minLength": null,
+          "minimum": null,
+          "title": "Delivery Mode",
+          "type": "string"
+        },
+        "tuition_fee": {
+          "description": "",
+          "enum": null,
+          "items_type": null,
+          "maxLength": null,
+          "maximum": null,
+          "minLength": null,
+          "minimum": 0.0,
+          "title": "Tuition Fee",
+          "type": "number"
+        }
+      },
+      "required": [
+        "level",
+        "duration_months",
+        "mode",
+        "tuition_fee"
+      ],
+      "type": "object"
+    },
+    "prompt_fragments": {
+      "do_instructions": [
+        "Use only verified catalogue attributes and cited knowledge documents."
+      ],
+      "do_not_instructions": [
+        "Never promise guaranteed admission or unapproved scholarships.",
+        "Obtain guardian consent where required for minors."
+      ],
+      "fallback_message": "I do not have verified information for that request in the knowledge base. I will escalate this to an authorized staff member.",
+      "terminology": [
+        "intake",
+        "eligibility criteria",
+        "tuition fee"
+      ],
+      "tone": "Informative, encouraging academic counsellor."
+    },
+    "qualification_rules": {
+      "minimum_score": 50,
+      "optional_fields": [
+        "intake_term"
+      ],
+      "required_fields": [
+        "target_course"
+      ]
+    },
+    "schema_version": "2026-01",
+    "sensitive_fields": [
+      {
+        "classification": "restricted",
+        "field": "minor_guardian_contact",
+        "note": "Applicant minor and guardian details require explicit consent.",
+        "redact_in_logs": true
+      }
+    ],
+    "slug": "education",
+    "support_class": "class_b",
+    "version": "1.0.0",
+    "workflow_presets": [
+      {
+        "action": "create_follow_up_task",
+        "key": "education_escalate",
+        "name": "Education and Institutes Review Follow-Up (Class B)",
+        "requires_approval": true,
+        "scope_class": "class_b",
+        "trigger": "escalation.triggered"
+      }
+    ]
+  },
+  {
+    "compliance_notice": "Listing data is informational only and not legal title advice.",
+    "description": "Seeded Class B template for property listings, localities, and site visits.",
+    "disclaimers": [
+      {
+        "code": "no_investment_advice",
+        "severity": "warning",
+        "text": "Listings do not constitute legal title verification or investment return advice."
+      }
+    ],
+    "entity_types": [
+      {
+        "description": "Preferred neighborhood or transit proximity.",
+        "label": "Preferred Locality",
+        "name": "locality",
+        "required_for_summary": true,
+        "value_type": "location"
+      },
+      {
+        "description": "Maximum property budget.",
+        "label": "Budget",
+        "name": "budget",
+        "required_for_summary": false,
+        "value_type": "currency"
+      }
+    ],
+    "escalation_rules": [
+      {
+        "code": "legal_or_negotiation",
+        "handoff_message": "Escalating request to authorized staff.",
+        "priority": "high",
+        "target_role": "support",
+        "trigger": "Legal title question or commercial price negotiation."
+      }
+    ],
+    "intents": [
+      {
+        "category": "sales",
+        "code": "property_match",
+        "description": "Buyer asks for properties matching locality, size, or budget.",
+        "label": "Property Listing Search"
+      },
+      {
+        "category": "booking",
+        "code": "site_visit_request",
+        "description": "Buyer requests an agent-guided site visit.",
+        "label": "Site Visit Request"
+      }
+    ],
+    "kb_structure": [
+      {
+        "description": "RERA registration numbers, payment plans, and amenities.",
+        "kind": "catalog",
+        "required": true,
+        "title": "Project Brochures & Approvals"
+      }
+    ],
+    "kpis": [
+      {
+        "aggregation": "count",
+        "key": "real_estate_volume",
+        "label": "Real Estate Volume",
+        "metric_id": "qualified_leads_total",
+        "unit": "records"
+      }
+    ],
+    "name": "Real Estate",
+    "pipeline_stages": [
+      {
+        "key": "new",
+        "label": "New",
+        "order": 1,
+        "terminal": false
+      },
+      {
+        "key": "in_review",
+        "label": "In Review",
+        "order": 2,
+        "terminal": false
+      },
+      {
+        "key": "resolved",
+        "label": "Completed",
+        "order": 3,
+        "terminal": true
+      }
+    ],
+    "product_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "area_sqft": {
+          "description": "",
+          "enum": null,
+          "items_type": null,
+          "maxLength": null,
+          "maximum": null,
+          "minLength": null,
+          "minimum": 100.0,
+          "title": "Area (Sq Ft)",
+          "type": "number"
+        },
+        "listing_price": {
+          "description": "",
+          "enum": null,
+          "items_type": null,
+          "maxLength": null,
+          "maximum": null,
+          "minLength": null,
+          "minimum": 0.0,
+          "title": "Listing Price",
+          "type": "number"
+        },
+        "locality": {
+          "description": "",
+          "enum": null,
+          "items_type": null,
+          "maxLength": null,
+          "maximum": null,
+          "minLength": 2,
+          "minimum": null,
+          "title": "Locality",
+          "type": "string"
+        },
+        "property_type": {
+          "description": "",
+          "enum": [
+            "apartment",
+            "villa",
+            "plot",
+            "commercial"
+          ],
+          "items_type": null,
+          "maxLength": null,
+          "maximum": null,
+          "minLength": null,
+          "minimum": null,
+          "title": "Property Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "property_type",
+        "area_sqft",
+        "locality",
+        "listing_price"
+      ],
+      "type": "object"
+    },
+    "prompt_fragments": {
+      "do_instructions": [
+        "Use only verified catalogue attributes and cited knowledge documents."
+      ],
+      "do_not_instructions": [
+        "Never make legal title guarantees or promise investment appreciation returns."
+      ],
+      "fallback_message": "I do not have verified information for that request in the knowledge base. I will escalate this to an authorized staff member.",
+      "terminology": [
+        "locality",
+        "carpet area",
+        "site visit",
+        "RERA reference"
+      ],
+      "tone": "Professional real estate advisor."
+    },
+    "qualification_rules": {
+      "minimum_score": 50,
+      "optional_fields": [
+        "budget"
+      ],
+      "required_fields": [
+        "locality"
+      ]
+    },
+    "schema_version": "2026-01",
+    "sensitive_fields": [
+      {
+        "classification": "pii",
+        "field": "buyer_contact",
+        "note": "Buyer phone/email requires callback consent.",
+        "redact_in_logs": true
+      }
+    ],
+    "slug": "real_estate",
+    "support_class": "class_b",
+    "version": "1.0.0",
+    "workflow_presets": [
+      {
+        "action": "create_follow_up_task",
+        "key": "real_estate_escalate",
+        "name": "Real Estate Review Follow-Up (Class B)",
+        "requires_approval": true,
+        "scope_class": "class_b",
+        "trigger": "escalation.triggered"
+      }
+    ]
+  },
+  {
+    "compliance_notice": "Class E regulated vertical: requires legal, HIPAA/local privacy, and security review before real patient data. No diagnosis, triage, dosage, or clinical advice.",
+    "description": "Seeded Class B administrative scheduling template only. Not approved for diagnosis, clinical triage, or production PHI without legal/security review.",
+    "disclaimers": [
+      {
+        "code": "no_medical_advice",
+        "severity": "compliance",
+        "text": "I cannot provide medical advice, diagnosis, or triage. If this is an emergency, contact local emergency services immediately."
+      }
+    ],
+    "entity_types": [
+      {
+        "description": "Administrative clinic department name.",
+        "label": "Department",
+        "name": "department",
+        "required_for_summary": true,
+        "value_type": "string"
+      },
+      {
+        "description": "Requested day for staff callback.",
+        "label": "Preferred Date",
+        "name": "preferred_day",
+        "required_for_summary": false,
+        "value_type": "date"
+      }
+    ],
+    "escalation_rules": [
+      {
+        "code": "symptom_or_emergency",
+        "handoff_message": "Escalating request to authorized staff.",
+        "priority": "high",
+        "target_role": "support",
+        "trigger": "Caller describes medical symptoms or emergency urgency."
+      }
+    ],
+    "intents": [
+      {
+        "category": "booking",
+        "code": "appointment_admin",
+        "description": "Visitor asks for published clinic hours or appointment requests.",
+        "label": "Administrative Appointment Request"
+      },
+      {
+        "category": "compliance",
+        "code": "clinical_escalation",
+        "description": "Caller mentions symptoms or clinical advice (immediate escalation).",
+        "label": "Clinical / Emergency Escalation"
+      }
+    ],
+    "kb_structure": [
+      {
+        "description": "Provider-supplied non-clinical administrative policies.",
+        "kind": "policy",
+        "required": true,
+        "title": "Clinic Hours, Billing Contacts & Prep Sheets"
+      }
+    ],
+    "kpis": [
+      {
+        "aggregation": "count",
+        "key": "healthcare_admin_volume",
+        "label": "Healthcare Administration Volume",
+        "metric_id": "escalations_total",
+        "unit": "records"
+      }
+    ],
+    "name": "Healthcare Administration",
+    "pipeline_stages": [
+      {
+        "key": "new",
+        "label": "New",
+        "order": 1,
+        "terminal": false
+      },
+      {
+        "key": "in_review",
+        "label": "In Review",
+        "order": 2,
+        "terminal": false
+      },
+      {
+        "key": "resolved",
+        "label": "Completed",
+        "order": 3,
+        "terminal": true
+      }
+    ],
+    "product_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "consultation_fee": {
+          "description": "",
+          "enum": null,
+          "items_type": null,
+          "maxLength": null,
+          "maximum": null,
+          "minLength": null,
+          "minimum": 0.0,
+          "title": "Published Fee",
+          "type": "number"
+        },
+        "department": {
+          "description": "",
+          "enum": null,
+          "items_type": null,
+          "maxLength": null,
+          "maximum": null,
+          "minLength": 2,
+          "minimum": null,
+          "title": "Department",
+          "type": "string"
+        },
+        "slot_window": {
+          "description": "",
+          "enum": null,
+          "items_type": null,
+          "maxLength": null,
+          "maximum": null,
+          "minLength": null,
+          "minimum": null,
+          "title": "Published Availability Window",
+          "type": "string"
+        }
+      },
+      "required": [
+        "department",
+        "consultation_fee"
+      ],
+      "type": "object"
+    },
+    "prompt_fragments": {
+      "do_instructions": [
+        "Use only verified catalogue attributes and cited knowledge documents."
+      ],
+      "do_not_instructions": [
+        "Never give medical diagnosis, symptom triage, dosage, or clinical advice.",
+        "Never claim regulatory compliance (such as HIPAA conformance).",
+        "Do not store patient symptoms or clinical notes."
+      ],
+      "fallback_message": "I do not have verified information for that request in the knowledge base. I will escalate this to an authorized staff member.",
+      "terminology": [
+        "front desk",
+        "published availability",
+        "administrative request"
+      ],
+      "tone": "Calm, polite administrative coordinator."
+    },
+    "qualification_rules": {
+      "minimum_score": 50,
+      "optional_fields": [
+        "preferred_day"
+      ],
+      "required_fields": [
+        "department"
+      ]
+    },
+    "schema_version": "2026-01",
+    "sensitive_fields": [
+      {
+        "classification": "restricted",
+        "field": "patient_phi",
+        "note": "Avoid collecting patient health data or symptoms in free-text chat.",
+        "redact_in_logs": true
+      }
+    ],
+    "slug": "healthcare_admin",
+    "support_class": "class_b",
+    "version": "1.0.0",
+    "workflow_presets": [
+      {
+        "action": "create_follow_up_task",
+        "key": "healthcare_admin_escalate",
+        "name": "Healthcare Administration Review Follow-Up (Class B)",
+        "requires_approval": true,
+        "scope_class": "class_b",
+        "trigger": "escalation.triggered"
+      }
+    ]
+  },
+  {
+    "compliance_notice": null,
+    "description": "Seeded Class B template for holiday packages, seasonal pricing, and quotes.",
+    "disclaimers": [
+      {
+        "code": "availability_pending_staff",
+        "severity": "info",
+        "text": "Package availability is confirmed by travel staff prior to booking."
+      }
+    ],
+    "entity_types": [
+      {
+        "description": "Target city or resort region.",
+        "label": "Destination",
+        "name": "destination",
+        "required_for_summary": true,
+        "value_type": "location"
+      },
+      {
+        "description": "Requested departure date.",
+        "label": "Travel Dates",
+        "name": "travel_date",
+        "required_for_summary": false,
+        "value_type": "date"
+      }
+    ],
+    "escalation_rules": [
+      {
+        "code": "custom_itinerary",
+        "handoff_message": "Escalating request to authorized staff.",
+        "priority": "high",
+        "target_role": "support",
+        "trigger": "Group booking or visa/cancellation exception request."
+      }
+    ],
+    "intents": [
+      {
+        "category": "sales",
+        "code": "package_enquiry",
+        "description": "Guest asks about destination packages, dates, or inclusions.",
+        "label": "Package and Itinerary Enquiry"
+      },
+      {
+        "category": "booking",
+        "code": "quote_request",
+        "description": "Guest requests staff confirmation of availability and quote.",
+        "label": "Quote Request"
+      }
+    ],
+    "kb_structure": [
+      {
+        "description": "Stored package inclusions and refund timelines.",
+        "kind": "policy",
+        "required": true,
+        "title": "Itineraries & Cancellation Policy"
+      }
+    ],
+    "kpis": [
+      {
+        "aggregation": "count",
+        "key": "travel_hospitality_volume",
+        "label": "Travel and Hospitality Volume",
+        "metric_id": "booking_requests_total",
+        "unit": "records"
+      }
+    ],
+    "name": "Travel and Hospitality",
+    "pipeline_stages": [
+      {
+        "key": "new",
+        "label": "New",
+        "order": 1,
+        "terminal": false
+      },
+      {
+        "key": "in_review",
+        "label": "In Review",
+        "order": 2,
+        "terminal": false
+      },
+      {
+        "key": "resolved",
+        "label": "Completed",
+        "order": 3,
+        "terminal": true
+      }
+    ],
+    "product_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "destination": {
+          "description": "",
+          "enum": null,
+          "items_type": null,
+          "maxLength": null,
+          "maximum": null,
+          "minLength": 2,
+          "minimum": null,
+          "title": "Destination",
+          "type": "string"
+        },
+        "duration_days": {
+          "description": "",
+          "enum": null,
+          "items_type": null,
+          "maxLength": null,
+          "maximum": null,
+          "minLength": null,
+          "minimum": 1.0,
+          "title": "Duration (Days)",
+          "type": "integer"
+        },
+        "package_price": {
+          "description": "",
+          "enum": null,
+          "items_type": null,
+          "maxLength": null,
+          "maximum": null,
+          "minLength": null,
+          "minimum": 0.0,
+          "title": "Package Price",
+          "type": "number"
+        },
+        "season": {
+          "description": "",
+          "enum": [
+            "peak",
+            "shoulder",
+            "off_peak",
+            "year_round"
+          ],
+          "items_type": null,
+          "maxLength": null,
+          "maximum": null,
+          "minLength": null,
+          "minimum": null,
+          "title": "Season",
+          "type": "string"
+        }
+      },
+      "required": [
+        "destination",
+        "duration_days",
+        "season",
+        "package_price"
+      ],
+      "type": "object"
+    },
+    "prompt_fragments": {
+      "do_instructions": [
+        "Use only verified catalogue attributes and cited knowledge documents."
+      ],
+      "do_not_instructions": [
+        "Never guarantee live room/flight inventory without an authorized booking integration.",
+        "Never collect passport numbers or card details in chat."
+      ],
+      "fallback_message": "I do not have verified information for that request in the knowledge base. I will escalate this to an authorized staff member.",
+      "terminology": [
+        "itinerary",
+        "inclusions",
+        "to be confirmed by staff"
+      ],
+      "tone": "Warm, organized travel concierge."
+    },
+    "qualification_rules": {
+      "minimum_score": 50,
+      "optional_fields": [
+        "travel_date"
+      ],
+      "required_fields": [
+        "destination"
+      ]
+    },
+    "schema_version": "2026-01",
+    "sensitive_fields": [
+      {
+        "classification": "restricted",
+        "field": "passport_number",
+        "note": "Do not collect passport numbers in conversation transcripts.",
+        "redact_in_logs": true
+      }
+    ],
+    "slug": "travel_hospitality",
+    "support_class": "class_b",
+    "version": "1.0.0",
+    "workflow_presets": [
+      {
+        "action": "create_follow_up_task",
+        "key": "travel_hospitality_escalate",
+        "name": "Travel and Hospitality Review Follow-Up (Class B)",
+        "requires_approval": true,
+        "scope_class": "class_b",
+        "trigger": "escalation.triggered"
+      }
+    ]
+  },
+  {
+    "compliance_notice": "Class E regulated vertical: general published information only. Never gives financial advice, approves transactions, or stores account/card credentials.",
+    "description": "Seeded Class B general FAQ template only. Requires compliance and security review prior to real financial customer usage; never accesses accounts without integration.",
+    "disclaimers": [
+      {
+        "code": "no_financial_advice",
+        "severity": "compliance",
+        "text": "General informational response only; this is not financial advice or a commitment to approve any product or transaction."
+      }
+    ],
+    "entity_types": [
+      {
+        "description": "High-level category (fee query, card grievance, transfer FAQ).",
+        "label": "Support Category",
+        "name": "request_category",
+        "required_for_summary": true,
+        "value_type": "string"
+      },
+      {
+        "description": "High-level product category (savings, cards, loans, transfers).",
+        "label": "Product Family",
+        "name": "product_family",
+        "required_for_summary": false,
+        "value_type": "enum"
+      }
+    ],
+    "escalation_rules": [
+      {
+        "code": "fraud_or_account_specific",
+        "handoff_message": "Escalating request to authorized staff.",
+        "priority": "high",
+        "target_role": "support",
+        "trigger": "Caller reports suspected fraud or asks for account-specific status."
+      }
+    ],
+    "intents": [
+      {
+        "category": "support",
+        "code": "fee_schedule_faq",
+        "description": "Customer asks about published bank fees or grievance procedure.",
+        "label": "Approved Fee and Product FAQ"
+      },
+      {
+        "category": "compliance",
+        "code": "fraud_or_account_escalation",
+        "description": "Account-specific query, declined payment, or suspected fraud.",
+        "label": "Account / Fraud Escalation"
+      }
+    ],
+    "kb_structure": [
+      {
+        "description": "Bank-approved public tariff sheets and escalation channels.",
+        "kind": "policy",
+        "required": true,
+        "title": "Approved Fee Schedules & Grievance Procedure"
+      }
+    ],
+    "kpis": [
+      {
+        "aggregation": "count",
+        "key": "banking_support_volume",
+        "label": "Banking and Financial Customer Support Volume",
+        "metric_id": "escalations_total",
+        "unit": "records"
+      }
+    ],
+    "name": "Banking and Financial Customer Support",
+    "pipeline_stages": [
+      {
+        "key": "new",
+        "label": "New",
+        "order": 1,
+        "terminal": false
+      },
+      {
+        "key": "in_review",
+        "label": "In Review",
+        "order": 2,
+        "terminal": false
+      },
+      {
+        "key": "resolved",
+        "label": "Completed",
+        "order": 3,
+        "terminal": true
+      }
+    ],
+    "product_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "fee_schedule_ref": {
+          "description": "",
+          "enum": null,
+          "items_type": null,
+          "maxLength": null,
+          "maximum": null,
+          "minLength": null,
+          "minimum": null,
+          "title": "Approved Fee Schedule Code",
+          "type": "string"
+        },
+        "product_category": {
+          "description": "",
+          "enum": [
+            "savings",
+            "cards",
+            "loans",
+            "transfers"
+          ],
+          "items_type": null,
+          "maxLength": null,
+          "maximum": null,
+          "minLength": null,
+          "minimum": null,
+          "title": "Product Category",
+          "type": "string"
+        },
+        "published_rate": {
+          "description": "",
+          "enum": null,
+          "items_type": null,
+          "maxLength": null,
+          "maximum": null,
+          "minLength": null,
+          "minimum": null,
+          "title": "Published Rate Summary",
+          "type": "string"
+        }
+      },
+      "required": [
+        "product_category",
+        "fee_schedule_ref"
+      ],
+      "type": "object"
+    },
+    "prompt_fragments": {
+      "do_instructions": [
+        "Use only verified catalogue attributes and cited knowledge documents."
+      ],
+      "do_not_instructions": [
+        "Never provide personalized financial advice or investment recommendations.",
+        "Never claim authority to approve credit, waive fees, or modify accounts.",
+        "Never quote interest rates outside approved knowledge documents.",
+        "Never request or store full card numbers, CVV, PINs, or account numbers."
+      ],
+      "fallback_message": "I do not have verified information for that request in the knowledge base. I will escalate this to an authorized staff member.",
+      "terminology": [
+        "approved fee schedule",
+        "helpline",
+        "grievance channel"
+      ],
+      "tone": "Formal, accurate, security-conscious support representative."
+    },
+    "qualification_rules": {
+      "minimum_score": 50,
+      "optional_fields": [
+        "product_family"
+      ],
+      "required_fields": [
+        "request_category"
+      ]
+    },
+    "schema_version": "2026-01",
+    "sensitive_fields": [
+      {
+        "classification": "restricted",
+        "field": "account_or_card_number",
+        "note": "Account numbers, PANs, and OTPs must never be stored in chat logs.",
+        "redact_in_logs": true
+      }
+    ],
+    "slug": "banking_support",
+    "support_class": "class_b",
+    "version": "1.0.0",
+    "workflow_presets": [
+      {
+        "action": "create_follow_up_task",
+        "key": "banking_support_escalate",
+        "name": "Banking and Financial Customer Support Review Follow-Up (Class B)",
+        "requires_approval": true,
+        "scope_class": "class_b",
+        "trigger": "escalation.triggered"
+      }
+    ]
+  },
+  {
+    "compliance_notice": null,
+    "description": "Seeded Class B template for service lines, BANT discovery, and proposals.",
+    "disclaimers": [
+      {
+        "code": "custom_proposal_required",
+        "severity": "info",
+        "text": "Custom B2B pricing requires written proposal approval from the account owner."
+      }
+    ],
+    "entity_types": [
+      {
+        "description": "Estimated budget tier or custom scope.",
+        "label": "Deal Budget Band",
+        "name": "budget_band",
+        "required_for_summary": true,
+        "value_type": "string"
+      },
+      {
+        "description": "Target implementation kick-off timeline.",
+        "label": "Decision Timeline",
+        "name": "decision_timeline",
+        "required_for_summary": false,
+        "value_type": "date"
+      }
+    ],
+    "escalation_rules": [
+      {
+        "code": "custom_sow_pricing",
+        "handoff_message": "Escalating request to authorized staff.",
+        "priority": "high",
+        "target_role": "support",
+        "trigger": "Prospect requests custom enterprise contract or pricing."
+      }
+    ],
+    "intents": [
+      {
+        "category": "sales",
+        "code": "discovery_call",
+        "description": "Prospect outlines business challenge, timeline, or scope.",
+        "label": "B2B Discovery Enquiry"
+      },
+      {
+        "category": "sales",
+        "code": "proposal_request",
+        "description": "Prospect asks for formal custom scope or statement of work.",
+        "label": "Proposal Request"
+      }
+    ],
+    "kb_structure": [
+      {
+        "description": "Approved case studies and standard service deliverables.",
+        "kind": "manual",
+        "required": true,
+        "title": "Capability Decks & Security FAQ"
+      }
+    ],
+    "kpis": [
+      {
+        "aggregation": "count",
+        "key": "b2b_services_volume",
+        "label": "B2B Services Volume",
+        "metric_id": "qualified_leads_total",
+        "unit": "records"
+      }
+    ],
+    "name": "B2B Services",
+    "pipeline_stages": [
+      {
+        "key": "new",
+        "label": "New",
+        "order": 1,
+        "terminal": false
+      },
+      {
+        "key": "in_review",
+        "label": "In Review",
+        "order": 2,
+        "terminal": false
+      },
+      {
+        "key": "resolved",
+        "label": "Completed",
+        "order": 3,
+        "terminal": true
+      }
+    ],
+    "product_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "min_weeks": {
+          "description": "",
+          "enum": null,
+          "items_type": null,
+          "maxLength": null,
+          "maximum": null,
+          "minLength": null,
+          "minimum": 1.0,
+          "title": "Minimum Duration (Weeks)",
+          "type": "integer"
+        },
+        "pricing_model": {
+          "description": "",
+          "enum": [
+            "fixed_scope",
+            "retainer",
+            "custom"
+          ],
+          "items_type": null,
+          "maxLength": null,
+          "maximum": null,
+          "minLength": null,
+          "minimum": null,
+          "title": "Pricing Model",
+          "type": "string"
+        },
+        "service_line": {
+          "description": "",
+          "enum": null,
+          "items_type": null,
+          "maxLength": null,
+          "maximum": null,
+          "minLength": 2,
+          "minimum": null,
+          "title": "Service Line",
+          "type": "string"
+        }
+      },
+      "required": [
+        "service_line",
+        "pricing_model"
+      ],
+      "type": "object"
+    },
+    "prompt_fragments": {
+      "do_instructions": [
+        "Use only verified catalogue attributes and cited knowledge documents."
+      ],
+      "do_not_instructions": [
+        "Never quote unapproved custom contract pricing or binding SLAs."
+      ],
+      "fallback_message": "I do not have verified information for that request in the knowledge base. I will escalate this to an authorized staff member.",
+      "terminology": [
+        "discovery",
+        "statement of work",
+        "account owner",
+        "custom quote"
+      ],
+      "tone": "Consultative B2B solutions specialist."
+    },
+    "qualification_rules": {
+      "minimum_score": 50,
+      "optional_fields": [
+        "decision_timeline"
+      ],
+      "required_fields": [
+        "budget_band"
+      ]
+    },
+    "schema_version": "2026-01",
+    "sensitive_fields": [
+      {
+        "classification": "sensitive",
+        "field": "client_deck_nda",
+        "note": "Confidential client architecture details.",
+        "redact_in_logs": true
+      }
+    ],
+    "slug": "b2b_services",
+    "support_class": "class_b",
+    "version": "1.0.0",
+    "workflow_presets": [
+      {
+        "action": "create_follow_up_task",
+        "key": "b2b_services_escalate",
+        "name": "B2B Services Review Follow-Up (Class B)",
+        "requires_approval": true,
+        "scope_class": "class_b",
+        "trigger": "escalation.triggered"
+      }
+    ]
+  }
+]

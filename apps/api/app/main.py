@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse
 from app.auth.email import build_email_sender
 from app.auth.mfa import me_mfa_router, mfa_auth_router
 from app.auth.router import auth_router, me_router
+from app.business.templates.router import org_template_router, templates_router
 from app.config import Settings, get_settings
 from app.core.audit import audit_router
 from app.core.db import create_async_db_engine, create_session_factory
@@ -115,6 +116,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(org_router, prefix=resolved.api_v1_prefix)
     application.include_router(invitations_router, prefix=resolved.api_v1_prefix)
     application.include_router(audit_router, prefix=resolved.api_v1_prefix)
+    application.include_router(templates_router, prefix=resolved.api_v1_prefix)
+    application.include_router(org_template_router, prefix=resolved.api_v1_prefix)
 
     @application.get("/health", tags=["system"])
     @application.get(f"{resolved.api_v1_prefix}/health", tags=["system"])
