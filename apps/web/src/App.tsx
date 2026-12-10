@@ -9,6 +9,7 @@ import { AuditLogsPage } from "./pages/AuditLogsPage";
 import { CreateOrgPage } from "./pages/CreateOrgPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { ForgotPasswordPage } from "./pages/ForgotPasswordPage";
+import { KnowledgePage } from "./pages/knowledge/KnowledgePage";
 import { LoginPage } from "./pages/LoginPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { OnboardingWizardPage } from "./pages/onboarding/OnboardingWizardPage";
@@ -46,6 +47,9 @@ export function AppRoutes() {
           </Route>
           <Route element={<RequirePermission permission="catalog:read" />}>
             <Route path="/products" element={<ProductsPage />} />
+          </Route>
+          <Route element={<RequirePermission permission="kb:read" />}>
+            <Route path="/knowledge" element={<KnowledgePage />} />
           </Route>
           <Route element={<RequirePermission permission="audit:read" />}>
             <Route path="/settings/audit" element={<AuditLogsPage />} />
