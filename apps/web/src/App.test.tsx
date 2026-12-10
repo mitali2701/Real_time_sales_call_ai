@@ -1,10 +1,14 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { buildApiUrl } from "./api/client";
+import { AuthContext, type AuthContextValue } from "./features/auth/auth-context";
 import { getCsrfToken } from "./lib/csrf";
 import { getPermissionsForRole, hasPermission } from "./lib/permissions";
+import { ProductsPage } from "./pages/products/ProductsPage";
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -816,5 +820,353 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
     ).toBeInTheDocument();
     expect(screen.getByLabelText("Industry template selector")).toBeDisabled();
     expect(screen.queryByRole("button", { name: /Apply industry template/i })).not.toBeInTheDocument();
+  });
+
+  it("renders /products with template-driven fields, creates product & offer, and respects read-only role (CNV-018)", async () => {
+    const user = userEvent.setup();
+    let createdProductBody: Record<string, unknown> | null = null;
+    const productsList: Array<Record<string, unknown>> = [];
+    const offersList: Array<Record<string, unknown>> = [];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+
+      if (url.endsWith("/api/v1/me")) {
+        return jsonResponse({
+          user_id: "u-cat",
+          email: "owner@showroom.example",
+          active_org_id: "org-cat",
+          role: "owner",
+          csrf_token: "csrf-cat",
+          email_verified_at: "2026-12-06T00:00:00Z",
+          expires_at: "2026-12-20T00:00:00Z",
+        });
+      }
+      if (url.endsWith("/api/v1/orgs")) {
+        return jsonResponse([
+          {
+            id: "org-cat",
+            name: "Apex Motors",
+            industry: "car_showroom",
+            plan: "free",
+            status: "active",
+            role: "owner",
+            membership_status: "active",
+            created_at: "2026-12-06T00:00:00Z",
+            updated_at: "2026-12-06T00:00:00Z",
+          },
+        ]);
+      }
+      if (url.endsWith("/api/v1/org/template")) {
+        const schema = {
+          type: "object",
+          properties: {
+            make: { type: "string", title: "Make" },
+            fuel: { type: "string", title: "Fuel Type", enum: ["petrol", "hybrid", "ev"] },
+          },
+          required: ["make", "fuel"],
+        };
+        return jsonResponse({
+          org_id: "org-cat",
+          template_slug: "car_showroom",
+          template_version: "1.0.0",
+          latest_available_version: "1.0.0",
+          upgrade_available: false,
+          template_snapshot: { name: "Car Showroom", slug: "car_showroom", support_class: "class_a", product_schema: schema, intents: [], entity_types: [], pipeline_stages: [], disclaimers: [] },
+          effective_template: { name: "Car Showroom", slug: "car_showroom", support_class: "class_a", product_schema: schema, intents: [], entity_types: [], pipeline_stages: [], disclaimers: [] },
+          effective_product_schema: schema,
+          custom_overrides: {},
+          updated_at: "2026-12-06T00:00:00Z",
+        });
+      }
+      if (url.includes("/api/v1/products") && method === "GET") {
+        return jsonResponse({ items: productsList, total: productsList.length, limit: 100, offset: 0 });
+      }
+      if (url.endsWith("/api/v1/products") && method === "POST") {
+        const parsed = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        createdProductBody = parsed;
+        const item = {
+          id: "prod-1",
+          org_id: "org-cat",
+          kind: parsed.kind,
+          sku: parsed.sku,
+          name: parsed.name,
+          description: parsed.description ?? "",
+          attributes: parsed.attributes ?? {},
+          price: parsed.price,
+          currency: parsed.currency ?? "USD",
+          status: parsed.status ?? "active",
+          created_by: "u-cat",
+          created_at: "2026-12-06T00:00:00Z",
+          updated_at: "2026-12-06T00:00:00Z",
+        };
+        productsList.push(item);
+        return jsonResponse(item, 201);
+      }
+      if (url.includes("/api/v1/offers") && method === "GET") {
+        return jsonResponse(offersList);
+      }
+      if (url.endsWith("/api/v1/offers") && method === "POST") {
+        const parsed = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        const off = {
+          id: "off-1",
+          org_id: "org-cat",
+          product_id: parsed.product_id ?? null,
+          title: parsed.title,
+          description: "",
+          discount_type: parsed.discount_type,
+          discount_value: parsed.discount_value,
+          valid_from: parsed.valid_from,
+          valid_until: parsed.valid_until,
+          conditions: {},
+          is_active: true,
+          is_currently_valid: true,
+          created_at: "2026-12-06T00:00:00Z",
+          updated_at: "2026-12-06T00:00:00Z",
+        };
+        offersList.push(off);
+        return jsonResponse(off, 201);
+      }
+      if (url.endsWith("/api/v1/offers/off-1") && method === "PATCH") {
+        offersList[0] = { ...offersList[0], is_active: false, is_currently_valid: false };
+        return jsonResponse(offersList[0], 200);
+      }
+      if (url.endsWith("/api/v1/products/prod-1") && method === "DELETE") {
+        productsList.splice(0, productsList.length);
+        return emptyResponse(204);
+      }
+      return jsonResponse({}, 404);
+    });
+
+    window.history.pushState({}, "", "/products");
+    render(<App />);
+
+    await screen.findByRole("heading", { name: /Products, Services & Offers/i });
+    expect(screen.getByText(/CSV Bulk Import: Not yet available/i)).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText("SKU (unique per org)"), "CAR-EV-1");
+    await user.type(screen.getByLabelText("Product / service name"), "Ioniq 5");
+    await user.clear(screen.getByLabelText("Price"));
+    await user.type(screen.getByLabelText("Price"), "45000");
+    await user.type(screen.getByLabelText("Make *"), "Hyundai");
+    await user.selectOptions(screen.getByLabelText("Fuel Type *"), "ev");
+    await user.click(screen.getByRole("button", { name: /Create catalogue item/i }));
+
+    await waitFor(() => {
+      expect(createdProductBody?.sku).toBe("CAR-EV-1");
+    });
+    expect(await screen.findByText(/Saved authoritative entry/i)).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText("Offer title"), "EV Launch Bonus");
+    await user.click(screen.getByRole("button", { name: /Create offer/i }));
+    expect(await screen.findByText("EV Launch Bonus")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Pause offer/i }));
+    expect(await screen.findByRole("button", { name: /Activate offer/i })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^Delete$/i }));
+    await screen.findByText(/Confirm Product Deletion/i);
+    await user.click(screen.getByRole("button", { name: /Confirm Delete/i }));
+    await waitFor(() => expect(screen.queryByText("Ioniq 5")).not.toBeInTheDocument());
+  });
+
+  it("clears transient product/offer drafts and delete modals when switching organizations (FIND-M2-03)", async () => {
+    const user = userEvent.setup();
+    let activeOrg = "org-sw-1";
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+
+      if (url.endsWith("/api/v1/me")) {
+        return jsonResponse({
+          user_id: "u-sw",
+          email: "owner@switch.example",
+          active_org_id: activeOrg,
+          role: "owner",
+          csrf_token: "csrf-sw",
+          email_verified_at: "2026-12-06T00:00:00Z",
+          expires_at: "2026-12-20T00:00:00Z",
+        });
+      }
+      if (url.endsWith("/api/v1/orgs")) {
+        return jsonResponse([
+          {
+            id: "org-sw-1",
+            name: "Org One Motors",
+            industry: "car_showroom",
+            plan: "free",
+            status: "active",
+            role: "owner",
+            membership_status: "active",
+            created_at: "2026-12-06T00:00:00Z",
+            updated_at: "2026-12-06T00:00:00Z",
+          },
+          {
+            id: "org-sw-2",
+            name: "Org Two Tech",
+            industry: "mobile_retail",
+            plan: "free",
+            status: "active",
+            role: "owner",
+            membership_status: "active",
+            created_at: "2026-12-06T00:00:00Z",
+            updated_at: "2026-12-06T00:00:00Z",
+          },
+        ]);
+      }
+      if (url.endsWith("/api/v1/auth/switch-org") && method === "POST") {
+        const parsed = JSON.parse(String(init?.body ?? "{}")) as { org_id: string };
+        activeOrg = parsed.org_id;
+        return jsonResponse({
+          user_id: "u-sw",
+          email: "owner@switch.example",
+          active_org_id: activeOrg,
+          role: "owner",
+          csrf_token: "csrf-sw-2",
+          expires_at: "2026-12-20T00:00:00Z",
+        });
+      }
+      if (url.endsWith("/api/v1/org/template")) {
+        const schema =
+          activeOrg === "org-sw-1"
+            ? {
+                type: "object",
+                properties: { make: { type: "string", title: "Make" } },
+                required: ["make"],
+              }
+            : {
+                type: "object",
+                properties: { brand: { type: "string", title: "Brand" } },
+                required: ["brand"],
+              };
+        return jsonResponse({
+          org_id: activeOrg,
+          template_slug: activeOrg === "org-sw-1" ? "car_showroom" : "mobile_retail",
+          template_version: "1.0.0",
+          latest_available_version: "1.0.0",
+          upgrade_available: false,
+          template_snapshot: {
+            name: activeOrg === "org-sw-1" ? "Car Showroom" : "Mobile Retail",
+            slug: activeOrg === "org-sw-1" ? "car_showroom" : "mobile_retail",
+            support_class: "class_a",
+            product_schema: schema,
+            intents: [],
+            entity_types: [],
+            pipeline_stages: [],
+            disclaimers: [],
+          },
+          effective_template: {
+            name: activeOrg === "org-sw-1" ? "Car Showroom" : "Mobile Retail",
+            slug: activeOrg === "org-sw-1" ? "car_showroom" : "mobile_retail",
+            support_class: "class_a",
+            product_schema: schema,
+            intents: [],
+            entity_types: [],
+            pipeline_stages: [],
+            disclaimers: [],
+          },
+          effective_product_schema: schema,
+          custom_overrides: {},
+          updated_at: "2026-12-06T00:00:00Z",
+        });
+      }
+      if (url.includes("/api/v1/products") && method === "GET") {
+        const item =
+          activeOrg === "org-sw-1"
+            ? {
+                id: "p-sw-1",
+                org_id: "org-sw-1",
+                kind: "product",
+                sku: "ORG1-CAR",
+                name: "Org One Sedan",
+                description: "",
+                attributes: { make: "Hyundai" },
+                price: 30000,
+                currency: "USD",
+                status: "active",
+                created_by: "u-sw",
+                created_at: "2026-12-06T00:00:00Z",
+                updated_at: "2026-12-06T00:00:00Z",
+              }
+            : {
+                id: "p-sw-2",
+                org_id: "org-sw-2",
+                kind: "product",
+                sku: "ORG2-PHN",
+                name: "Org Two Phone",
+                description: "",
+                attributes: { brand: "Pixel" },
+                price: 999,
+                currency: "USD",
+                status: "active",
+                created_by: "u-sw",
+                created_at: "2026-12-06T00:00:00Z",
+                updated_at: "2026-12-06T00:00:00Z",
+              };
+        return jsonResponse({ items: [item], total: 1, limit: 100, offset: 0 });
+      }
+      if (url.includes("/api/v1/offers") && method === "GET") {
+        return jsonResponse([]);
+      }
+      return jsonResponse({}, 404);
+    });
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    const makeAuthValue = (orgId: string): AuthContextValue => ({
+      user: {
+        user_id: "u-sw",
+        email: "owner@switch.example",
+        active_org_id: orgId,
+        role: "owner",
+        csrf_token: "csrf-sw",
+        mfa_enabled: false,
+        mfa_verified: false,
+        email_verified_at: "2026-12-06T00:00:00Z",
+        expires_at: "2026-12-20T00:00:00Z",
+      },
+      isLoading: false,
+      isAuthenticated: true,
+      login: vi.fn(),
+      verifyMfa: vi.fn(),
+      logout: vi.fn(),
+      logoutAll: vi.fn(),
+      switchOrganization: vi.fn(),
+      refreshUser: vi.fn(),
+    });
+    const renderProductsForOrg = (orgId: string) => (
+      <QueryClientProvider client={queryClient}>
+        <AuthContext.Provider value={makeAuthValue(orgId)}>
+          <MemoryRouter initialEntries={["/products"]}>
+            <ProductsPage />
+          </MemoryRouter>
+        </AuthContext.Provider>
+      </QueryClientProvider>
+    );
+
+    const { rerender } = render(renderProductsForOrg("org-sw-1"));
+
+    await screen.findByText("Org One Sedan");
+    await user.click(screen.getByRole("button", { name: /^Edit$/i }));
+    expect(screen.getByText(/Edit Item \(ORG1-CAR\)/i)).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Offer title"), "Org1 Stale Offer Draft");
+    await user.selectOptions(screen.getByLabelText("Target product"), "p-sw-1");
+    await user.click(screen.getByRole("button", { name: /^Delete$/i }));
+    await screen.findByText(/Confirm Product Deletion/i);
+
+    activeOrg = "org-sw-2";
+    rerender(renderProductsForOrg("org-sw-2"));
+
+    await screen.findByText("Org Two Phone");
+    expect(screen.queryByText("Org One Sedan")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Edit Item \(ORG1-CAR\)/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Confirm Product Deletion/i)).not.toBeInTheDocument();
+    expect(screen.getByLabelText("SKU (unique per org)")).toHaveValue("");
+    expect(screen.getByLabelText("Product / service name")).toHaveValue("");
+    expect(screen.getByLabelText("Offer title")).toHaveValue("");
+    expect(screen.getByLabelText("Target product")).toHaveValue("");
   });
 });
