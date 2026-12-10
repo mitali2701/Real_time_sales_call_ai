@@ -67,6 +67,12 @@ class Settings(BaseSettings):
     argon2_time_cost: int = 2
     argon2_memory_cost: int = 19456
     argon2_parallelism: int = 1
+    storage_url: str = ""
+    max_kb_file_bytes: int = 10 * 1024 * 1024
+    max_kb_pdf_pages: int = 100
+    kb_parser_timeout_seconds: float = 10.0
+    kb_lock_stale_seconds: int = 300
+    kb_process_inline: bool = True
 
     @property
     def trusted_proxy_networks(self) -> tuple[IPv4Network | IPv6Network, ...]:

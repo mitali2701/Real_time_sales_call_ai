@@ -19,9 +19,11 @@ from app.business.templates.router import org_template_router, templates_router
 from app.config import Settings, get_settings
 from app.core.audit import audit_router
 from app.core.db import create_async_db_engine, create_session_factory
+from app.core.jobs import jobs_router
 from app.core.tenancy import TenantContextMiddleware
 from app.deps import get_app_settings, get_request_id
 from app.errors import PROBLEM_BASE_URL, ProblemError, handle_problem_error, problem_response
+from app.knowledge.router import knowledge_router
 from app.orgs.router import invitations_router, org_auth_router, org_router, orgs_router
 
 
@@ -121,6 +123,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(org_template_router, prefix=resolved.api_v1_prefix)
     application.include_router(products_router, prefix=resolved.api_v1_prefix)
     application.include_router(offers_router, prefix=resolved.api_v1_prefix)
+    application.include_router(knowledge_router, prefix=resolved.api_v1_prefix)
+    application.include_router(jobs_router, prefix=resolved.api_v1_prefix)
 
     @application.get("/health", tags=["system"])
     @application.get(f"{resolved.api_v1_prefix}/health", tags=["system"])
