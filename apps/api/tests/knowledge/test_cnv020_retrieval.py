@@ -181,6 +181,33 @@ def test_cnv020_ollama_adapter_mock_and_dimension_validation() -> None:
     audit_ai_search_rate_limit_if_needed(None)
     assert _format_vector_literal([0.5, -0.5]).startswith("[0.5")
 
+    # Timeout/network failure & non-finite vector values raise EmbeddingError cleanly.
+    def _timeout_handler(_request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("timed out")
+
+    async def _run_timeout() -> None:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(_timeout_handler)) as client:
+            adapter = OllamaEmbeddingAdapter(
+                base_url="http://127.0.0.1:11434", model_name="bge-m3", client=client
+            )
+            await adapter.embed_texts(["timeout probe"])
+
+    with pytest.raises(EmbeddingError):
+        asyncio.run(_run_timeout())
+
+    def _nan_handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"embeddings": [["NaN"] + [0.0] * 1023]})
+
+    async def _run_nan() -> None:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(_nan_handler)) as client:
+            adapter = OllamaEmbeddingAdapter(
+                base_url="http://127.0.0.1:11434", model_name="bge-m3", client=client
+            )
+            await adapter.embed_texts(["nan probe"])
+
+    with pytest.raises(EmbeddingError):
+        asyncio.run(_run_nan())
+
 
 def test_cnv020_a04_calibration_200_pair_multi_industry_evaluation(
     auth_harness: AuthTestHarness,
@@ -276,6 +303,41 @@ def test_cnv020_a04_calibration_200_pair_multi_industry_evaluation(
     assert unans_total == 80
     assert ans_recalled / ans_total >= 0.90
     assert unans_abstained / unans_total >= 0.95
+
+    # Split-half evaluation: first 50% vs held-out 50% confirm threshold stability without leakage.
+    cal_ans = [p for i, p in enumerate(pairs) if i % 2 == 0 and p["expected_answerable"]]
+    eval_ans = [p for i, p in enumerate(pairs) if i % 2 == 1 and p["expected_answerable"]]
+    eval_unans = [p for i, p in enumerate(pairs) if i % 2 == 1 and not p["expected_answerable"]]
+
+    async def _check_split_half() -> tuple[float, float, float]:
+        async def _rate(subset: list[dict[str, object]], expect_ans: bool) -> float:
+            hits = 0
+            for item in subset:
+                res = await service.search(
+                    repo=auth_harness.retrieval_repo,
+                    auth=None,
+                    org_id_override=org_id,
+                    query=str(item["query"]),
+                    top_k=8,
+                )
+                if expect_ans:
+                    target_doc = expected_doc_by_eval_id[str(item["id"])]
+                    if any(h.document_id == target_doc for h in res.hits):
+                        hits += 1
+                elif res.abstained and res.hits == []:
+                    hits += 1
+            return hits / max(1, len(subset))
+
+        return (
+            await _rate(cal_ans, True),
+            await _rate(eval_ans, True),
+            await _rate(eval_unans, False),
+        )
+
+    cal_recall, eval_recall, eval_abstention = asyncio.run(_check_split_half())
+    assert cal_recall >= 0.90
+    assert eval_recall >= 0.90
+    assert eval_abstention >= 0.95
 
 
 def test_cnv020_a09_hybrid_rrf_ranking_and_http_isolation_and_spoof_rejection(
@@ -418,3 +480,45 @@ def test_cnv020_a09_hybrid_rrf_ranking_and_http_isolation_and_spoof_rejection(
         )
 
     assert any(a.action == "kb.search.executed" for a in auth_harness.repo.audit_logs)
+
+    # Repository boundary rejects bad vector dimension cleanly & excludes mismatched model vectors.
+    with pytest.raises(EmbeddingError):
+        asyncio.run(
+            auth_harness.retrieval_repo.search_vector(
+                org_id=_org_a,
+                query_embedding=[0.1] * 512,
+                limit=5,
+                kind=None,
+                branch_id=None,
+                language=None,
+            )
+        )
+    vec_hits_wrong_model = asyncio.run(
+        auth_harness.retrieval_repo.search_vector(
+            org_id=_org_a,
+            query_embedding=LocalDeterministicEmbeddingAdapter().embed_sync("powertrain warranty"),
+            limit=5,
+            kind=None,
+            branch_id=None,
+            language=None,
+            embedding_model="legacy-other-model",
+        )
+    )
+    assert vec_hits_wrong_model == []
+
+    # HTTP /knowledge/search maps EmbeddingError outage cleanly to RFC 9457 503.
+    orig_backend = auth_harness.settings.embedding_backend
+    orig_url = auth_harness.settings.ollama_base_url
+    auth_harness.settings.embedding_backend = "ollama"
+    auth_harness.settings.ollama_base_url = "http://127.0.0.1:9"
+    try:
+        outage = owner_a.post(
+            "/api/v1/knowledge/search",
+            json={"query": "battery warranty outage check"},
+            headers=_csrf(csrf_a),
+        )
+        assert outage.status_code == 503
+        assert outage.headers["content-type"].startswith("application/problem+json")
+    finally:
+        auth_harness.settings.embedding_backend = orig_backend
+        auth_harness.settings.ollama_base_url = orig_url

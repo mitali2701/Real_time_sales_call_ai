@@ -8,6 +8,7 @@ import {
   getActiveOrgTemplate,
   listOffers,
   listProducts,
+  updateOffer,
   updateProduct,
 } from "../../api/endpoints";
 import type {
@@ -89,6 +90,8 @@ export function ProductsPage() {
     new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 16),
   );
   const [activeOnlyOffers, setActiveOnlyOffers] = useState(false);
+  const [confirmDeleteProd, setConfirmDeleteProd] = useState<ProductOut | null>(null);
+  const [offerFormError, setOfferFormError] = useState<string | null>(null);
 
   const productsQuery = useQuery({
     queryKey: ["org", orgId, "products", { searchQ, kindFilter, statusFilter, sortBy }],
@@ -202,24 +205,54 @@ export function ProductsPage() {
   const deleteProductMutation = useMutation({
     mutationFn: deleteProduct,
     onSuccess: async () => {
+      setConfirmDeleteProd(null);
       await queryClient.invalidateQueries({ queryKey: ["org", orgId, "products"] });
       await queryClient.invalidateQueries({ queryKey: ["org", orgId, "offers"] });
     },
   });
 
   const createOfferMutation = useMutation({
-    mutationFn: async () =>
-      createOffer({
+    mutationFn: async () => {
+      const cleanedTitle = offerTitle.trim();
+      if (cleanedTitle.length < 2) {
+        throw new Error("Offer title must be at least 2 characters.");
+      }
+      const fromDate = new Date(offerFrom);
+      const untilDate = new Date(offerUntil);
+      if (Number.isNaN(fromDate.getTime()) || Number.isNaN(untilDate.getTime())) {
+        throw new Error("Please select valid start and end timestamps for the offer.");
+      }
+      if (untilDate <= fromDate) {
+        throw new Error("Valid until date must be strictly after valid from.");
+      }
+      const valNum = Number.parseFloat(offerValue);
+      if (Number.isNaN(valNum) || valNum < 0 || (offerType === "percent" && valNum > 100)) {
+        throw new Error("Enter a valid non-negative discount value (0-100 for %).");
+      }
+      return createOffer({
         product_id: offerProductId || null,
-        title: offerTitle.trim(),
+        title: cleanedTitle,
         discount_type: offerType,
-        discount_value: Number.parseFloat(offerValue) || 0,
-        valid_from: new Date(offerFrom).toISOString(),
-        valid_until: new Date(offerUntil).toISOString(),
+        discount_value: valNum,
+        valid_from: fromDate.toISOString(),
+        valid_until: untilDate.toISOString(),
         is_active: true,
-      }),
+      });
+    },
     onSuccess: async () => {
       setOfferTitle("");
+      setOfferFormError(null);
+      await queryClient.invalidateQueries({ queryKey: ["org", orgId, "offers"] });
+    },
+    onError: (err) => {
+      setOfferFormError(err instanceof Error ? err.message : "Could not create offer.");
+    },
+  });
+
+  const toggleOfferMutation = useMutation({
+    mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) =>
+      updateOffer(id, { is_active: isActive }),
+    onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["org", orgId, "offers"] });
     },
   });
@@ -255,6 +288,7 @@ export function ProductsPage() {
       {productsQuery.error ? (
         <Alert error={productsQuery.error} onRetry={() => void productsQuery.refetch()} />
       ) : null}
+      {deleteProductMutation.error ? <Alert error={deleteProductMutation.error} /> : null}
       {productSaved ? (
         <Alert variant="success" title="Catalogue item saved">
           Saved authoritative entry for {productSaved}.
@@ -366,8 +400,7 @@ export function ProductsPage() {
                           </Button>
                           <Button
                             variant="danger"
-                            isLoading={deleteProductMutation.isPending}
-                            onClick={() => deleteProductMutation.mutate(item.id)}
+                            onClick={() => setConfirmDeleteProd(item)}
                           >
                             Delete
                           </Button>
@@ -563,7 +596,11 @@ export function ProductsPage() {
           </label>
         </div>
 
-        {offersQuery.error ? <Alert error={offersQuery.error} /> : null}
+        {offersQuery.error ? (
+          <Alert error={offersQuery.error} onRetry={() => void offersQuery.refetch()} />
+        ) : null}
+        {deleteOfferMutation.error ? <Alert error={deleteOfferMutation.error} /> : null}
+        {toggleOfferMutation.error ? <Alert error={toggleOfferMutation.error} /> : null}
         {(offersQuery.data ?? []).length === 0 ? (
           <p className="text-sm text-slate-600">No promotional offers configured yet.</p>
         ) : (
@@ -589,13 +626,27 @@ export function ProductsPage() {
                   </p>
                 </div>
                 {canWrite ? (
-                  <Button
-                    variant="danger"
-                    isLoading={deleteOfferMutation.isPending}
-                    onClick={() => deleteOfferMutation.mutate(offer.id)}
-                  >
-                    Remove offer
-                  </Button>
+                  <div className="inline-flex gap-2">
+                    <Button
+                      variant="secondary"
+                      isLoading={toggleOfferMutation.isPending}
+                      onClick={() =>
+                        toggleOfferMutation.mutate({
+                          id: offer.id,
+                          isActive: !offer.is_active,
+                        })
+                      }
+                    >
+                      {offer.is_active ? "Pause offer" : "Activate offer"}
+                    </Button>
+                    <Button
+                      variant="danger"
+                      isLoading={deleteOfferMutation.isPending}
+                      onClick={() => deleteOfferMutation.mutate(offer.id)}
+                    >
+                      Remove offer
+                    </Button>
+                  </div>
                 ) : null}
               </li>
             ))}
@@ -607,6 +658,13 @@ export function ProductsPage() {
             {createOfferMutation.error ? (
               <div className="md:col-span-3">
                 <Alert error={createOfferMutation.error} />
+              </div>
+            ) : null}
+            {offerFormError && !createOfferMutation.error ? (
+              <div className="md:col-span-3">
+                <Alert variant="error" title="Offer validation error">
+                  {offerFormError}
+                </Alert>
               </div>
             ) : null}
             <Input
@@ -678,6 +736,43 @@ export function ProductsPage() {
           </div>
         ) : null}
       </section>
+
+      {confirmDeleteProd ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="prod-delete-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+        >
+          <div className="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-xl">
+            <h2 id="prod-delete-title" className="text-lg font-bold text-slate-900">
+              Confirm Product Deletion
+            </h2>
+            <p className="text-sm text-slate-700">
+              Delete <strong>{confirmDeleteProd.name}</strong> ({confirmDeleteProd.sku}) and its
+              linked product offers? This action cannot be undone.
+            </p>
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={deleteProductMutation.isPending}
+                onClick={() => setConfirmDeleteProd(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="danger"
+                isLoading={deleteProductMutation.isPending}
+                onClick={() => deleteProductMutation.mutate(confirmDeleteProd.id)}
+              >
+                Confirm Delete
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -27,6 +27,7 @@ from app.knowledge.repository import (
     SqlKnowledgeRepository,
 )
 from app.knowledge.retrieval import (
+    EmbeddingError,
     HybridRetrievalService,
     IngestionEmbeddingPostProcessor,
     KnowledgeSearchHitOut,
@@ -347,6 +348,7 @@ async def delete_knowledge_document(
         403: {"description": "Forbidden or CSRF failed"},
         422: {"description": "Validation failed"},
         429: {"description": "AI/Search rate limit exceeded"},
+        503: {"description": "Embedding provider unavailable"},
     },
 )
 async def search_knowledge_base(
@@ -364,17 +366,25 @@ async def search_knowledge_base(
         settings=settings,
     )
     service = HybridRetrievalService(settings=settings, adapter=build_embedding_adapter(settings))
-    res = await service.search(
-        repo=repo,
-        auth=auth,
-        query=payload.query,
-        kind=payload.kind,
-        branch_id=payload.branch_id,
-        language=payload.language,
-        top_k=payload.top_k,
-        request_id=get_request_id(request),
-        client_ip=_resolved_ip(request, settings),
-    )
+    try:
+        res = await service.search(
+            repo=repo,
+            auth=auth,
+            query=payload.query,
+            kind=payload.kind,
+            branch_id=payload.branch_id,
+            language=payload.language,
+            top_k=payload.top_k,
+            request_id=get_request_id(request),
+            client_ip=_resolved_ip(request, settings),
+        )
+    except EmbeddingError as exc:
+        raise ProblemError(
+            status=503,
+            title="Embedding service unavailable",
+            detail=str(exc) or "Embedding backend is unavailable or returned invalid vectors.",
+            problem_type="service-unavailable",
+        ) from exc
     return KnowledgeSearchOut(
         query=res.query,
         abstained=res.abstained,

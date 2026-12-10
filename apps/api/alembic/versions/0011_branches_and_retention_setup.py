@@ -1,6 +1,6 @@
 """Create tenant-isolated branches and retention_policies tables with FORCE RLS (CNV-017).
 
-Revision ID: 0011_branches_and_retention_setup
+Revision ID: 0011_branches_retention
 Revises: 0010_knowledge_ingestion_jobs
 Create Date: 2026-12-10
 """
@@ -195,10 +195,26 @@ def upgrade() -> None:
         ON CONFLICT (org_id) DO NOTHING
         """
     )
+    op.create_foreign_key(
+        "fk_kdocs_org_branch_branches",
+        "knowledge_documents",
+        "branches",
+        ["org_id", "branch_id"],
+        ["org_id", "id"],
+    )
+    op.create_foreign_key(
+        "fk_dchunks_org_branch_branches",
+        "document_chunks",
+        "branches",
+        ["org_id", "branch_id"],
+        ["org_id", "id"],
+    )
 
 
 def downgrade() -> None:
     """Drop retention_policies and branches tables and FORCE RLS policies."""
+    op.drop_constraint("fk_dchunks_org_branch_branches", "document_chunks", type_="foreignkey")
+    op.drop_constraint("fk_kdocs_org_branch_branches", "knowledge_documents", type_="foreignkey")
     for table in reversed(_TENANT_TABLES):
         _disable_tenant_rls(table)
     op.execute(

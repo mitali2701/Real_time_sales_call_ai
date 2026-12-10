@@ -1,7 +1,7 @@
 """Add vector(1024) embedding, generated tsvector, HNSW, and GIN indexes (CNV-020).
 
-Revision ID: 0012_document_chunks_vectors_fts
-Revises: 0011_branches_and_retention_setup
+Revision ID: 0012_chunks_vectors_fts
+Revises: 0011_branches_retention
 Create Date: 2026-12-10
 """
 
