@@ -924,6 +924,14 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
         offersList.push(off);
         return jsonResponse(off, 201);
       }
+      if (url.endsWith("/api/v1/offers/off-1") && method === "PATCH") {
+        offersList[0] = { ...offersList[0], is_active: false, is_currently_valid: false };
+        return jsonResponse(offersList[0], 200);
+      }
+      if (url.endsWith("/api/v1/products/prod-1") && method === "DELETE") {
+        productsList.splice(0, productsList.length);
+        return emptyResponse(204);
+      }
       return jsonResponse({}, 404);
     });
 
@@ -949,5 +957,13 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
     await user.type(screen.getByLabelText("Offer title"), "EV Launch Bonus");
     await user.click(screen.getByRole("button", { name: /Create offer/i }));
     expect(await screen.findByText("EV Launch Bonus")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Pause offer/i }));
+    expect(await screen.findByRole("button", { name: /Activate offer/i })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^Delete$/i }));
+    await screen.findByText(/Confirm Product Deletion/i);
+    await user.click(screen.getByRole("button", { name: /Confirm Delete/i }));
+    await waitFor(() => expect(screen.queryByText("Ioniq 5")).not.toBeInTheDocument());
   });
 });

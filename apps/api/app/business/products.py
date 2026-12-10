@@ -258,11 +258,14 @@ class SqlCatalogRepository:
         count_stmt = scoped.scope_query(Product, select(func.count(Product.id)))
 
         if q and q.strip():
-            term = f"%{q.strip()}%"
+            escaped_q = (
+                q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            )
+            term = f"%{escaped_q}%"
             pred = or_(
-                Product.name.ilike(term),
-                Product.sku.ilike(term),
-                Product.description.ilike(term),
+                Product.name.ilike(term, escape="\\"),
+                Product.sku.ilike(term, escape="\\"),
+                Product.description.ilike(term, escape="\\"),
             )
             stmt = stmt.where(pred)
             count_stmt = count_stmt.where(pred)
@@ -562,6 +565,12 @@ class ProductPageOut(_StrictSchema):
     offset: int
 
 
+def _ensure_utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
+
+
 class OfferCreateIn(_StrictSchema):
     """Create a time-bound promotional offer."""
 
@@ -574,6 +583,19 @@ class OfferCreateIn(_StrictSchema):
     valid_until: datetime
     conditions: dict[str, Any] = Field(default_factory=dict)
     is_active: bool = True
+
+    @field_validator("title")
+    @classmethod
+    def _clean_title(cls, value: str) -> str:
+        cleaned = value.strip()
+        if len(cleaned) < 2:
+            raise ValueError("Offer title must be at least 2 non-whitespace characters.")
+        return cleaned
+
+    @field_validator("valid_from", "valid_until")
+    @classmethod
+    def _normalize_dt(cls, value: datetime) -> datetime:
+        return _ensure_utc(value)
 
     @model_validator(mode="after")
     def _validate_offer_rules(self) -> OfferCreateIn:
@@ -595,6 +617,21 @@ class OfferUpdateIn(_StrictSchema):
     valid_until: datetime | None = None
     conditions: dict[str, Any] | None = None
     is_active: bool | None = None
+
+    @field_validator("title")
+    @classmethod
+    def _clean_title(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if len(cleaned) < 2:
+            raise ValueError("Offer title must be at least 2 non-whitespace characters.")
+        return cleaned
+
+    @field_validator("valid_from", "valid_until")
+    @classmethod
+    def _normalize_dt(cls, value: datetime | None) -> datetime | None:
+        return _ensure_utc(value) if value is not None else None
 
 
 class OfferOut(_StrictSchema):
@@ -646,7 +683,10 @@ def _product_to_out(rec: ProductRecord) -> ProductOut:
 
 
 def _offer_to_out(rec: OfferRecord, *, now: datetime) -> OfferOut:
-    currently_valid = rec.is_active and rec.valid_from <= now < rec.valid_until
+    norm_now = _ensure_utc(now)
+    v_from = _ensure_utc(rec.valid_from)
+    v_until = _ensure_utc(rec.valid_until)
+    currently_valid = rec.is_active and v_from <= norm_now < v_until
     return OfferOut(
         id=rec.id,
         org_id=rec.org_id,
@@ -721,7 +761,12 @@ class CatalogService:
     ) -> ProductOut:
         org_id = _require_org_id(auth)
         assert_safe_template_content(
-            {"name": payload.name, "description": payload.description, "sku": payload.sku},
+            {
+                "name": payload.name,
+                "description": payload.description,
+                "sku": payload.sku,
+                "attributes": payload.attributes,
+            },
             path="product",
         )
         product_schema = await self._effective_product_schema(
@@ -741,7 +786,7 @@ class CatalogService:
             name=payload.name,
             description=payload.description.strip(),
             attributes=payload.attributes,
-            price=Decimal(str(round(payload.price, 2))),
+            price=Decimal(str(payload.price)).quantize(Decimal("0.01")),
             currency=payload.currency,
             product_status=payload.status,
             created_by=auth.user.id,
@@ -819,7 +864,7 @@ class CatalogService:
         if payload.description is not None:
             fields["description"] = payload.description.strip()
         if payload.price is not None:
-            fields["price"] = Decimal(str(round(payload.price, 2)))
+            fields["price"] = Decimal(str(payload.price)).quantize(Decimal("0.01"))
         if payload.currency is not None:
             fields["currency"] = payload.currency
         if payload.status is not None:
@@ -833,7 +878,11 @@ class CatalogService:
 
         if fields:
             assert_safe_template_content(
-                {k: v for k, v in fields.items() if k in {"name", "description", "sku"}},
+                {
+                    k: v
+                    for k, v in fields.items()
+                    if k in {"name", "description", "sku", "attributes"}
+                },
                 path="product_update",
             )
 
@@ -998,8 +1047,8 @@ class CatalogService:
             if payload.discount_value is not None
             else float(existing.discount_value)
         )
-        effective_from = payload.valid_from or existing.valid_from
-        effective_until = payload.valid_until or existing.valid_until
+        effective_from = _ensure_utc(payload.valid_from or existing.valid_from)
+        effective_until = _ensure_utc(payload.valid_until or existing.valid_until)
         if effective_until <= effective_from:
             raise ProblemError(
                 status=422,
