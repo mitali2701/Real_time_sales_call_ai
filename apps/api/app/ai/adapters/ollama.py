@@ -99,8 +99,9 @@ class OllamaHttpLLMAdapter(LLMAdapter):
             self._chat_url,
             json=payload,
             timeout=timeout,
+            follow_redirects=False,
         ) as resp:
-            if resp.status_code >= 400:
+            if resp.status_code >= 300:
                 raise LLMUnavailableError(f"Ollama returned HTTP {resp.status_code}.")
 
             line_iter = resp.aiter_lines()
@@ -187,7 +188,7 @@ class OllamaHttpLLMAdapter(LLMAdapter):
             async def _invoke() -> LLMGenerateResult:
                 if self._client is not None:
                     return await self._stream_chat(self._client, request)
-                async with httpx.AsyncClient() as client:
+                async with httpx.AsyncClient(follow_redirects=False) as client:
                     return await self._stream_chat(client, request)
 
             return await asyncio.wait_for(_invoke(), timeout=request.total_timeout_seconds)
