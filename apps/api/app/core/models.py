@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import (
@@ -11,6 +11,7 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     Computed,
+    Date,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
@@ -1103,6 +1104,108 @@ class ModelConfig(Base):
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class AiUsageLog(Base):
+    """Metadata-only AI model invocation log scoped by org_id (no prompt/transcript text)."""
+
+    __tablename__ = "ai_usage_logs"
+    __table_args__ = (
+        CheckConstraint(
+            "tier IN ('primary', 'secondary', 'fallback', 'escalation')",
+            name="tier_valid",
+        ),
+        CheckConstraint(
+            "status IN ('succeeded', 'fallback', 'escalated', 'quota_denied', 'failed')",
+            name="status_valid",
+        ),
+        CheckConstraint("prompt_tokens >= 0", name="prompt_tokens_non_negative"),
+        CheckConstraint("completion_tokens >= 0", name="completion_tokens_non_negative"),
+        CheckConstraint("latency_ms >= 0", name="latency_non_negative"),
+        Index("ix_ai_usage_logs_org_created", "org_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    actor_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    task_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    model_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    model_digest: Mapped[str] = mapped_column(
+        String(128), nullable=False, default="", server_default=text("''")
+    )
+    tier: Mapped[str] = mapped_column(String(24), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False)
+    prompt_tokens: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    completion_tokens: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    latency_ms: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    request_id: Mapped[str] = mapped_column(
+        String(128), nullable=False, default="", server_default=text("''")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class AiQuota(Base):
+    """Per-organization daily AI request and token quota ledger (CNV-024, A-12)."""
+
+    __tablename__ = "ai_quotas"
+    __table_args__ = (
+        UniqueConstraint("org_id", name="uq_ai_quotas_org_id"),
+        CheckConstraint("daily_request_limit >= 0", name="daily_request_limit_non_negative"),
+        CheckConstraint("daily_token_limit >= 0", name="daily_token_limit_non_negative"),
+        CheckConstraint("requests_used_today >= 0", name="requests_used_non_negative"),
+        CheckConstraint("tokens_used_today >= 0", name="tokens_used_non_negative"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    daily_request_limit: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=500, server_default=text("500")
+    )
+    daily_token_limit: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=500000, server_default=text("500000")
+    )
+    requests_used_today: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    tokens_used_today: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    usage_date: Mapped[date] = mapped_column(
+        Date, nullable=False, server_default=func.current_date()
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
