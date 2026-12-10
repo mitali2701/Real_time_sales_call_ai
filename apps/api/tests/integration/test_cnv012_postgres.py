@@ -39,6 +39,7 @@ from app.core.models import (
     ConsentRecord,
     Conversation,
     ConversationAnalysis,
+    ConversationParticipant,
     ConversationSegment,
     Customer,
     DocumentChunk,
@@ -369,6 +370,15 @@ def test_cnv012_postgres_catalogue_rls_and_pool_reset() -> None:
                         fallback_tier="fallback",
                     )
                 )
+                s.add(
+                    ConversationParticipant(
+                        org_id=org_a,
+                        conversation_id=conv_a.id,
+                        speaker_label="SPEAKER_00",
+                        role="customer",
+                        is_user_confirmed=False,
+                    )
+                )
                 await s.flush()
 
                 await set_tenant_context(s, org_b)
@@ -562,6 +572,15 @@ def test_cnv012_postgres_catalogue_rls_and_pool_reset() -> None:
                         sentiment_score=0.5,
                         summary="RLS Analysis B",
                         fallback_tier="fallback",
+                    )
+                )
+                s.add(
+                    ConversationParticipant(
+                        org_id=org_b,
+                        conversation_id=conv_b.id,
+                        speaker_label="SPEAKER_00",
+                        role="customer",
+                        is_user_confirmed=False,
                     )
                 )
                 await s.commit()
