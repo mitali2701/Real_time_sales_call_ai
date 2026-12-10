@@ -44,7 +44,7 @@ from app.conversations.analysis import (
     get_conversation_analysis_repository,
     get_model_router,
 )
-from app.core.permissions import ROLE_PERMISSIONS, require_permission
+from app.core.permissions import ROLE_PERMISSIONS, can, require_permission
 from app.deps import get_app_settings, get_request_id
 from app.errors import ProblemError
 from app.knowledge.retrieval import (
@@ -589,6 +589,23 @@ async def get_conversation_suggestions(
             status=403,
             title="Insufficient permissions",
             detail="Sales Copilot requires conv:read, catalog:read, and kb:read permissions.",
+            problem_type="auth/forbidden",
+        )
+    conv = await consent_repo.get_conversation(
+        org_id=auth.session.active_org_id, conversation_id=conversation_id
+    )
+    if conv is None:
+        raise ProblemError(
+            status=404,
+            title="Conversation not found",
+            detail="Conversation does not exist in the active organization.",
+            problem_type="conversations/not-found",
+        )
+    if not can(auth, "conv:read_all") and not can(auth, "conv:read", conv):
+        raise ProblemError(
+            status=403,
+            title="Forbidden",
+            detail="Missing resource permission: conv:read.",
             problem_type="auth/forbidden",
         )
     service = SalesCopilotService(model_router=model_router, settings=settings)

@@ -327,3 +327,62 @@ def test_sales_copilot_offline_fallback_and_cross_tenant_isolation(
         org_name="Copilot Org B",
     )
     assert client_b.get(f"/api/v1/conversations/{conv_id}/suggestions").status_code == 404
+
+
+def test_def_m3_06_same_org_sales_rep_cannot_read_other_reps_suggestions(
+    auth_harness: AuthTestHarness,
+) -> None:
+    """DEF-M3-06: Sales rep without conv:read_all gets 403 on another rep's suggestions."""
+    from urllib.parse import parse_qs, urlparse
+
+    owner_client, owner_csrf, _owner_uid, org_id = _register_and_login(
+        auth_harness,
+        email="copilot-owner-idor@example.com",
+        org_name="Copilot Ownership Org",
+    )
+    owner_headers = _csrf(owner_csrf)
+    conv = owner_client.post(
+        "/api/v1/conversations",
+        json={"channel": "upload", "title": "Private Deal Call"},
+        headers=owner_headers,
+    )
+    conv_id = uuid.UUID(conv.json()["id"])
+    asyncio.run(
+        auth_harness.speech_repo.replace_segments(
+            org_id=org_id,
+            conversation_id=conv_id,
+            segments=[
+                TranscribedSegment(
+                    segment_index=0,
+                    speaker_label="SPEAKER_00",
+                    speaker_role="customer",
+                    start_ms=0,
+                    end_ms=1000,
+                    text="Interested in your enterprise plan.",
+                    confidence=0.95,
+                    words=(),
+                )
+            ],
+            append=False,
+            now=datetime.now(UTC),
+        )
+    )
+
+    inv = owner_client.post(
+        "/api/v1/org/invitations",
+        json={"email": "copilot-rep@example.com", "role": "sales"},
+        headers=owner_headers,
+    )
+    assert inv.status_code == 201, inv.text
+    tok = parse_qs(urlparse(auth_harness.email_sink.invitation_outbox[-1].invitation_url).query)[
+        "token"
+    ][0]
+    rep_client = auth_harness.new_client()
+    assert (
+        rep_client.post(
+            "/api/v1/invitations/accept",
+            json={"token": tok, "password": "StrongPassword!1234"},
+        ).status_code
+        == 200
+    )
+    assert rep_client.get(f"/api/v1/conversations/{conv_id}/suggestions").status_code == 403
