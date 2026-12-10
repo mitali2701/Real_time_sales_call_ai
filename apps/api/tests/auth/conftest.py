@@ -2720,6 +2720,9 @@ class InMemorySpeechRepository:
     ) -> list[ConversationSegmentRecord]:
         return [s for s in self.segments.get(conversation_id, []) if s.org_id == org_id]
 
+    async def commit(self) -> None:
+        self._auth.commits += 1
+
 
 class InMemoryConversationAnalysisRepository:
     """In-memory ConversationAnalysisRepository double for CNV-028/029 offline tests."""
@@ -2767,6 +2770,9 @@ class InMemoryConversationAnalysisRepository:
         conversation_id: uuid.UUID,
     ) -> ConversationAnalysisRecord | None:
         return self.analyses.get((org_id, conversation_id))
+
+    async def commit(self) -> None:
+        self._auth.commits += 1
 
 
 class _OfflineStubLLMAdapter:

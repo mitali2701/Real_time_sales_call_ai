@@ -130,7 +130,7 @@ def test_r08_to_r12_analysis_primary_template_enum_pii_masking_and_detail(
         "sentiment": {"label": "positive", "score": 0.88},
         "intent": valid_intent,
         "entities": {
-            "product": ["SUV"],
+            "product": ["SUV 4532-0151-1283-0366"],
             "price": ["$35000"],
             "feature": ["automatic"],
             "budget": "$35000",
@@ -153,9 +153,13 @@ def test_r08_to_r12_analysis_primary_template_enum_pii_masking_and_detail(
         usage_repo=auth_harness.ai_usage_repo,
     )
 
+    commits_before = auth_harness.repo.commits
     res = client.post(f"/api/v1/conversations/{conv_id}/analyze", headers=headers)
     assert res.status_code == 200, res.text
+    # DEF-M3-FINAL-04: Transaction committed & entity PII masked before persistence
+    assert auth_harness.repo.commits > commits_before
     body = res.json()
+    assert "4532-0151-1283-0366" not in str(body["entities"])
     assert body["schema_version"] == "1"
     assert body["intent"] == valid_intent
     assert body["sentiment"]["label"] == "positive"
