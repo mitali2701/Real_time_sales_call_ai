@@ -267,3 +267,37 @@ async def test_db_model_config_repository_lookup_and_migration_ddl() -> None:
     sql_out = buf.getvalue()
     assert "CREATE TABLE model_configs" in sql_out
     assert "GRANT SELECT ON TABLE model_configs TO convora_app" in sql_out
+
+
+@pytest.mark.anyio
+async def test_def_m3_01_rejects_ipv4_mapped_ipv6_and_http_redirects() -> None:
+    """DEF-M3-01: Reject IPv4-mapped IPv6 metadata/public URLs and HTTP 3xx redirects (SSRF)."""
+    for bad_url in (
+        "http://[::ffff:169.254.169.254]:11434",
+        "http://[::ffff:8.8.8.8]:11434",
+    ):
+        with pytest.raises(LLMUnsafeUrlError):
+            validate_private_ollama_url(bad_url, resolve_dns=False)
+
+    def _redirect_handler(req: httpx.Request) -> httpx.Response:
+        del req
+        return httpx.Response(
+            302,
+            headers={"Location": "http://169.254.169.254/latest/meta-data/"},
+        )
+
+    transport = httpx.MockTransport(_redirect_handler)
+    async with httpx.AsyncClient(transport=transport, follow_redirects=True) as client:
+        adapter = OllamaHttpLLMAdapter(
+            base_url="http://127.0.0.1:11434",
+            resolve_dns=False,
+            client=client,
+        )
+        req = LLMGenerateRequest(
+            task_type="sentiment",
+            model="qwen3:8b",
+            system_prompt="sys",
+            user_prompt="hi",
+        )
+        with pytest.raises(LLMUnavailableError, match="HTTP 302"):
+            await adapter.generate(req)
