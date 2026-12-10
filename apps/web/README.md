@@ -2,12 +2,13 @@
 
 React 19 + TypeScript + Vite + Tailwind CSS v4 frontend for CONVORA AI.
 
-## Current Milestone State (`CNV-015`)
+## Current Milestone State (`CNV-021` in M2)
 - **Implemented:**
   - Tailwind CSS v4 design tokens (`src/styles/index.css`) and accessible UI primitives (`Button`, `Input`, `Alert`, `Badge`, `LoadingState`, `EmptyState`, `PasswordStrengthMeter`).
-  - OpenAPI-aligned fetch client (`src/api/client.ts`, `src/api/types.ts`, `src/api/endpoints.ts`) handling HTTPOnly cookie auth (`credentials: "include"`), RFC 9457 `application/problem+json` error parsing (`request_id`), and strictly in-memory CSRF tokens (`src/lib/csrf.ts` — zero tokens stored in `localStorage` or `sessionStorage`).
+  - OpenAPI-aligned fetch client (`src/api/client.ts`, `src/api/types.ts`, `src/api/endpoints.ts`) handling HTTPOnly cookie auth (`credentials: "include"`), `FormData` multipart uploads with CSRF, RFC 9457 `application/problem+json` error parsing (`request_id`), and strictly in-memory CSRF tokens (`src/lib/csrf.ts` — zero tokens stored in `localStorage` or `sessionStorage`).
   - Authentication & MFA flows: `/register`, `/verify-email`, `/login` (with TOTP / recovery code second-factor challenge), `/forgot-password`, `/reset-password`, `/accept-invite` (including MFA challenge when an invited existing user has MFA enabled), and `/settings/security` (`src/features/security/MfaSettingsPanel.tsx` with local SVG QR rendering).
-  - Authenticated `AppShell` with `RequireAuth` & `RequirePermission` guards, active organization switcher (`removeQueries` on tenant switch/logout), RBAC-gated Team/Org/Audit views, and honest `"Not yet available"` placeholders for upcoming M2–M5 modules.
+  - M2 Workspace & Configuration flows: `/settings/org` (industry templates & snapshot upgrades), `/onboarding` (7-step resumable wizard), `/products` (products, services & time-bound offers), and `/knowledge` (`.pdf`/`.txt`/`.docx`/`.csv` upload, job polling, immutable versions, XSS-safe hybrid RAG tester, confirmed deletion).
+  - Authenticated `AppShell` with `RequireAuth` & `RequirePermission` guards, active organization switcher (`removeQueries` on tenant switch/logout), RBAC-gated views, and honest `"Not yet available"` placeholders for upcoming M3–M5 modules (`Live Calls`, `Analytics`).
   - Strict Content-Security-Policy & security headers configured in [`vite.config.ts`](vite.config.ts), [`index.html`](index.html), [`public/_headers`](public/_headers), and [`infra/nginx.web.conf`](../../infra/nginx.web.conf) (`script-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`).
 - **AI Copilot, Knowledge Base, Analytics (`M2`–`M5`):** Scheduled in subsequent milestones.
 

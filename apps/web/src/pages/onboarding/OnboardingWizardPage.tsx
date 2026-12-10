@@ -894,15 +894,15 @@ export function OnboardingWizardPage() {
                 >
                   <UploadCloud className="mx-auto h-7 w-7 text-slate-400" aria-hidden="true" />
                   <p className="mt-2 text-sm text-slate-700">
-                    Drag and drop a <code>.pdf</code> or <code>.txt</code> knowledge file here, or
-                    choose a file below.
+                    Drag and drop a <code>.pdf</code>, <code>.txt</code>, <code>.docx</code>, or{" "}
+                    <code>.csv</code> knowledge file here, or choose a file below.
                   </p>
                   <input
                     key={orgId}
                     id="wiz-kb-file"
                     aria-label="Choose knowledge document file"
                     type="file"
-                    accept=".pdf,.txt"
+                    accept=".pdf,.txt,.docx,.csv"
                     className="mt-3 text-xs text-slate-700"
                     onChange={(e) => {
                       const picked = e.target.files?.[0] ?? null;

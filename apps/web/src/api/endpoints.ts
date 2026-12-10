@@ -11,8 +11,12 @@ import type {
   InvitationCreateIn,
   InvitationOut,
   InvitationRejectIn,
+  JobOut,
+  KnowledgeDocumentDetailOut,
   KnowledgeDocumentOut,
   KnowledgeKind,
+  KnowledgeSearchIn,
+  KnowledgeSearchOut,
   KnowledgeUploadOut,
   LoginIn,
   MemberOut,
@@ -333,6 +337,38 @@ export async function uploadKnowledgeDocument(params: {
   return apiRequest<KnowledgeUploadOut>("/knowledge/documents", {
     method: "POST",
     body: formData,
+  });
+}
+
+export async function getKnowledgeDocumentDetail(
+  documentId: string,
+): Promise<KnowledgeDocumentDetailOut> {
+  return apiRequest<KnowledgeDocumentDetailOut>(
+    `/knowledge/documents/${encodeURIComponent(documentId)}`,
+    { method: "GET" },
+  );
+}
+
+export async function reindexKnowledgeDocument(documentId: string): Promise<JobOut> {
+  return apiRequest<JobOut>(`/knowledge/documents/${encodeURIComponent(documentId)}/reindex`, {
+    method: "POST",
+  });
+}
+
+export async function deleteKnowledgeDocument(documentId: string): Promise<void> {
+  await apiRequest<void>(`/knowledge/documents/${encodeURIComponent(documentId)}`, {
+    method: "DELETE",
+  });
+}
+
+export async function getJobStatus(jobId: string): Promise<JobOut> {
+  return apiRequest<JobOut>(`/jobs/${encodeURIComponent(jobId)}`, { method: "GET" });
+}
+
+export async function searchKnowledgeBase(payload: KnowledgeSearchIn): Promise<KnowledgeSearchOut> {
+  return apiRequest<KnowledgeSearchOut>("/knowledge/search", {
+    method: "POST",
+    body: payload,
   });
 }
 
