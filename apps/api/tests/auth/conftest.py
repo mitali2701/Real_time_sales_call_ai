@@ -2033,7 +2033,11 @@ class InMemoryRetrievalRepository:
         model_name: str,
         chunk_embeddings: dict[uuid.UUID, list[float]],
     ) -> None:
+        from app.knowledge.retrieval import EmbeddingError
+
         for cid, vec in chunk_embeddings.items():
+            if len(vec) != 1024:
+                raise EmbeddingError(f"Expected 1024-dim vector, received {len(vec)}.")
             ch = self._auth.document_chunks.get(cid)
             if ch is not None and ch.org_id == org_id:
                 self._auth.chunk_embeddings[cid] = (model_name, list(vec))
@@ -2065,13 +2069,20 @@ class InMemoryRetrievalRepository:
         kind: str | None,
         branch_id: uuid.UUID | None,
         language: str | None,
+        embedding_model: str | None = None,
     ) -> list[RankedCandidate]:
+        from app.knowledge.retrieval import EmbeddingError
+
+        if len(query_embedding) != 1024:
+            raise EmbeddingError(f"Expected 1024-dim vector, received {len(query_embedding)}.")
         scored: list[tuple[float, DocumentChunkRecord]] = []
         for ch in self._active_chunks(
             org_id=org_id, kind=kind, branch_id=branch_id, language=language
         ):
             stored = self._auth.chunk_embeddings.get(ch.id)
             if stored is None:
+                continue
+            if embedding_model is not None and stored[0] != embedding_model:
                 continue
             sim = cosine_similarity(query_embedding, stored[1])
             scored.append((sim, ch))

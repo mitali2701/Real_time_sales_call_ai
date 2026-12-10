@@ -6,13 +6,14 @@ import asyncio
 import os
 import secrets
 import uuid
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import pytest
 from fastapi import Request
 from fastapi.testclient import TestClient
-from sqlalchemy import event, select, text
+from sqlalchemy import event, select, text, update
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
@@ -214,6 +215,26 @@ def test_cnv020_postgres_pgvector_hnsw_gin_hybrid_search_and_rls(tmp_path: Path)
                             query="powertrain lithium battery",
                         )
                         assert out_b.abstained is True
+
+                    # Expired validity window excludes chunks from both vector and keyword SQL!
+                    async with tenant_session_scope(factory, org_a) as s:
+                        expired_at = datetime.now(UTC) - timedelta(days=1)
+                        await s.execute(
+                            update(DocumentChunk)
+                            .where(DocumentChunk.org_id == org_a)
+                            .values(valid_until=expired_at)
+                        )
+                        await s.commit()
+
+                    async with tenant_session_scope(factory, org_a) as s:
+                        expired_res = await ret_svc.search(
+                            repo=SqlRetrievalRepository(s),
+                            auth=None,
+                            org_id_override=org_a,
+                            query="powertrain lithium battery coverage",
+                        )
+                        assert expired_res.abstained is True
+                        assert expired_res.hits == []
                 finally:
                     await engine.dispose()
 

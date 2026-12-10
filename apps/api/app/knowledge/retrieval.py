@@ -6,6 +6,7 @@ import hashlib
 import math
 import re
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal, Protocol
@@ -14,7 +15,7 @@ from urllib.parse import urlparse
 import httpx
 from fastapi import Depends
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import Float, cast, column, func, select, table
+from sqlalchemy import Float, cast, column, func, or_, select, table
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.repository import AuditEventInput, SqlAuthRepository
@@ -131,6 +132,8 @@ class LocalDeterministicEmbeddingAdapter:
     """Offline 1024-dim feature-hashed token + bigram embedding adapter for CI & fallback."""
 
     def __init__(self, *, model_name: str = "bge-m3", dimensions: int = 1024) -> None:
+        if dimensions < 1:
+            raise EmbeddingError("Embedding dimensions must be >= 1.")
         self.model_name = model_name
         self.dimensions = dimensions
 
@@ -175,6 +178,8 @@ class OllamaEmbeddingAdapter:
         parsed = urlparse(cleaned)
         if parsed.scheme not in {"http", "https"} or not parsed.netloc:
             raise EmbeddingError("OLLAMA_BASE_URL must be a valid http(s) URL.")
+        if dimensions < 1:
+            raise EmbeddingError("Embedding dimensions must be >= 1.")
         self._endpoint = f"{cleaned}/api/embed"
         self.model_name = model_name
         self.dimensions = dimensions
@@ -185,16 +190,26 @@ class OllamaEmbeddingAdapter:
         if not texts:
             return []
         payload = {"model": self.model_name, "input": texts}
-        if self._client is not None:
-            resp = await self._client.post(self._endpoint, json=payload, timeout=self._timeout)
-        else:
-            async with httpx.AsyncClient(timeout=self._timeout) as client:
-                resp = await client.post(self._endpoint, json=payload)
+        try:
+            if self._client is not None:
+                resp = await self._client.post(
+                    self._endpoint, json=payload, timeout=self._timeout
+                )
+            else:
+                async with httpx.AsyncClient(timeout=self._timeout) as client:
+                    resp = await client.post(self._endpoint, json=payload)
+        except httpx.HTTPError as exc:
+            raise EmbeddingError(
+                f"Embedding provider request failed ({type(exc).__name__})."
+            ) from exc
 
         if resp.status_code >= 400:
             raise EmbeddingError(f"Ollama embedding HTTP {resp.status_code}.")
-        data = resp.json()
-        vectors = data.get("embeddings")
+        try:
+            data = resp.json()
+        except ValueError as exc:
+            raise EmbeddingError("Embedding provider returned invalid JSON.") from exc
+        vectors = data.get("embeddings") if isinstance(data, dict) else None
         if not isinstance(vectors, list) or len(vectors) != len(texts):
             raise EmbeddingError("Embedding response count mismatch.")
         out: list[list[float]] = []
@@ -203,7 +218,16 @@ class OllamaEmbeddingAdapter:
                 raise EmbeddingError(
                     f"Expected {self.dimensions}-dim vector from '{self.model_name}'."
                 )
-            out.append(_normalize_vector([float(x) for x in raw_vec]))
+            converted: list[float] = []
+            for x in raw_vec:
+                try:
+                    val = float(x)
+                except (TypeError, ValueError) as exc:
+                    raise EmbeddingError("Embedding vector contains non-numeric element.") from exc
+                if not math.isfinite(val):
+                    raise EmbeddingError("Embedding vector contains non-finite float value.")
+                converted.append(val)
+            out.append(_normalize_vector(converted))
         return out
 
 
@@ -302,6 +326,7 @@ class RetrievalRepository(Protocol):
         kind: str | None,
         branch_id: uuid.UUID | None,
         language: str | None,
+        embedding_model: str | None = None,
     ) -> list[RankedCandidate]:
         """Return top-N cosine similarity matches scoped strictly to org_id and active chunks."""
 
@@ -332,9 +357,16 @@ def _format_vector_literal(vec: list[float]) -> str:
 class SqlRetrievalRepository:
     """PostgreSQL pgvector HNSW + GIN tsvector retrieval under FORCE RLS (CNV-020)."""
 
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(self, session: AsyncSession, *, expected_dimensions: int = 1024) -> None:
         self._session = session
         self._audit = SqlAuthRepository(session)
+        self._expected_dimensions = expected_dimensions
+
+    def _validate_vector_dimensions(self, vec: list[float]) -> None:
+        if len(vec) != self._expected_dimensions:
+            raise EmbeddingError(
+                f"Expected {self._expected_dimensions}-dim vector, received {len(vec)}."
+            )
 
     async def store_chunk_embeddings(
         self,
@@ -345,6 +377,8 @@ class SqlRetrievalRepository:
     ) -> None:
         if not chunk_embeddings:
             return
+        for candidate_vec in chunk_embeddings.values():
+            self._validate_vector_dimensions(candidate_vec)
         scoped = TenantScopedRepository[DocumentChunk](self._session, org_id)
         await scoped.ensure_rls_context()
         rows = (
@@ -392,9 +426,12 @@ class SqlRetrievalRepository:
         kind: str | None,
         branch_id: uuid.UUID | None,
         language: str | None,
+        embedding_model: str | None = None,
     ) -> list[RankedCandidate]:
+        self._validate_vector_dimensions(query_embedding)
         await set_tenant_context(self._session, org_id)
         await self._maybe_enable_iterative_scan()
+        now = datetime.now(UTC)
         vec_param = cast(query_embedding, VectorType(len(query_embedding)))
         distance_expr = DocumentChunk.embedding.op("<=>", return_type=Float)(vec_param)
         stmt = (
@@ -421,8 +458,12 @@ class SqlRetrievalRepository:
                 DocumentChunk.org_id == org_id,
                 DocumentChunk.is_active.is_(True),
                 DocumentChunk.embedding.is_not(None),
+                or_(DocumentChunk.valid_from.is_(None), DocumentChunk.valid_from <= now),
+                or_(DocumentChunk.valid_until.is_(None), DocumentChunk.valid_until > now),
             )
         )
+        if embedding_model:
+            stmt = stmt.where(DocumentChunk.embedding_model == embedding_model)
         if kind:
             stmt = stmt.where(DocumentChunk.kind == kind)
         if branch_id is not None:
@@ -461,6 +502,7 @@ class SqlRetrievalRepository:
         language: str | None,
     ) -> list[RankedCandidate]:
         await set_tenant_context(self._session, org_id)
+        now = datetime.now(UTC)
         tsq = func.websearch_to_tsquery("english", query)
         rank_expr = func.ts_rank_cd(DocumentChunk.tsv, tsq, 32)
         stmt = (
@@ -487,6 +529,8 @@ class SqlRetrievalRepository:
                 DocumentChunk.org_id == org_id,
                 DocumentChunk.is_active.is_(True),
                 DocumentChunk.tsv.op("@@")(tsq),
+                or_(DocumentChunk.valid_from.is_(None), DocumentChunk.valid_from <= now),
+                or_(DocumentChunk.valid_until.is_(None), DocumentChunk.valid_until > now),
             )
         )
         if kind:
@@ -619,7 +663,7 @@ def fuse_rrf_candidates(
             )
         )
 
-    fused.sort(key=lambda h: (h.rrf_score, h.signal_score), reverse=True)
+    fused.sort(key=lambda h: (-h.rrf_score, -h.signal_score, str(h.chunk_id)))
     return fused[:top_k]
 
 
@@ -685,6 +729,7 @@ class HybridRetrievalService:
             kind=kind,
             branch_id=branch_id,
             language=language,
+            embedding_model=self._adapter.model_name,
         )
         kw_candidates = await repo.search_keyword(
             org_id=org_id,
@@ -787,6 +832,22 @@ def get_retrieval_repository(
 ) -> RetrievalRepository:
     """Provide SQL-backed pgvector/tsvector RetrievalRepository."""
     return SqlRetrievalRepository(session)
+
+
+def make_embedding_post_processor_factory(
+    settings: Settings,
+) -> Callable[[AsyncSession], IngestionEmbeddingPostProcessor]:
+    """Create worker post-processor factory binding settings-configured embedding adapter."""
+
+    def _build(session: AsyncSession) -> IngestionEmbeddingPostProcessor:
+        return IngestionEmbeddingPostProcessor(
+            adapter=build_embedding_adapter(settings),
+            retrieval_repo=SqlRetrievalRepository(
+                session, expected_dimensions=settings.embedding_dimensions
+            ),
+        )
+
+    return _build
 
 
 async def backfill_org_chunk_embeddings(
