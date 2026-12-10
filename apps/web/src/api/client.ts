@@ -59,7 +59,8 @@ export async function apiRequest<T>(
 
   const headers = new Headers();
   headers.set("Accept", "application/json, application/problem+json");
-  if (options.body !== undefined) {
+  const isFormData = typeof FormData !== "undefined" && options.body instanceof FormData;
+  if (options.body !== undefined && !isFormData) {
     headers.set("Content-Type", "application/json");
   }
   if (MUTATING_METHODS.has(method)) {
@@ -75,7 +76,12 @@ export async function apiRequest<T>(
       method,
       headers,
       credentials: "include",
-      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      body:
+        options.body === undefined
+          ? undefined
+          : isFormData
+            ? (options.body as FormData)
+            : JSON.stringify(options.body),
       signal: options.signal,
     });
   } catch (err) {

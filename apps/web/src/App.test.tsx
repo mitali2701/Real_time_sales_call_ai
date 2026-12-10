@@ -686,7 +686,9 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
 
     await screen.findByRole("heading", { name: /Industry Template & Snapshot/i });
     expect(await screen.findByText("SKU")).toBeInTheDocument();
-    expect(screen.getByText(/scheduled in CNV-017/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: /Open 7-Step Business Onboarding Wizard/i }),
+    ).toBeInTheDocument();
 
     const selector = await screen.findByLabelText("Industry template selector");
     await user.selectOptions(selector, "car_showroom");
@@ -949,5 +951,219 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
     await user.type(screen.getByLabelText("Offer title"), "EV Launch Bonus");
     await user.click(screen.getByRole("button", { name: /Create offer/i }));
     expect(await screen.findByText("EV Launch Bonus")).toBeInTheDocument();
+  });
+
+  it("renders 7-step Onboarding Wizard, enforces typed cloud confirmation, and resumes state (CNV-017 / AC-05 / F-09)", async () => {
+    const user = userEvent.setup();
+    const completedSteps: string[] = [];
+    let orgName = "Initial Org";
+    let templateSlug = "general";
+    let cloudOptIn = false;
+    let transcriptDays = 365;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+
+      if (url.endsWith("/api/v1/me") && method === "GET") {
+        return jsonResponse({
+          user_id: "u-wiz",
+          email: "owner@convora.ai",
+          active_org_id: "org-wiz",
+          role: "owner",
+          csrf_token: "csrf-wiz",
+          email_verified_at: "2026-01-01T00:00:00Z",
+          expires_at: "2026-12-30T00:00:00Z",
+        });
+      }
+      if (url.endsWith("/api/v1/orgs") && method === "GET") {
+        return jsonResponse([
+          {
+            id: "org-wiz",
+            name: orgName,
+            industry: templateSlug,
+            plan: "free",
+            status: "active",
+            role: "owner",
+            membership_status: "active",
+            created_at: "2026-12-01T00:00:00Z",
+            updated_at: "2026-12-01T00:00:00Z",
+          },
+        ]);
+      }
+      if (url.endsWith("/api/v1/industry-templates") && method === "GET") {
+        return jsonResponse([
+          {
+            slug: "general",
+            version: "1.0.0",
+            name: "General Sales & Support",
+            description: "General",
+            support_class: "class_a",
+            schema_version: "2026-01",
+            is_active: true,
+          },
+          {
+            slug: "car_showroom",
+            version: "1.0.0",
+            name: "Car Showroom",
+            description: "Automotive",
+            support_class: "class_a",
+            schema_version: "2026-01",
+            is_active: true,
+          },
+        ]);
+      }
+      if (url.endsWith("/api/v1/org/branches") && method === "GET") {
+        return jsonResponse([]);
+      }
+      if (url.includes("/api/v1/products") && method === "GET") {
+        return jsonResponse({ items: [], total: 0, limit: 5, offset: 0 });
+      }
+      if (url.endsWith("/api/v1/knowledge/documents") && method === "GET") {
+        return jsonResponse([]);
+      }
+      if (url.endsWith("/api/v1/org/setup") && method === "GET") {
+        const order = [
+          "organization",
+          "business_profile",
+          "products",
+          "knowledge",
+          "team",
+          "ai_settings",
+          "privacy",
+        ];
+        const nextStep = order.find((s) => !completedSteps.includes(s)) ?? null;
+        return jsonResponse({
+          org_id: "org-wiz",
+          organization_name: orgName,
+          industry: templateSlug,
+          template_slug: templateSlug,
+          template_version: "1.0.0",
+          completed_steps: [...completedSteps],
+          next_step: nextStep,
+          is_completed: nextStep === null,
+          business_profile: { timezone: "UTC", default_language: "en" },
+          ai_settings: {
+            tone: "professional",
+            response_language: "en",
+            escalation_rules: [],
+            cloud_opt_in: cloudOptIn,
+            required_confirmation_phrase: "ENABLE CLOUD INFERENCE",
+          },
+          retention: {
+            transcript_days: transcriptDays,
+            audit_days: 730,
+            audio_retention_enabled: false,
+            audio_days: 30,
+            consent_notice: "Calls may be transcribed with caller notice.",
+            updated_at: "2026-12-01T00:00:00Z",
+          },
+          branches_count: 0,
+          products_count: 0,
+          knowledge_documents_count: 0,
+          members_and_invites_count: 1,
+          updated_at: "2026-12-01T00:00:00Z",
+        });
+      }
+      if (url.endsWith("/api/v1/org/setup") && method === "PUT") {
+        const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        const step = String(body.step ?? "");
+        if (step === "organization") {
+          if (typeof body.organization_name === "string") {
+            orgName = body.organization_name;
+          }
+          if (typeof body.template_slug === "string") {
+            templateSlug = body.template_slug;
+          }
+        }
+        if (step === "ai_settings") {
+          const ai = body.ai_settings as Record<string, unknown>;
+          cloudOptIn = Boolean(ai?.cloud_opt_in);
+        }
+        if (step === "privacy") {
+          const ret = body.retention as Record<string, unknown>;
+          transcriptDays = Number(ret?.transcript_days ?? 365);
+        }
+        if (!completedSteps.includes(step)) {
+          completedSteps.push(step);
+        }
+        const order = [
+          "organization",
+          "business_profile",
+          "products",
+          "knowledge",
+          "team",
+          "ai_settings",
+          "privacy",
+        ];
+        const nextStep = order.find((s) => !completedSteps.includes(s)) ?? null;
+        return jsonResponse({
+          org_id: "org-wiz",
+          organization_name: orgName,
+          industry: templateSlug,
+          template_slug: templateSlug,
+          template_version: "1.0.0",
+          completed_steps: [...completedSteps],
+          next_step: nextStep,
+          is_completed: nextStep === null,
+          business_profile: { timezone: "UTC", default_language: "en" },
+          ai_settings: {
+            tone: "professional",
+            response_language: "en",
+            escalation_rules: [],
+            cloud_opt_in: cloudOptIn,
+            required_confirmation_phrase: "ENABLE CLOUD INFERENCE",
+          },
+          retention: {
+            transcript_days: transcriptDays,
+            audit_days: 730,
+            audio_retention_enabled: false,
+            audio_days: 30,
+            consent_notice: "Calls may be transcribed with caller notice.",
+            updated_at: "2026-12-01T00:00:00Z",
+          },
+          branches_count: 0,
+          products_count: 0,
+          knowledge_documents_count: 0,
+          members_and_invites_count: 1,
+          updated_at: "2026-12-01T00:00:00Z",
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    window.history.pushState({}, "", "/onboarding");
+    render(<App />);
+
+    await screen.findByRole("heading", { name: /Organization Onboarding Wizard/i });
+    const nameInput = screen.getByLabelText(/Company \/ Organization Name/i);
+    await user.clear(nameInput);
+    await user.type(nameInput, "Apex Motors Wizard");
+    await user.selectOptions(screen.getByLabelText(/Industry Template/i), "car_showroom");
+    await user.click(screen.getByRole("button", { name: /Save & Continue/i }));
+
+    await screen.findByRole("heading", { name: /Step 2 — Business Profile/i });
+    await user.click(screen.getByRole("button", { name: /Step 6/i }));
+    await screen.findByRole("heading", { name: /Step 6 — AI Assistant/i });
+
+    const optInCheckbox = screen.getByLabelText(/Enable optional Cloud LLM Fallback/i);
+    expect(optInCheckbox).not.toBeChecked();
+    await user.click(optInCheckbox);
+    await user.click(screen.getByRole("button", { name: /Save & Continue/i }));
+    expect(
+      await screen.findByText(/Enabling cloud inference requires typing/i),
+    ).toBeInTheDocument();
+
+    await user.type(
+      screen.getByLabelText(/Type "ENABLE CLOUD INFERENCE" to confirm/i),
+      "ENABLE CLOUD INFERENCE",
+    );
+    await user.click(screen.getByRole("button", { name: /Save & Continue/i }));
+
+    await screen.findByRole("heading", { name: /Step 7 — Privacy/i });
+    await user.click(screen.getByRole("button", { name: /Complete Setup/i }));
+    await waitFor(() => {
+      expect(completedSteps).toContain("privacy");
+    });
   });
 });

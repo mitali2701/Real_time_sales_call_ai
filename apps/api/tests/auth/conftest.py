@@ -68,6 +68,14 @@ from app.orgs.repository import (
     UserOrgMembershipRecord,
 )
 from app.orgs.router import get_org_repository
+from app.orgs.setup import (
+    BranchRecord,
+    DuplicateBranchError,
+    RetentionPolicyRecord,
+    SetupRepository,
+    SetupResourceCounts,
+    get_setup_repository,
+)
 
 
 @dataclass
@@ -307,6 +315,8 @@ class InMemoryAuthRepository:
     document_versions: dict[uuid.UUID, DocumentVersionRecord] = field(default_factory=dict)
     document_chunks: dict[uuid.UUID, DocumentChunkRecord] = field(default_factory=dict)
     jobs: dict[uuid.UUID, JobRecord] = field(default_factory=dict)
+    branches: dict[uuid.UUID, BranchRecord] = field(default_factory=dict)
+    retention_policies: dict[uuid.UUID, RetentionPolicyRecord] = field(default_factory=dict)
     audit_logs: list[AuditEventInput] = field(default_factory=list)
     commits: int = 0
 
@@ -1927,6 +1937,154 @@ class InMemoryKnowledgeRepository:
         self._auth.commits += 1
 
 
+class InMemorySetupRepository(SetupRepository):
+    """In-memory SetupRepository double for CNV-017 offline tests."""
+
+    def __init__(self, auth_repo: InMemoryAuthRepository) -> None:
+        self._auth = auth_repo
+
+    async def get_org_name_industry(self, org_id: uuid.UUID) -> tuple[str, str] | None:
+        org = self._auth.orgs.get(org_id)
+        return (org.name, org.industry) if org is not None else None
+
+    async def update_org_name(self, org_id: uuid.UUID, name: str, now: datetime) -> None:
+        org = self._auth.orgs.get(org_id)
+        if org is not None:
+            org.name = name
+            org.updated_at = now
+
+    async def get_org_settings(self, org_id: uuid.UUID) -> OrgSettingsRecord | None:
+        rec = self._auth.org_settings.get(org_id)
+        if rec is None:
+            tpl_repo = InMemoryTemplateRepository(self._auth)
+            return await tpl_repo.get_org_settings(org_id)
+        return rec
+
+    async def update_business_profile(
+        self, org_id: uuid.UUID, business_profile: dict[str, Any], now: datetime
+    ) -> OrgSettingsRecord | None:
+        cur = await self.get_org_settings(org_id)
+        if cur is None:
+            return None
+        updated = replace(cur, business_profile=dict(business_profile), updated_at=now)
+        self._auth.org_settings[org_id] = updated
+        return updated
+
+    async def update_ai_settings(
+        self, org_id: uuid.UUID, ai_settings: dict[str, Any], now: datetime
+    ) -> OrgSettingsRecord | None:
+        cur = await self.get_org_settings(org_id)
+        if cur is None:
+            return None
+        updated = replace(cur, ai_settings=dict(ai_settings), updated_at=now)
+        self._auth.org_settings[org_id] = updated
+        return updated
+
+    async def update_setup_state(
+        self, org_id: uuid.UUID, setup_state: dict[str, Any], now: datetime
+    ) -> OrgSettingsRecord | None:
+        cur = await self.get_org_settings(org_id)
+        if cur is None:
+            return None
+        updated = replace(cur, setup_state=dict(setup_state), updated_at=now)
+        self._auth.org_settings[org_id] = updated
+        return updated
+
+    async def list_branches(self, org_id: uuid.UUID) -> list[BranchRecord]:
+        rows = [b for b in self._auth.branches.values() if b.org_id == org_id]
+        rows.sort(key=lambda b: b.created_at)
+        return rows
+
+    async def create_branch(
+        self,
+        *,
+        org_id: uuid.UUID,
+        name: str,
+        city: str,
+        address: str,
+        phone: str,
+        operating_hours: dict[str, str],
+        is_active: bool,
+        now: datetime,
+    ) -> BranchRecord:
+        if any(
+            b.org_id == org_id and b.name.lower() == name.lower()
+            for b in self._auth.branches.values()
+        ):
+            raise DuplicateBranchError("Duplicate branch name.")
+        rec = BranchRecord(
+            id=uuid.uuid4(),
+            org_id=org_id,
+            name=name,
+            city=city,
+            address=address,
+            phone=phone,
+            operating_hours=dict(operating_hours),
+            is_active=is_active,
+            created_at=now,
+            updated_at=now,
+        )
+        self._auth.branches[rec.id] = rec
+        return rec
+
+    async def get_retention_policy(self, org_id: uuid.UUID) -> RetentionPolicyRecord | None:
+        return self._auth.retention_policies.get(org_id)
+
+    async def upsert_retention_policy(
+        self,
+        *,
+        org_id: uuid.UUID,
+        transcript_days: int,
+        audit_days: int,
+        audio_retention_enabled: bool,
+        audio_days: int,
+        consent_notice: str,
+        updated_by: uuid.UUID,
+        now: datetime,
+    ) -> RetentionPolicyRecord:
+        prev = self._auth.retention_policies.get(org_id)
+        rec = RetentionPolicyRecord(
+            id=prev.id if prev is not None else uuid.uuid4(),
+            org_id=org_id,
+            transcript_days=transcript_days,
+            audit_days=audit_days,
+            audio_retention_enabled=audio_retention_enabled,
+            audio_days=audio_days,
+            consent_notice=consent_notice,
+            updated_by=updated_by,
+            updated_at=now,
+        )
+        self._auth.retention_policies[org_id] = rec
+        return rec
+
+    async def count_resources(self, org_id: uuid.UUID) -> SetupResourceCounts:
+        branches = sum(1 for b in self._auth.branches.values() if b.org_id == org_id)
+        products = sum(1 for p in self._auth.products.values() if p.org_id == org_id)
+        kb_docs = sum(1 for d in self._auth.knowledge_docs.values() if d.org_id == org_id)
+        members = sum(
+            1
+            for m in self._auth.memberships
+            if m.org_id == org_id and m.status == "active"
+        )
+        invites = sum(
+            1
+            for inv in self._auth.invitations.values()
+            if inv.org_id == org_id and inv.status == "pending"
+        )
+        return SetupResourceCounts(
+            branches=branches,
+            products=products,
+            knowledge_documents=kb_docs,
+            members_and_invites=members + invites,
+        )
+
+    async def record_audit_event(self, event: AuditEventInput) -> None:
+        self._auth.audit_logs.append(event)
+
+    async def commit(self) -> None:
+        self._auth.commits += 1
+
+
 @dataclass
 class StubClock:
     """Mutable UTC test clock avoiding flaky real-time sleeps in rate-limit tests."""
@@ -1962,6 +2120,7 @@ class AuthTestHarness:
     catalog_repo: InMemoryCatalogRepository
     job_repo: InMemoryJobQueueRepository
     knowledge_repo: InMemoryKnowledgeRepository
+    setup_repo: InMemorySetupRepository
     storage: LocalFileStorageBackend
 
     def new_client(self, *, cookies: dict[str, str] | None = None) -> TestClient:
@@ -1998,6 +2157,7 @@ def auth_harness(tmp_path: Path) -> AuthTestHarness:
     catalog_repo = InMemoryCatalogRepository(repo)
     job_repo = InMemoryJobQueueRepository(repo)
     knowledge_repo = InMemoryKnowledgeRepository(repo)
+    setup_repo = InMemorySetupRepository(repo)
     storage = LocalFileStorageBackend(storage_dir)
     rate_limits = InMemoryRateLimitBackend()
     email_sink = ConsoleEmailSink()
@@ -2017,6 +2177,7 @@ def auth_harness(tmp_path: Path) -> AuthTestHarness:
     app.dependency_overrides[get_catalog_repository] = lambda: catalog_repo
     app.dependency_overrides[get_job_repository] = lambda: job_repo
     app.dependency_overrides[get_knowledge_repository] = lambda: knowledge_repo
+    app.dependency_overrides[get_setup_repository] = lambda: setup_repo
     app.dependency_overrides[get_file_storage_backend] = lambda: storage
     app.dependency_overrides[get_rate_limit_backend] = lambda: rate_limits
 
@@ -2031,6 +2192,7 @@ def auth_harness(tmp_path: Path) -> AuthTestHarness:
         catalog_repo=catalog_repo,
         job_repo=job_repo,
         knowledge_repo=knowledge_repo,
+        setup_repo=setup_repo,
         storage=storage,
         rate_limits=rate_limits,
         email_sink=email_sink,

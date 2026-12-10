@@ -33,6 +33,7 @@ from app.core.db import (
 from app.core.models import (
     AuditLog,
     BackgroundJob,
+    Branch,
     DocumentChunk,
     DocumentVersion,
     FileObject,
@@ -40,6 +41,7 @@ from app.core.models import (
     KnowledgeDocument,
     Offer,
     Product,
+    RetentionPolicy,
 )
 from app.core.tenancy import (
     TENANT_TABLE_CATALOGUE,
@@ -282,6 +284,8 @@ def test_cnv012_postgres_catalogue_rls_and_pool_reset() -> None:
                         state="succeeded",
                     )
                 )
+                s.add(Branch(org_id=org_a, name="HQ Branch", city="Austin"))
+                s.add(RetentionPolicy(org_id=org_a, transcript_days=365, audit_days=730))
                 await s.flush()
 
                 await set_tenant_context(s, org_b)
@@ -399,6 +403,8 @@ def test_cnv012_postgres_catalogue_rls_and_pool_reset() -> None:
                         state="succeeded",
                     )
                 )
+                s.add(Branch(org_id=org_b, name="Beta HQ", city="Seattle"))
+                s.add(RetentionPolicy(org_id=org_b, transcript_days=365, audit_days=730))
                 await s.commit()
 
             # 3. Unset context returns ZERO rows across EVERY table in TENANT_TABLE_CATALOGUE.
