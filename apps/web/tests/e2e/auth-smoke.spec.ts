@@ -315,4 +315,150 @@ test.describe("CONVORA AI Web Auth Smoke", () => {
     await expect(qrImg).toHaveAttribute("src", /^data:image\/png;base64,/);
     expect(cspErrors).toEqual([]);
   });
+
+  test("navigates 7-step Onboarding Wizard cleanly under strict CSP (F-09 / AC-05)", async ({
+    page,
+  }) => {
+    const cspErrors: string[] = [];
+    page.on("pageerror", (err) => cspErrors.push(err.message));
+
+    const completed: string[] = [];
+    await page.route("**/api/v1/**", async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      const method = request.method();
+
+      if (url.pathname === "/api/v1/me" && method === "GET") {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            user_id: "u-e2e-wiz",
+            email: "owner@convora.example",
+            active_org_id: "org-e2e-wiz",
+            role: "owner",
+            csrf_token: "csrf-e2e-wiz",
+            email_verified_at: "2026-01-01T00:00:00Z",
+            expires_at: "2026-12-30T00:00:00Z",
+          }),
+        });
+        return;
+      }
+      if (url.pathname === "/api/v1/orgs" && method === "GET") {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify([
+            {
+              id: "org-e2e-wiz",
+              name: "Wizard Motors",
+              industry: "car_showroom",
+              plan: "free",
+              status: "active",
+              role: "owner",
+              membership_status: "active",
+              created_at: "2026-12-01T00:00:00Z",
+              updated_at: "2026-12-01T00:00:00Z",
+            },
+          ]),
+        });
+        return;
+      }
+      if (url.pathname === "/api/v1/industry-templates" && method === "GET") {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify([
+            {
+              slug: "car_showroom",
+              version: "1.0.0",
+              name: "Car Showroom",
+              description: "Automotive",
+              support_class: "class_a",
+              schema_version: "2026-01",
+              is_active: true,
+            },
+          ]),
+        });
+        return;
+      }
+      if (url.pathname === "/api/v1/org/branches" && method === "GET") {
+        await route.fulfill({ status: 200, contentType: "application/json", body: "[]" });
+        return;
+      }
+      if (url.pathname === "/api/v1/products" && method === "GET") {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ items: [], total: 0, limit: 5, offset: 0 }),
+        });
+        return;
+      }
+      if (url.pathname === "/api/v1/knowledge/documents" && method === "GET") {
+        await route.fulfill({ status: 200, contentType: "application/json", body: "[]" });
+        return;
+      }
+      if (url.pathname === "/api/v1/org/setup") {
+        if (method === "PUT") {
+          const payload = request.postDataJSON() as { step: string };
+          if (!completed.includes(payload.step)) {
+            completed.push(payload.step);
+          }
+        }
+        const steps = [
+          "organization",
+          "business_profile",
+          "products",
+          "knowledge",
+          "team",
+          "ai_settings",
+          "privacy",
+        ];
+        const nextStep = steps.find((s) => !completed.includes(s)) ?? null;
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            org_id: "org-e2e-wiz",
+            organization_name: "Wizard Motors",
+            industry: "car_showroom",
+            template_slug: "car_showroom",
+            template_version: "1.0.0",
+            completed_steps: completed,
+            next_step: nextStep,
+            is_completed: nextStep === null,
+            business_profile: { timezone: "UTC", default_language: "en" },
+            ai_settings: {
+              tone: "professional",
+              response_language: "en",
+              escalation_rules: [],
+              cloud_opt_in: false,
+              required_confirmation_phrase: "ENABLE CLOUD INFERENCE",
+            },
+            retention: {
+              transcript_days: 365,
+              audit_days: 730,
+              audio_retention_enabled: false,
+              audio_days: 30,
+              consent_notice: "Calls may be transcribed with notice.",
+              updated_at: "2026-12-01T00:00:00Z",
+            },
+            branches_count: 0,
+            products_count: 0,
+            knowledge_documents_count: 0,
+            members_and_invites_count: 1,
+            updated_at: "2026-12-01T00:00:00Z",
+          }),
+        });
+        return;
+      }
+      await route.fulfill({ status: 404, body: "{}" });
+    });
+
+    await page.goto("/onboarding");
+    await expect(page.getByRole("heading", { name: /Organization Onboarding Wizard/i })).toBeVisible();
+    await page.getByRole("button", { name: /Save & Continue/i }).press("Enter");
+    await expect(page.getByRole("heading", { name: /Step 2 — Business Profile/i })).toBeVisible();
+    expect(cspErrors).toEqual([]);
+  });
 });

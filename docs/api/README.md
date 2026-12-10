@@ -76,7 +76,7 @@ Canonical system roles (`roles` table & [`apps/api/app/core/permissions.py`](../
 ## Tenant Isolation Guarantees (`CNV-012` + `CNV-016`)
 
 - [`apps/api/app/core/tenancy.py`](../../apps/api/app/core/tenancy.py) enforces server-derived `TenantContext` strictly from authenticated session memberships (`TenantContextMiddleware`, `resolve_tenant_context`, `require_tenant_context`) and rejects conflicting client `X-Org-Id`, `X-Tenant-Id`, or `?org_id=` overrides with `403 tenant-context-invalid`.
-- All tables carrying `org_id` (`organization_memberships`, `invitations`, `audit_logs`, `organization_settings`, `products`, `offers`, `file_objects`, `knowledge_documents`, `document_versions`, `document_chunks`, `jobs`) are registered in `TENANT_TABLE_CATALOGUE`, enforce `ENABLE` + `FORCE ROW LEVEL SECURITY` in PostgreSQL via migrations `0001`, `0005`, `0008`, `0009`, and `0010`, and return 0 rows when `app.org_id` is unset.
+- All tables carrying `org_id` (`organization_memberships`, `invitations`, `audit_logs`, `organization_settings`, `products`, `offers`, `file_objects`, `knowledge_documents`, `document_versions`, `document_chunks`, `jobs`, `branches`, `retention_policies`) are registered in `TENANT_TABLE_CATALOGUE`, enforce `ENABLE` + `FORCE ROW LEVEL SECURITY` in PostgreSQL via migrations `0001`, `0005`, `0008`, `0009`, `0010`, and `0011`, and return 0 rows when `app.org_id` is unset.
 - `TenantScopedRepository` and AST check `find_raw_tenant_text_queries()` ban un-scoped queries and raw SQL `text()` calls on tenant tables.
 
 ## Audit Logging Endpoints (`CNV-013`)
@@ -141,8 +141,23 @@ Tenant-isolated private file uploads (`file_objects`, `knowledge_documents`, `do
 | `DELETE` | `/api/v1/knowledge/documents/{document_id}` | `kb:write` + CSRF | `204` | Deletes document, versions, chunks, and private stored blobs. |
 | `GET` | `/api/v1/jobs/{job_id}` | `kb:read` | `200 JobOut` | Polls queued/running/succeeded/failed/dead_letter status scoped to active org. |
 
+## 7-Step Onboarding Wizard, Branches & Privacy Setup (`CNV-017`)
+
+Persisted resumable 7-step setup ([`apps/api/app/orgs/setup.py`](../../apps/api/app/orgs/setup.py)) integrating industry template selection, business profile & branch management (`branches`), catalogue readiness, KB uploads, team invites, AI configuration (defaulting `cloud_opt_in = false` and requiring exact `"ENABLE CLOUD INFERENCE"` phrase confirmation), and owner-gated privacy retention (`retention_policies`).
+
+| Method | Path | Auth / Permission | Success | Notes |
+|---|---|---|---|---|
+| `GET` | `/api/v1/org/setup` | `org:read` | `200 OrgSetupStateOut` | Returns completed steps, next step, settings, and live resource counts. |
+| `PUT` | `/api/v1/org/setup` | `org:write` (`privacy` step requires `privacy:manage`) + CSRF | `200 OrgSetupStateOut` | Server-validates & persists step idempotently with audit logging. |
+| `GET` | `/api/v1/org/branches` | `org:read` | `200 BranchOut[]` | Lists active organization branches. |
+| `POST` | `/api/v1/org/branches` | `org:write` + CSRF | `201 BranchOut` | Creates branch with `(org_id, name)` uniqueness (`409` duplicate). |
+| `GET` | `/api/v1/org/ai-settings` | `org:read` | `200 AiSettingsOut` | Returns tone, escalation rules, and `cloud_opt_in`. |
+| `PUT` | `/api/v1/org/ai-settings` | `org:write` + CSRF | `200 AiSettingsOut` | Enforces exact typed confirmation phrase when enabling cloud opt-in (`422` otherwise). |
+| `GET` | `/api/v1/org/retention` | `org:read` | `200 RetentionPolicyOut` | Reads tenant retention bounds and caller disclosure copy. |
+| `PUT` | `/api/v1/org/retention` | `privacy:manage` (`owner`) + CSRF | `200 RetentionPolicyOut` | Updates transcript/audit/audio retention days within bounds (`403` for admin/manager). |
+
 ## Migrations (`apps/api/`)
 ```powershell
-alembic upgrade head   # applies 0001 -> 0002 -> ... -> 0010
+alembic upgrade head   # applies 0001 -> 0002 -> ... -> 0011
 alembic check          # verifies zero ORM/schema drift
 ```

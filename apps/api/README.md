@@ -2,10 +2,11 @@
 
 Modular-monolith backend service built with FastAPI, Pydantic v2, SQLAlchemy 2 (async), and Alembic.
 
-## Current Milestone State (`CNV-019` in M2)
-- **Implemented (`M1 Complete` + `CNV-016` + `CNV-018` + `CNV-019`):**
+## Current Milestone State (`CNV-017` in M2)
+- **Implemented (`M1 Complete` + `CNV-016` + `CNV-018` + `CNV-019` + `CNV-017`):**
   - FastAPI application wiring (`app/main.py`, `app/config.py`, `app/errors.py`, `app/deps.py`).
-  - PostgreSQL foundation, RLS, and reversible Alembic migrations `0001_core_foundation` through `0010_knowledge_ingestion_jobs`.
+  - PostgreSQL foundation, RLS, and reversible Alembic migrations `0001_core_foundation` through `0011_branches_and_retention_setup`.
+  - Resumable 7-step organization onboarding setup, branches, AI opt-in confirmation gate, and owner-controlled retention policies (`app/orgs/setup.py`).
   - Knowledge ingestion pipeline and PostgreSQL `FOR UPDATE SKIP LOCKED` job queue (`app/core/jobs.py`, `app/knowledge/*`) supporting `.txt` and `.pdf` uploads, S-04 safety checks, immutable document versions, and atomic active version switching.
   - Authoritative products, services & time-bound offers catalogue (`app/business/products.py`) enforcing `(org_id, sku)` uniqueness, active template `product_schema` validation, and composite FK `(org_id, product_id)` isolation on `offers`.
   - Versioned industry template catalogue (`app/business/templates/`): Pydantic v2 + JSON Schema validator with executable-content guard, 3 Class A templates (`general`, `car_showroom`, `mobile_retail`) and 7 Class B seeded templates (`ecommerce`, `education`, `real_estate`, `healthcare_admin`, `travel_hospitality`, `banking_support`, `b2b_services`), global `industry_templates`, tenant RLS `organization_settings` snapshot isolation, and `/api/v1/industry-templates` + `/api/v1/org/template*` endpoints.

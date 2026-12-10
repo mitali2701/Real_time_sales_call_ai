@@ -11,6 +11,7 @@ import { DashboardPage } from "./pages/DashboardPage";
 import { ForgotPasswordPage } from "./pages/ForgotPasswordPage";
 import { LoginPage } from "./pages/LoginPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
+import { OnboardingWizardPage } from "./pages/onboarding/OnboardingWizardPage";
 import { OrgSettingsPage } from "./pages/OrgSettingsPage";
 import { ProductsPage } from "./pages/products/ProductsPage";
 import { RegisterPage } from "./pages/RegisterPage";
@@ -41,6 +42,7 @@ export function AppRoutes() {
           </Route>
           <Route element={<RequirePermission permission="org:read" />}>
             <Route path="/settings/org" element={<OrgSettingsPage />} />
+            <Route path="/onboarding" element={<OnboardingWizardPage />} />
           </Route>
           <Route element={<RequirePermission permission="catalog:read" />}>
             <Route path="/products" element={<ProductsPage />} />

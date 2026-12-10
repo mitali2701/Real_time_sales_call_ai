@@ -15,6 +15,7 @@ import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { Input } from "../components/ui/Input";
 import { LoadingState } from "../components/ui/LoadingState";
+import { Link } from "react-router-dom";
 import { useAuth } from "../features/auth/auth-context";
 import { hasPermission } from "../lib/permissions";
 
@@ -368,15 +369,14 @@ export function OrgSettingsPage() {
               </ul>
             </div>
 
-            <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
-              <p>
-                <strong>7-Step Business Onboarding Wizard:</strong> Not yet available (scheduled in
-                CNV-017).
-              </p>
-              <p className="mt-1">
-                <strong>Structured Product Catalogue Management:</strong> Not yet available
-                (scheduled in CNV-018).
-              </p>
+            <div className="flex flex-wrap gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+              <Link to="/onboarding" className="font-medium text-indigo-600 hover:underline">
+                Open 7-Step Business Onboarding Wizard
+              </Link>
+              <span>•</span>
+              <Link to="/products" className="font-medium text-indigo-600 hover:underline">
+                Open Products &amp; Offers Catalogue
+              </Link>
             </div>
           </div>
         ) : null}
