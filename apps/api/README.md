@@ -2,10 +2,11 @@
 
 Modular-monolith backend service built with FastAPI, Pydantic v2, SQLAlchemy 2 (async), and Alembic.
 
-## Current Milestone State (`CNV-020` in M2)
-- **Implemented (`M1 Complete` + `CNV-016` + `CNV-018` + `CNV-019` + `CNV-017` + `CNV-020`):**
+## Current Milestone State (`CNV-022` in M2)
+- **Implemented (`M1 Complete` + `CNV-016`–`CNV-020`, `CNV-022`):**
   - FastAPI application wiring (`app/main.py`, `app/config.py`, `app/errors.py`, `app/deps.py`).
   - PostgreSQL foundation, RLS, and reversible Alembic migrations `0001_core_foundation` through `0012_document_chunks_vectors_fts`.
+  - Knowledge parsers extending safe ingestion & hybrid retrieval to `.docx` (macro/XXE/bomb/external-link protected) and `.csv` (formula-neutralized) files (`app/knowledge/parsers/docx.py`, `csv.py`).
   - Hybrid pgvector HNSW + GIN `tsvector` RRF retrieval and calibrated abstention (`app/knowledge/retrieval.py`).
   - Resumable 7-step organization onboarding setup, branches, AI opt-in confirmation gate, and owner-controlled retention policies (`app/orgs/setup.py`).
   - Knowledge ingestion pipeline and PostgreSQL `FOR UPDATE SKIP LOCKED` job queue (`app/core/jobs.py`, `app/knowledge/*`) supporting `.txt` and `.pdf` uploads, S-04 safety checks, immutable document versions, and atomic active version switching.
