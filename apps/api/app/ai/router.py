@@ -129,6 +129,9 @@ class AiUsageRepository(Protocol):
     ) -> AiUsageLogRecord:
         """Persist metadata-only `ai_usage_logs` entry and increment daily token/request totals."""
 
+    async def commit(self) -> None:
+        """Commit pending quota and AI usage log writes in the active transaction."""
+
 
 def _to_quota_record(row: AiQuota) -> AiQuotaRecord:
     return AiQuotaRecord(
@@ -290,6 +293,10 @@ class SqlAiUsageRepository:
         await scoped.add_scoped(log_row)
         return _to_usage_record(log_row)
 
+    async def commit(self) -> None:
+        """Commit pending quota & usage log changes."""
+        await self._session.commit()
+
 
 @dataclass
 class InMemoryAiUsageRepository:
@@ -297,6 +304,7 @@ class InMemoryAiUsageRepository:
 
     quotas: dict[uuid.UUID, AiQuotaRecord] = field(default_factory=dict)
     logs: list[AiUsageLogRecord] = field(default_factory=list)
+    commits: int = 0
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
 
     def set_quota(
@@ -423,6 +431,10 @@ class InMemoryAiUsageRepository:
         self.logs.append(rec)
         return rec
 
+    async def commit(self) -> None:
+        """Record commit call for transaction durability assertions."""
+        self.commits += 1
+
 
 @dataclass
 class _CircuitState:
@@ -515,6 +527,11 @@ class ModelRouter:
         )
         self._clock = clock or (lambda: datetime.now(UTC))
 
+    async def commit_usage(self) -> None:
+        """Commit pending quota & usage log rows when backed by a SQL repository."""
+        if self._usage_repo is not None:
+            await self._usage_repo.commit()
+
     async def _invoke_with_optional_repair(
         self,
         *,
@@ -571,6 +588,7 @@ class ModelRouter:
     ) -> RoutedAiResult:
         """Route an AI request through quotas -> primary -> secondary -> fallback -> escalation."""
         now = self._clock()
+        slot_reserved = False
         if self._usage_repo is not None:
             allowed, _quota = await self._usage_repo.check_and_reserve_quota(
                 org_id=org_id,
@@ -595,6 +613,54 @@ class ModelRouter:
                     consume_quota=False,
                 )
                 raise QuotaExceededError()
+            slot_reserved = True
+
+        try:
+            return await self._execute_after_quota(
+                org_id=org_id,
+                actor_user_id=actor_user_id,
+                task_type=task_type,
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+                request_id=request_id,
+                response_schema=response_schema,
+                validator=validator,
+                fallback_fn=fallback_fn,
+                now=now,
+            )
+        except BaseException:
+            if slot_reserved and self._usage_repo is not None:
+                await self._usage_repo.record_usage(
+                    org_id=org_id,
+                    actor_user_id=actor_user_id,
+                    task_type=task_type,
+                    model_name="cancelled",
+                    model_digest="",
+                    tier="escalation",
+                    status="escalated",
+                    prompt_tokens=0,
+                    completion_tokens=0,
+                    latency_ms=0,
+                    request_id=request_id,
+                    now=now,
+                    consume_quota=False,
+                )
+            raise
+
+    async def _execute_after_quota(
+        self,
+        *,
+        org_id: uuid.UUID,
+        actor_user_id: uuid.UUID | None,
+        task_type: str,
+        system_prompt: str,
+        user_prompt: str,
+        request_id: str,
+        response_schema: dict[str, Any] | None,
+        validator: Callable[[LLMGenerateResult], dict[str, Any] | list[Any]] | None,
+        fallback_fn: Callable[[], dict[str, Any] | list[Any] | None] | None,
+        now: datetime,
+    ) -> RoutedAiResult:
 
         cfg = await self._config_repo.get_for_task(task_type)
         if cfg is None:
