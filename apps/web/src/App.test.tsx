@@ -1,10 +1,14 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { buildApiUrl } from "./api/client";
+import { AuthContext, type AuthContextValue } from "./features/auth/auth-context";
 import { getCsrfToken } from "./lib/csrf";
 import { getPermissionsForRole, hasPermission } from "./lib/permissions";
+import { OnboardingWizardPage } from "./pages/onboarding/OnboardingWizardPage";
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -1402,5 +1406,247 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
     await waitFor(() => {
       expect(completedSteps).toContain("privacy");
     });
+  });
+
+  it("resets transient child-step onboarding drafts on org switch while preserving server progress (FIND-M2-03)", async () => {
+    const user = userEvent.setup();
+    let activeOrg = "org-w1";
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+
+      if (url.endsWith("/api/v1/me") && method === "GET") {
+        return jsonResponse({
+          user_id: "u-wiz-sw",
+          email: "owner@wizswitch.example",
+          active_org_id: activeOrg,
+          role: "owner",
+          csrf_token: "csrf-wiz-sw",
+          email_verified_at: "2026-01-01T00:00:00Z",
+          expires_at: "2026-12-30T00:00:00Z",
+        });
+      }
+      if (url.endsWith("/api/v1/orgs") && method === "GET") {
+        return jsonResponse([
+          {
+            id: "org-w1",
+            name: "Wizard Org One",
+            industry: "car_showroom",
+            plan: "free",
+            status: "active",
+            role: "owner",
+            membership_status: "active",
+            created_at: "2026-12-01T00:00:00Z",
+            updated_at: "2026-12-01T00:00:00Z",
+          },
+          {
+            id: "org-w2",
+            name: "Wizard Org Two",
+            industry: "mobile_retail",
+            plan: "free",
+            status: "active",
+            role: "owner",
+            membership_status: "active",
+            created_at: "2026-12-01T00:00:00Z",
+            updated_at: "2026-12-01T00:00:00Z",
+          },
+        ]);
+      }
+      if (url.endsWith("/api/v1/auth/switch-org") && method === "POST") {
+        const parsed = JSON.parse(String(init?.body ?? "{}")) as { org_id: string };
+        activeOrg = parsed.org_id;
+        return jsonResponse({
+          user_id: "u-wiz-sw",
+          email: "owner@wizswitch.example",
+          active_org_id: activeOrg,
+          role: "owner",
+          csrf_token: "csrf-wiz-sw-2",
+          expires_at: "2026-12-30T00:00:00Z",
+        });
+      }
+      if (url.endsWith("/api/v1/industry-templates") && method === "GET") {
+        return jsonResponse([
+          {
+            slug: "car_showroom",
+            version: "1.0.0",
+            name: "Car Showroom",
+            description: "Automotive",
+            support_class: "class_a",
+            schema_version: "2026-01",
+            is_active: true,
+          },
+          {
+            slug: "mobile_retail",
+            version: "1.0.0",
+            name: "Mobile Retail",
+            description: "Electronics",
+            support_class: "class_a",
+            schema_version: "2026-01",
+            is_active: true,
+          },
+        ]);
+      }
+      if (url.endsWith("/api/v1/org/template") && method === "GET") {
+        const schema =
+          activeOrg === "org-w1"
+            ? { type: "object", properties: { make: { type: "string", title: "Make" } }, required: [] }
+            : { type: "object", properties: { brand: { type: "string", title: "Brand" } }, required: [] };
+        return jsonResponse({
+          org_id: activeOrg,
+          template_slug: activeOrg === "org-w1" ? "car_showroom" : "mobile_retail",
+          template_version: "1.0.0",
+          latest_available_version: "1.0.0",
+          upgrade_available: false,
+          template_snapshot: {
+            name: activeOrg === "org-w1" ? "Car Showroom" : "Mobile Retail",
+            slug: activeOrg === "org-w1" ? "car_showroom" : "mobile_retail",
+            support_class: "class_a",
+            product_schema: schema,
+            intents: [],
+            entity_types: [],
+            pipeline_stages: [],
+            disclaimers: [],
+          },
+          effective_template: {
+            name: activeOrg === "org-w1" ? "Car Showroom" : "Mobile Retail",
+            slug: activeOrg === "org-w1" ? "car_showroom" : "mobile_retail",
+            support_class: "class_a",
+            product_schema: schema,
+            intents: [],
+            entity_types: [],
+            pipeline_stages: [],
+            disclaimers: [],
+          },
+          effective_product_schema: schema,
+          custom_overrides: {},
+          updated_at: "2026-12-01T00:00:00Z",
+        });
+      }
+      if (url.endsWith("/api/v1/org/branches") && method === "GET") {
+        return jsonResponse([]);
+      }
+      if (url.includes("/api/v1/products") && method === "GET") {
+        return jsonResponse({ items: [], total: 0, limit: 5, offset: 0 });
+      }
+      if (url.endsWith("/api/v1/knowledge/documents") && method === "GET") {
+        return jsonResponse([]);
+      }
+      if (url.endsWith("/api/v1/org/setup") && method === "GET") {
+        const isOne = activeOrg === "org-w1";
+        return jsonResponse({
+          org_id: activeOrg,
+          organization_name: isOne ? "Wizard Org One" : "Wizard Org Two",
+          industry: isOne ? "car_showroom" : "mobile_retail",
+          template_slug: isOne ? "car_showroom" : "mobile_retail",
+          template_version: "1.0.0",
+          completed_steps: isOne ? [] : ["organization"],
+          next_step: isOne ? "organization" : "business_profile",
+          is_completed: false,
+          business_profile: { timezone: isOne ? "UTC" : "Asia/Kolkata", default_language: "en" },
+          ai_settings: {
+            tone: "professional",
+            response_language: "en",
+            escalation_rules: [],
+            cloud_opt_in: false,
+            required_confirmation_phrase: "ENABLE CLOUD INFERENCE",
+          },
+          retention: {
+            transcript_days: 365,
+            audit_days: 730,
+            audio_retention_enabled: false,
+            audio_days: 30,
+            consent_notice: "Calls may be transcribed with notice.",
+            updated_at: "2026-12-01T00:00:00Z",
+          },
+          branches_count: 0,
+          products_count: 0,
+          knowledge_documents_count: 0,
+          members_and_invites_count: 1,
+          updated_at: "2026-12-01T00:00:00Z",
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
+    });
+    const makeAuth = (orgId: string): AuthContextValue => ({
+      user: {
+        user_id: "u-wiz-sw",
+        email: "owner@wizswitch.example",
+        active_org_id: orgId,
+        role: "owner",
+        csrf_token: `csrf-${orgId}`,
+        email_verified_at: "2026-01-01T00:00:00Z",
+        expires_at: "2026-12-30T00:00:00Z",
+      },
+      isLoading: false,
+      isAuthenticated: true,
+      login: vi.fn(),
+      verifyMfa: vi.fn(),
+      logout: vi.fn(),
+      logoutAll: vi.fn(),
+      switchOrganization: vi.fn(),
+      refreshUser: vi.fn(),
+    });
+
+    const { rerender } = render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <AuthContext.Provider value={makeAuth("org-w1")}>
+            <OnboardingWizardPage />
+          </AuthContext.Provider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    await screen.findByText(/Resumable 7-step configuration for Wizard Org One\./i);
+
+    await user.click(screen.getByRole("button", { name: /Step 2/i }));
+    await user.type(screen.getByLabelText("Branch Name"), "Org1 Stale Branch");
+
+    await user.click(screen.getByRole("button", { name: /Step 3/i }));
+    await user.type(screen.getByLabelText("SKU"), "WIZ1-STALE");
+    await user.type(screen.getByLabelText("Product / Service Name"), "Stale Car");
+    await user.type(screen.getByLabelText("Make"), "Hyundai");
+
+    await user.click(screen.getByRole("button", { name: /Step 4/i }));
+    const staleDoc = new File(["Stale org1 content"], "org1_policy.txt", { type: "text/plain" });
+    await user.upload(screen.getByLabelText("Choose knowledge document file"), staleDoc);
+    await user.type(screen.getByLabelText("Document Title"), "Stale Title");
+
+    await user.click(screen.getByRole("button", { name: /Step 5/i }));
+    await user.type(screen.getByLabelText("Colleague Email"), "stale@org1.example");
+
+    activeOrg = "org-w2";
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <AuthContext.Provider value={makeAuth("org-w2")}>
+            <OnboardingWizardPage />
+          </AuthContext.Provider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    await screen.findByText(/Resumable 7-step configuration for Wizard Org Two\./i);
+    await screen.findByRole("heading", { name: /Step 2 — Business Profile/i });
+    expect(screen.getByText(/1 \/ 7 completed/i)).toBeInTheDocument();
+    expect(screen.getByLabelText("Branch Name")).toHaveValue("");
+
+    await user.click(screen.getByRole("button", { name: /Step 3/i }));
+    await screen.findByRole("heading", { name: /Step 3 — Products/i });
+    expect(screen.getByLabelText("SKU")).toHaveValue("");
+    expect(screen.getByLabelText("Product / Service Name")).toHaveValue("");
+
+    await user.click(screen.getByRole("button", { name: /Step 4/i }));
+    await screen.findByRole("heading", { name: /Step 4 — Knowledge Base/i });
+    expect(screen.getByLabelText("Document Title")).toHaveValue("");
+
+    await user.click(screen.getByRole("button", { name: /Step 5/i }));
+    await screen.findByRole("heading", { name: /Step 5 — Team Members/i });
+    expect(screen.getByLabelText("Colleague Email")).toHaveValue("");
   });
 });
