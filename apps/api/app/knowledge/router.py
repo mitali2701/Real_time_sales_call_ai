@@ -26,6 +26,17 @@ from app.knowledge.repository import (
     KnowledgeRepository,
     SqlKnowledgeRepository,
 )
+from app.knowledge.retrieval import (
+    EmbeddingError,
+    HybridRetrievalService,
+    IngestionEmbeddingPostProcessor,
+    KnowledgeSearchHitOut,
+    KnowledgeSearchIn,
+    KnowledgeSearchOut,
+    RetrievalRepository,
+    build_embedding_adapter,
+    get_retrieval_repository,
+)
 from app.knowledge.service import KnowledgeIngestionService
 from app.knowledge.storage import (
     FileStorageBackend,
@@ -142,9 +153,16 @@ def get_file_storage_backend(
 def get_knowledge_service(
     settings: Settings = Depends(get_app_settings),
     storage: FileStorageBackend = Depends(get_file_storage_backend),
+    retrieval_repo: RetrievalRepository = Depends(get_retrieval_repository),
 ) -> KnowledgeIngestionService:
-    """Construct KnowledgeIngestionService cleanly from runtime settings and storage."""
-    return KnowledgeIngestionService(settings=settings, storage=storage)
+    """Construct KnowledgeIngestionService wired with CNV-020 embedding post-processor."""
+    adapter = build_embedding_adapter(settings)
+    post_processor = IngestionEmbeddingPostProcessor(adapter=adapter, retrieval_repo=retrieval_repo)
+    return KnowledgeIngestionService(
+        settings=settings,
+        storage=storage,
+        post_processor=post_processor,
+    )
 
 
 @knowledge_router.get(
@@ -320,3 +338,78 @@ async def delete_knowledge_document(
         client_ip=_resolved_ip(request, settings),
     )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@knowledge_router.post(
+    "/search",
+    response_model=KnowledgeSearchOut,
+    responses={
+        401: {"description": "Authentication required"},
+        403: {"description": "Forbidden or CSRF failed"},
+        422: {"description": "Validation failed"},
+        429: {"description": "AI/Search rate limit exceeded"},
+        503: {"description": "Embedding provider unavailable"},
+    },
+)
+async def search_knowledge_base(
+    payload: KnowledgeSearchIn,
+    request: Request,
+    _rate: RateLimitDecision = Depends(rate_limit_dependency("ai", scope="org_or_ip")),
+    auth: AuthenticatedSession = Depends(require_permission("kb:read")),
+    repo: RetrievalRepository = Depends(get_retrieval_repository),
+    settings: Settings = Depends(get_app_settings),
+) -> KnowledgeSearchOut:
+    """Run hybrid vector + FTS RRF search scoped strictly to active organization."""
+    verify_csrf_and_origin(
+        request,
+        expected_csrf_hash=auth.session.csrf_token_hash,
+        settings=settings,
+    )
+    service = HybridRetrievalService(settings=settings, adapter=build_embedding_adapter(settings))
+    try:
+        res = await service.search(
+            repo=repo,
+            auth=auth,
+            query=payload.query,
+            kind=payload.kind,
+            branch_id=payload.branch_id,
+            language=payload.language,
+            top_k=payload.top_k,
+            request_id=get_request_id(request),
+            client_ip=_resolved_ip(request, settings),
+        )
+    except EmbeddingError as exc:
+        raise ProblemError(
+            status=503,
+            title="Embedding service unavailable",
+            detail=str(exc) or "Embedding backend is unavailable or returned invalid vectors.",
+            problem_type="service-unavailable",
+        ) from exc
+    return KnowledgeSearchOut(
+        query=res.query,
+        abstained=res.abstained,
+        message=res.message,
+        hits=[
+            KnowledgeSearchHitOut(
+                chunk_id=h.chunk_id,
+                document_id=h.document_id,
+                document_title=h.document_title,
+                version_number=h.version_number,
+                kind=h.kind,
+                section=h.section,
+                page_number=h.page_number,
+                language=h.language,
+                branch_id=h.branch_id,
+                content=h.content,
+                rrf_score=h.rrf_score,
+                vector_score=h.vector_score,
+                keyword_score=h.keyword_score,
+                signal_score=h.signal_score,
+                untrusted_data=h.untrusted_data,
+            )
+            for h in res.hits
+        ],
+        vector_candidates=res.vector_candidates,
+        keyword_candidates=res.keyword_candidates,
+        threshold_applied=res.threshold_applied,
+    )

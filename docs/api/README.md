@@ -139,7 +139,10 @@ Tenant-isolated private file uploads (`file_objects`, `knowledge_documents`, `do
 | `GET` | `/api/v1/knowledge/documents/{document_id}` | `kb:read` | `200 KnowledgeDocumentDetailOut` | Returns document metadata plus ordered version history (`404` across orgs). |
 | `POST` | `/api/v1/knowledge/documents/{document_id}/reindex` | `kb:write` + CSRF | `202 JobOut` | Enqueues background re-chunking/reindexing of the target version. |
 | `DELETE` | `/api/v1/knowledge/documents/{document_id}` | `kb:write` + CSRF | `204` | Deletes document, versions, chunks, and private stored blobs. |
+| `POST` | `/api/v1/knowledge/search` | `kb:read` + CSRF + `ai` rate limit | `200 KnowledgeSearchOut` | Hybrid pgvector HNSW + GIN `tsvector` RRF search with calibrated abstention (`422` if client sends `org_id`). |
 | `GET` | `/api/v1/jobs/{job_id}` | `kb:read` | `200 JobOut` | Polls queued/running/succeeded/failed/dead_letter status scoped to active org. |
+
+See [`docs/ai/EMBEDDING_MODELS.md`](../ai/EMBEDDING_MODELS.md) for `bge-m3` licence, RRF fusion, and evaluation calibration details.
 
 ## 7-Step Onboarding Wizard, Branches & Privacy Setup (`CNV-017`)
 
@@ -158,6 +161,6 @@ Persisted resumable 7-step setup ([`apps/api/app/orgs/setup.py`](../../apps/api/
 
 ## Migrations (`apps/api/`)
 ```powershell
-alembic upgrade head   # applies 0001 -> 0002 -> ... -> 0011
+alembic upgrade head   # applies 0001 -> 0002 -> ... -> 0012
 alembic check          # verifies zero ORM/schema drift
 ```
