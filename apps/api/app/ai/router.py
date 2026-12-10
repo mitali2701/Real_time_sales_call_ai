@@ -12,6 +12,7 @@ from datetime import UTC, date, datetime
 from typing import Any, Literal, Protocol
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.adapters.base import (
@@ -184,17 +185,22 @@ class SqlAiUsageRepository:
             stmt = stmt.with_for_update()
         row = (await self._session.execute(stmt)).scalar_one_or_none()
         if row is None:
-            row = AiQuota(
-                org_id=org_id,
-                daily_request_limit=default_request_limit,
-                daily_token_limit=default_token_limit,
-                requests_used_today=0,
-                tokens_used_today=0,
-                usage_date=today,
-                updated_at=now,
+            # Race-free PostgreSQL upsert so concurrent first-time org requests never hit 23505
+            await self._session.execute(
+                pg_insert(AiQuota)
+                .values(
+                    id=uuid.uuid4(),
+                    org_id=org_id,
+                    daily_request_limit=default_request_limit,
+                    daily_token_limit=default_token_limit,
+                    requests_used_today=0,
+                    tokens_used_today=0,
+                    usage_date=today,
+                    updated_at=now,
+                )
+                .on_conflict_do_nothing(index_elements=[AiQuota.org_id])
             )
-            scoped = TenantScopedRepository[AiQuota](self._session, org_id)
-            await scoped.add_scoped(row)
+            row = (await self._session.execute(stmt)).scalar_one()
         elif row.usage_date != today:
             row.usage_date = today
             row.requests_used_today = 0
