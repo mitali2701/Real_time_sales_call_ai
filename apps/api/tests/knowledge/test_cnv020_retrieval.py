@@ -85,12 +85,12 @@ def test_cnv020_migration_0012_offline_ddl_and_model_columns(
 
     command.upgrade(
         cfg,
-        "0011_branches_and_retention_setup:0012_document_chunks_vectors_fts",
+        "0011_branches_retention:0012_chunks_vectors_fts",
         sql=True,
     )
     command.downgrade(
         cfg,
-        "0012_document_chunks_vectors_fts:0011_branches_and_retention_setup",
+        "0012_chunks_vectors_fts:0011_branches_retention",
         sql=True,
     )
 
