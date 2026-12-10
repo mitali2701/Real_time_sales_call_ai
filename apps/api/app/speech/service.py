@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import logging
 import uuid
@@ -21,6 +22,7 @@ from app.speech.transcriber import (
     SpeechTranscriber,
     TranscribedSegment,
     TranscriptionError,
+    WordTimestamp,
     build_speech_transcriber,
 )
 from app.speech.validator import AudioFormat, validate_audio_upload
@@ -172,7 +174,8 @@ class SpeechPipelineService:
                 raise TranscriptionError("Temporary audio file is missing or expired.")
 
             raw_bytes = self._storage.read_bytes(org_id=org_id, storage_key=file_rec.storage_key)
-            normalized = normalize_audio_to_16k_mono_wav(
+            normalized = await asyncio.to_thread(
+                normalize_audio_to_16k_mono_wav,
                 raw_bytes,
                 source_format=audio_format,
                 max_minutes=self._settings.max_audio_minutes,
@@ -180,23 +183,42 @@ class SpeechPipelineService:
             )
 
             try:
-                stt_result = self._transcriber.transcribe(
+                stt_result = await asyncio.to_thread(
+                    self._transcriber.transcribe,
                     normalized.wav_bytes,
                     language=language,
                     model_size=self._settings.whisper_model_size,
                 )
             except TranscriptionError:
                 # Blueprint Section 8.1: retry once with smaller model size before failing job
-                stt_result = self._transcriber.transcribe(
+                stt_result = await asyncio.to_thread(
+                    self._transcriber.transcribe,
                     normalized.wav_bytes,
                     language=language,
                     model_size=self._settings.whisper_fallback_model_size,
                 )
 
-            # Mask sensitive card/ID digits before persisting transcript segments
+            # Mask sensitive card/ID digits in both segment text and word-level timestamps
             sanitized_segments: list[TranscribedSegment] = []
             for seg in stt_result.segments:
-                masked_text, _ = mask_sensitive_text(seg.text)
+                masked_text, redactions = mask_sensitive_text(seg.text)
+                if redactions > 0 and seg.words:
+                    masked_words: list[WordTimestamp] = []
+                    for w in seg.words:
+                        mw, w_red = mask_sensitive_text(w.word)
+                        if w_red > 0 or sum(ch.isdigit() for ch in w.word) >= 4:
+                            mw = "[MASKED]"
+                        masked_words.append(
+                            WordTimestamp(
+                                word=mw,
+                                start_ms=w.start_ms,
+                                end_ms=w.end_ms,
+                                probability=w.probability,
+                            )
+                        )
+                    safe_words = tuple(masked_words)
+                else:
+                    safe_words = seg.words
                 sanitized_segments.append(
                     TranscribedSegment(
                         segment_index=seg.segment_index,
@@ -204,7 +226,7 @@ class SpeechPipelineService:
                         end_ms=seg.end_ms,
                         text=masked_text,
                         confidence=seg.confidence,
-                        words=seg.words,
+                        words=safe_words,
                         speaker_label=seg.speaker_label,
                         speaker_role=seg.speaker_role,
                     )
