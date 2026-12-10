@@ -2771,6 +2771,9 @@ class InMemoryConversationAnalysisRepository:
     ) -> ConversationAnalysisRecord | None:
         return self.analyses.get((org_id, conversation_id))
 
+    async def commit(self) -> None:
+        self._auth.commits += 1
+
 
 class _OfflineStubLLMAdapter:
     """Default offline LLM adapter double in tests; triggers deterministic fallback cleanly."""
