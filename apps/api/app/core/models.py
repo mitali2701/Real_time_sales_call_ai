@@ -10,6 +10,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Computed,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
@@ -23,10 +24,58 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR, UUID
+from sqlalchemy.dialects.postgresql.base import ischema_names as _pg_ischema_names
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.types import UserDefinedType
 
 from app.core.db import Base
+
+
+class VectorType(UserDefinedType[list[float]]):
+    """Lightweight PostgreSQL pgvector column type (`vector(dimensions)`)."""
+
+    cache_ok = True
+
+    def __init__(self, dimensions: int | str = 1024) -> None:
+        self.dimensions = int(dimensions)
+
+    def get_col_spec(self, **kw: Any) -> str:
+        """Render PostgreSQL vector type specification."""
+        del kw
+        return f"vector({self.dimensions})"
+
+    def bind_processor(self, dialect: Any) -> Any:
+        """Serialize Python float sequences to pgvector string literal."""
+        del dialect
+
+        def _process(value: list[float] | str | None) -> str | None:
+            if value is None:
+                return None
+            if isinstance(value, str):
+                return value
+            return "[" + ",".join(f"{float(v):.8f}" for v in value) + "]"
+
+        return _process
+
+    def result_processor(self, dialect: Any, coltype: Any) -> Any:
+        """Parse pgvector text or sequence result back into Python float list."""
+        del dialect, coltype
+
+        def _process(value: Any) -> list[float] | None:
+            if value is None:
+                return None
+            if isinstance(value, str):
+                stripped = value.strip("[]")
+                if not stripped:
+                    return []
+                return [float(x) for x in stripped.split(",")]
+            return [float(x) for x in value]
+
+        return _process
+
+
+_pg_ischema_names.setdefault("vector", VectorType)
 
 SYSTEM_ROLES: tuple[tuple[str, str], ...] = (
     ("owner", "Organisation owner with full administrative and approval control"),
@@ -788,6 +837,14 @@ class DocumentChunk(Base):
         CheckConstraint("token_count >= 0", name="token_count_non_negative"),
         Index("ix_document_chunks_org_active_kind", "org_id", "is_active", "kind"),
         Index("ix_document_chunks_version_idx", "version_id", "chunk_index"),
+        Index(
+            "ix_document_chunks_embedding_hnsw",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_with={"m": 16, "ef_construction": 64},
+            postgresql_ops={"embedding": "vector_cosine_ops"},
+        ),
+        Index("ix_document_chunks_tsv_gin", "tsv", postgresql_using="gin"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -821,6 +878,13 @@ class DocumentChunk(Base):
     )
     chunk_metadata: Mapped[dict[str, Any]] = mapped_column(
         JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    embedding: Mapped[list[float] | None] = mapped_column(VectorType(1024), nullable=True)
+    embedding_model: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    tsv: Mapped[Any] = mapped_column(
+        TSVECTOR,
+        Computed("to_tsvector('english', content)", persisted=True),
+        nullable=True,
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()

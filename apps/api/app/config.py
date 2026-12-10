@@ -75,6 +75,12 @@ class Settings(BaseSettings):
     kb_process_inline: bool = True
     kb_worker_enabled: bool = False
     kb_worker_poll_interval_seconds: float = 2.0
+    ollama_base_url: str = "http://127.0.0.1:11434"
+    embedding_model: str = "bge-m3"
+    embedding_backend: str = "auto"
+    embedding_dimensions: int = 1024
+    rag_min_signal_threshold: float = 0.24
+    rag_top_k: int = 8
 
     @property
     def trusted_proxy_networks(self) -> tuple[IPv4Network | IPv6Network, ...]:

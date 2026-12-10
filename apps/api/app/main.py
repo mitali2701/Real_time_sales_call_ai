@@ -23,6 +23,7 @@ from app.core.jobs import jobs_router
 from app.core.tenancy import TenantContextMiddleware
 from app.deps import get_app_settings, get_request_id
 from app.errors import PROBLEM_BASE_URL, ProblemError, handle_problem_error, problem_response
+from app.knowledge.retrieval import make_embedding_post_processor_factory
 from app.knowledge.router import knowledge_router
 from app.knowledge.worker import KnowledgeWorker
 from app.orgs.router import invitations_router, org_auth_router, org_router, orgs_router
@@ -99,6 +100,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     application.state.email_sender = email_sender
+    application.state.kb_post_processor_factory = make_embedding_post_processor_factory(resolved)
     if settings is not None:
         application.dependency_overrides[get_app_settings] = lambda: resolved
 

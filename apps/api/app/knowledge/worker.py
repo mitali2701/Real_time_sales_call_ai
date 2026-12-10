@@ -147,6 +147,25 @@ class KnowledgeWorker:
             self._task = None
 
 
+def build_standalone_knowledge_worker(
+    *,
+    session_factory: async_sessionmaker[AsyncSession],
+    settings: Settings,
+    storage: FileStorageBackend | None = None,
+    worker_id: str | None = None,
+) -> KnowledgeWorker:
+    """Construct standalone KnowledgeWorker wired with configured embedding post-processor."""
+    from app.knowledge.retrieval import make_embedding_post_processor_factory
+
+    return KnowledgeWorker(
+        session_factory=session_factory,
+        settings=settings,
+        storage=storage,
+        worker_id=worker_id,
+        post_processor_factory=make_embedding_post_processor_factory(settings),
+    )
+
+
 async def _run_cli() -> None:  # pragma: no cover
     settings = get_settings()
     if not settings.database_url.strip():
@@ -155,7 +174,7 @@ async def _run_cli() -> None:  # pragma: no cover
         settings.database_url, app_env=settings.app_env, echo=settings.db_echo
     )
     factory = create_session_factory(engine)
-    worker = KnowledgeWorker(session_factory=factory, settings=settings)
+    worker = build_standalone_knowledge_worker(session_factory=factory, settings=settings)
     worker.start()
     try:
         while worker.is_running:
