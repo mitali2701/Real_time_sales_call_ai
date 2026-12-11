@@ -1,32 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
-import { Building2, Lock, MailCheck, Shield } from "lucide-react";
+import { Building2, Lock, MailCheck } from "lucide-react";
 import { Link } from "react-router-dom";
 import { listUserOrganizations } from "../api/endpoints";
 import { Alert } from "../components/ui/Alert";
 import { Badge } from "../components/ui/Badge";
-import { EmptyState, LoadingState } from "../components/ui/LoadingState";
+import { LoadingState } from "../components/ui/LoadingState";
 import { useAuth } from "../features/auth/auth-context";
 import { hasPermission } from "../lib/permissions";
-
-const FUTURE_WORKFLOWS: ReadonlyArray<{
-  name: string;
-  detail: string;
-  active?: boolean;
-}> = [
-  {
-    name: "Real-Time Sales Call Assistant",
-    detail: "Live call capture, transcription, and coaching suggestions ship in M3.",
-  },
-  {
-    name: "Knowledge Base & Catalog Grounding",
-    detail: "Hybrid pgvector RAG ingestion and products/offers catalogue are active in M2.",
-    active: true,
-  },
-  {
-    name: "CRM Sync, Follow-Ups & Analytics",
-    detail: "Pipeline updates, automated call summaries, and team KPIs ship in M3–M4.",
-  },
-];
+import { OverviewPage } from "./overview/OverviewPage";
 
 export function DashboardPage() {
   const { user } = useAuth();
@@ -41,9 +22,7 @@ export function DashboardPage() {
   }
 
   const activeOrg = (orgsQuery.data ?? []).find((o) => o.id === user?.active_org_id);
-  const canManageTeam = hasPermission(user?.role, "users:read");
-  const canViewOrg = hasPermission(user?.role, "org:read");
-  const canViewAudit = hasPermission(user?.role, "audit:read");
+  const canViewAnalytics = hasPermission(user?.role, "analytics:read");
 
   return (
     <div className="space-y-6">
@@ -105,68 +84,7 @@ export function DashboardPage() {
 
       {orgsQuery.error ? <Alert error={orgsQuery.error} onRetry={() => void orgsQuery.refetch()} /> : null}
 
-      <EmptyState
-        title="No active sales calls yet"
-        description="Your organization authentication, RBAC permissions, and audit trail are ready. Conversation analytics and call workflows will appear here as later milestones ship."
-        action={
-          <div className="flex flex-wrap justify-center gap-3">
-            {canManageTeam ? (
-              <Link
-                to="/settings/team"
-                className="inline-flex items-center rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
-              >
-                Manage team &amp; invitations
-              </Link>
-            ) : null}
-            {canViewOrg ? (
-              <Link
-                to="/onboarding"
-                className="inline-flex items-center rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
-              >
-                Onboarding wizard
-              </Link>
-            ) : null}
-            {canViewOrg ? (
-              <Link
-                to="/settings/org"
-                className="inline-flex items-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50"
-              >
-                Organization settings
-              </Link>
-            ) : null}
-            {canViewAudit ? (
-              <Link
-                to="/settings/audit"
-                className="inline-flex items-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50"
-              >
-                View audit logs
-              </Link>
-            ) : null}
-          </div>
-        }
-      />
-
-      <section aria-labelledby="upcoming-heading" className="space-y-3">
-        <div className="flex items-center gap-2">
-          <Shield className="h-4 w-4 text-slate-500" />
-          <h2 id="upcoming-heading" className="text-sm font-semibold text-slate-700">
-            Upcoming Platform Capabilities
-          </h2>
-        </div>
-        <div className="grid gap-4 md:grid-cols-3">
-          {FUTURE_WORKFLOWS.map((card) => (
-            <div key={card.name} className="rounded-xl border border-slate-200 bg-white p-5">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold text-slate-900">{card.name}</h3>
-                <Badge tone={card.active ? "success" : "muted"}>
-                  {card.active ? "Active in M2" : "Not yet available"}
-                </Badge>
-              </div>
-              <p className="mt-2 text-xs leading-relaxed text-slate-600">{card.detail}</p>
-            </div>
-          ))}
-        </div>
-      </section>
+      {canViewAnalytics ? <OverviewPage /> : null}
     </div>
   );
 }
