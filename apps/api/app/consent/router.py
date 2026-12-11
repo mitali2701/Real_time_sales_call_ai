@@ -60,6 +60,7 @@ class ConversationOut(_StrictModel):
     duration_seconds: int | None
     status: str
     handoff_required: bool
+    handoff_reason: str = ""
     started_at: datetime
     expires_at: datetime | None
     created_at: datetime
@@ -100,6 +101,12 @@ class ConsentStateOut(_StrictModel):
     conversation_id: uuid.UUID
     effective: dict[str, bool]
     history: list[ConsentOut]
+
+
+class HandoffIn(_StrictModel):
+    """Explicit human handoff escalation request for a conversation."""
+
+    reason: str = Field(min_length=2, max_length=500)
 
 
 class LiveGateOut(_StrictModel):
@@ -144,6 +151,7 @@ def _to_conv_out(rec: ConversationRecord) -> ConversationOut:
         duration_seconds=rec.duration_seconds,
         status=rec.status,
         handoff_required=rec.handoff_required,
+        handoff_reason=rec.handoff_reason,
         started_at=rec.started_at,
         expires_at=rec.expires_at,
         created_at=rec.created_at,
@@ -207,7 +215,10 @@ async def create_conversation(
 
 @consent_router.get("/conversations", response_model=list[ConversationOut])
 async def list_conversations(
+    status_filter: str | None = Query(default=None, alias="status", max_length=32),
+    q: str | None = Query(default=None, max_length=120),
     limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
     auth: AuthenticatedSession = Depends(require_permission("conv:read")),
     repo: ConsentRepository = Depends(get_consent_repository),
 ) -> list[ConversationOut]:
@@ -223,9 +234,43 @@ async def list_conversations(
     rows = await repo.list_conversations(
         org_id=auth.active_org_id,
         owner_user_id=owner_filter,
+        status_filter=status_filter,
+        search=q,
         limit=limit,
+        offset=offset,
     )
     return [_to_conv_out(r) for r in rows]
+
+
+@consent_router.post(
+    "/conversations/{conversation_id}/handoff",
+    response_model=ConversationOut,
+)
+async def flag_conversation_handoff(
+    conversation_id: uuid.UUID,
+    payload: HandoffIn,
+    request: Request,
+    auth: AuthenticatedSession = Depends(require_permission("conv:write")),
+    repo: ConsentRepository = Depends(get_consent_repository),
+    storage: FileStorageBackend = Depends(get_file_storage_backend),
+    settings: Settings = Depends(get_app_settings),
+) -> ConversationOut:
+    """Flag an authorized conversation for human handoff."""
+    verify_csrf_and_origin(
+        request,
+        expected_csrf_hash=auth.session.csrf_token_hash,
+        settings=settings,
+    )
+    svc = ConsentService(settings=settings, storage=storage)
+    updated = await svc.flag_handoff(
+        repo=repo,
+        auth=auth,
+        conversation_id=conversation_id,
+        reason=payload.reason,
+        request_id=get_request_id(request),
+        client_ip=_resolved_ip(request, settings),
+    )
+    return _to_conv_out(updated)
 
 
 @consent_router.post(

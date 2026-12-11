@@ -201,9 +201,22 @@ class ConsentRepository(Protocol):
         *,
         org_id: uuid.UUID,
         owner_user_id: uuid.UUID | None,
+        status_filter: str | None = None,
+        search: str | None = None,
         limit: int = 50,
+        offset: int = 0,
     ) -> list[ConversationRecord]:
-        """List conversations within org_id, optionally restricted to owner_user_id."""
+        """List conversations within org_id, optionally filtered by owner, status, and title."""
+
+    async def flag_handoff(
+        self,
+        *,
+        org_id: uuid.UUID,
+        conversation_id: uuid.UUID,
+        reason: str,
+        now: datetime,
+    ) -> ConversationRecord | None:
+        """Mark a conversation as requiring human handoff."""
 
     async def update_conversation_audio(
         self,
@@ -369,19 +382,48 @@ class SqlConsentRepository:
         *,
         org_id: uuid.UUID,
         owner_user_id: uuid.UUID | None,
+        status_filter: str | None = None,
+        search: str | None = None,
         limit: int = 50,
+        offset: int = 0,
     ) -> list[ConversationRecord]:
-        scoped = TenantScopedRepository[Conversation](self._session, org_id)
-        criteria: tuple[Any, ...] = (
-            (Conversation.owner_user_id == owner_user_id,) if owner_user_id is not None else ()
-        )
-        rows = await scoped.list_scoped(
-            Conversation,
-            *criteria,
-            order_by=Conversation.created_at.desc(),
-            limit=limit,
-        )
+        await set_tenant_context(self._session, org_id)
+        stmt = select(Conversation).where(Conversation.org_id == org_id)
+        if owner_user_id is not None:
+            stmt = stmt.where(Conversation.owner_user_id == owner_user_id)
+        if status_filter is not None and status_filter.strip():
+            stmt = stmt.where(Conversation.status == status_filter.strip())
+        if search is not None and search.strip():
+            escaped = (
+                search.strip()
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_")
+            )
+            stmt = stmt.where(Conversation.title.ilike(f"%{escaped}%", escape="\\"))
+        stmt = stmt.order_by(Conversation.created_at.desc()).offset(max(0, offset)).limit(limit)
+        rows = (await self._session.execute(stmt)).scalars().all()
         return [_to_conversation(r) for r in rows]
+
+    async def flag_handoff(
+        self,
+        *,
+        org_id: uuid.UUID,
+        conversation_id: uuid.UUID,
+        reason: str,
+        now: datetime,
+    ) -> ConversationRecord | None:
+        await set_tenant_context(self._session, org_id)
+        scoped = TenantScopedRepository[Conversation](self._session, org_id)
+        row = await scoped.get_scoped_by_id(Conversation, conversation_id)
+        if row is None:
+            return None
+        row.handoff_required = True
+        row.handoff_reason = reason.strip()[:500]
+        row.status = "handoff"
+        row.updated_at = now
+        await self._session.flush()
+        return _to_conversation(row)
 
     async def update_conversation_audio(
         self,

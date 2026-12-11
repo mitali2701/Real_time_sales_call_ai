@@ -106,7 +106,7 @@ async def upload_conversation_audio(
     file: UploadFile = File(...),
     language: str | None = Form(default=None),
     is_chunk: bool = Form(default=False),
-    chunk_index: int = Form(default=0),
+    chunk_index: int = Form(default=0, ge=0),
     _rate: RateLimitDecision = Depends(rate_limit_dependency("upload", scope="org_or_ip")),
     auth: AuthenticatedSession = Depends(require_permission("conv:write")),
     consent_repo: ConsentRepository = Depends(get_consent_repository),

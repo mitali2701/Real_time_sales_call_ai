@@ -6,6 +6,8 @@ import { AppShell } from "./components/layout/AppShell";
 import { AuthProvider } from "./features/auth/AuthProvider";
 import { AcceptInvitePage } from "./pages/AcceptInvitePage";
 import { AuditLogsPage } from "./pages/AuditLogsPage";
+import { ConversationDetailPage } from "./pages/conversations/ConversationDetailPage";
+import { ConversationsPage } from "./pages/conversations/ConversationsPage";
 import { CreateOrgPage } from "./pages/CreateOrgPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { ForgotPasswordPage } from "./pages/ForgotPasswordPage";
@@ -50,6 +52,10 @@ export function AppRoutes() {
           </Route>
           <Route element={<RequirePermission permission="kb:read" />}>
             <Route path="/knowledge" element={<KnowledgePage />} />
+          </Route>
+          <Route element={<RequirePermission permission="conv:read" />}>
+            <Route path="/conversations" element={<ConversationsPage />} />
+            <Route path="/conversations/:conversationId" element={<ConversationDetailPage />} />
           </Route>
           <Route element={<RequirePermission permission="audit:read" />}>
             <Route path="/settings/audit" element={<AuditLogsPage />} />
