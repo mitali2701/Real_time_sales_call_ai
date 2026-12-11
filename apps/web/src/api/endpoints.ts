@@ -26,10 +26,20 @@ import type {
   ConversationCreateIn,
   ConversationDetailOut,
   ConversationOut,
+  CreateCustomerPayload,
+  CreateLeadPayload,
+  CreateTaskPayload,
+  CrmCustomer,
+  CrmCustomerDetail,
+  CrmLead,
+  CrmTag,
+  CrmTask,
   HandoffIn,
   LiveGateOut,
   SpeakersResponseOut,
   SpeakersUpdateIn,
+  UpdateLeadPayload,
+  UpdateTaskPayload,
   LoginIn,
   MemberOut,
   MemberUpdateIn,
@@ -507,6 +517,97 @@ export async function flagConversationHandoff(
       body: payload,
     },
   );
+}
+
+export async function getCrmStages(): Promise<string[]> {
+  return apiRequest<string[]>("/crm/stages", { method: "GET" });
+}
+
+export async function listCustomers(q?: string): Promise<CrmCustomer[]> {
+  const qs = q?.trim() ? `?q=${encodeURIComponent(q.trim())}` : "";
+  return apiRequest<CrmCustomer[]>(`/customers${qs}`, { method: "GET" });
+}
+
+export async function createCustomer(payload: CreateCustomerPayload): Promise<CrmCustomer> {
+  return apiRequest<CrmCustomer>("/customers", {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export async function getCustomerDetail(customerId: string): Promise<CrmCustomerDetail> {
+  return apiRequest<CrmCustomerDetail>(`/customers/${encodeURIComponent(customerId)}`, {
+    method: "GET",
+  });
+}
+
+export async function listLeads(params?: {
+  stage?: string;
+  customer_id?: string;
+}): Promise<CrmLead[]> {
+  const qs = new URLSearchParams();
+  if (params?.stage) qs.set("stage", params.stage);
+  if (params?.customer_id) qs.set("customer_id", params.customer_id);
+  const query = qs.toString() ? `?${qs.toString()}` : "";
+  return apiRequest<CrmLead[]>(`/leads${query}`, { method: "GET" });
+}
+
+export async function createLead(
+  payload: CreateLeadPayload,
+  idempotencyKey?: string,
+): Promise<CrmLead> {
+  return apiRequest<CrmLead>("/leads", {
+    method: "POST",
+    body: idempotencyKey ? { ...payload, idempotency_key: idempotencyKey } : payload,
+  });
+}
+
+export async function updateLead(leadId: string, payload: UpdateLeadPayload): Promise<CrmLead> {
+  return apiRequest<CrmLead>(`/leads/${encodeURIComponent(leadId)}`, {
+    method: "PATCH",
+    body: payload,
+  });
+}
+
+export async function listTasks(params?: { status?: string }): Promise<CrmTask[]> {
+  const qs = params?.status ? `?status=${encodeURIComponent(params.status)}` : "";
+  return apiRequest<CrmTask[]>(`/tasks${qs}`, { method: "GET" });
+}
+
+export async function createTask(payload: CreateTaskPayload): Promise<CrmTask> {
+  return apiRequest<CrmTask>("/tasks", {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export async function updateTask(taskId: string, payload: UpdateTaskPayload): Promise<CrmTask> {
+  return apiRequest<CrmTask>(`/tasks/${encodeURIComponent(taskId)}`, {
+    method: "PATCH",
+    body: payload,
+  });
+}
+
+export async function listTags(): Promise<CrmTag[]> {
+  return apiRequest<CrmTag[]>("/tags", { method: "GET" });
+}
+
+export async function createTag(name: string, color = "slate"): Promise<CrmTag> {
+  return apiRequest<CrmTag>("/tags", {
+    method: "POST",
+    body: { name, color },
+  });
+}
+
+export async function attachTag(payload: {
+  tag_id: string;
+  entity_type: "customer" | "lead" | "conversation";
+  entity_id: string;
+}): Promise<void> {
+  await apiRequest<void>("/tags/attach", {
+    method: "POST",
+    body: payload,
+  });
 }
 
 

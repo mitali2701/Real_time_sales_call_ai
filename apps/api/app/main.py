@@ -25,6 +25,7 @@ from app.core.audit import audit_router
 from app.core.db import create_async_db_engine, create_session_factory
 from app.core.jobs import jobs_router
 from app.core.tenancy import TenantContextMiddleware
+from app.crm.router import crm_router
 from app.deps import get_app_settings, get_request_id
 from app.errors import PROBLEM_BASE_URL, ProblemError, handle_problem_error, problem_response
 from app.knowledge.retrieval import make_embedding_post_processor_factory
@@ -155,6 +156,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(diarization_router, prefix=resolved.api_v1_prefix)
     application.include_router(conversations_analysis_router, prefix=resolved.api_v1_prefix)
     application.include_router(sales_copilot_router, prefix=resolved.api_v1_prefix)
+    application.include_router(crm_router, prefix=resolved.api_v1_prefix)
 
     @application.get("/health", tags=["system"])
     @application.get(f"{resolved.api_v1_prefix}/health", tags=["system"])
