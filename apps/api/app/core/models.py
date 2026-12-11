@@ -1471,3 +1471,82 @@ class ConversationSegment(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+
+
+class ConversationAnalysis(Base):
+    """Persisted v1 structured AI conversation analysis scoped to a single tenant (CNV-028)."""
+
+    __tablename__ = "conversation_analysis"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["org_id", "conversation_id"],
+            ["conversations.org_id", "conversations.id"],
+            name="fk_conversation_analysis_org_conv",
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint(
+            "org_id",
+            "conversation_id",
+            name="uq_conversation_analysis_org_conv",
+        ),
+        CheckConstraint(
+            "sentiment_label IN ('positive', 'neutral', 'negative')",
+            name="conversation_analysis_sentiment_valid",
+        ),
+        CheckConstraint(
+            "sentiment_score >= 0 AND sentiment_score <= 1",
+            name="conversation_analysis_score_range",
+        ),
+        CheckConstraint(
+            "fallback_tier IN ('primary', 'secondary', 'fallback', 'escalation')",
+            name="conversation_analysis_tier_valid",
+        ),
+        Index("ix_conversation_analysis_org_conv", "org_id", "conversation_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    conversation_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    schema_version: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="1", server_default=text("'1'")
+    )
+    intent: Mapped[str] = mapped_column(String(64), nullable=False)
+    sentiment_label: Mapped[str] = mapped_column(String(16), nullable=False)
+    sentiment_score: Mapped[Any] = mapped_column(Numeric(5, 4), nullable=False)
+    entities_json: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    requirements_json: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    objections_json: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    summary: Mapped[str] = mapped_column(
+        Text, nullable=False, default="", server_default=text("''")
+    )
+    analysis_payload: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    provenance_json: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    model_name: Mapped[str] = mapped_column(
+        String(120), nullable=False, default="", server_default=text("''")
+    )
+    model_digest: Mapped[str] = mapped_column(
+        String(128), nullable=False, default="", server_default=text("''")
+    )
+    fallback_tier: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="fallback", server_default=text("'fallback'")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )

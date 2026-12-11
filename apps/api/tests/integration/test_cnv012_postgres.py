@@ -38,6 +38,7 @@ from app.core.models import (
     Branch,
     ConsentRecord,
     Conversation,
+    ConversationAnalysis,
     ConversationSegment,
     Customer,
     DocumentChunk,
@@ -356,6 +357,18 @@ def test_cnv012_postgres_catalogue_rls_and_pool_reset() -> None:
                         text="RLS Segment A",
                     )
                 )
+                s.add(
+                    ConversationAnalysis(
+                        org_id=org_a,
+                        conversation_id=conv_a.id,
+                        schema_version="1",
+                        intent="general_inquiry",
+                        sentiment_label="neutral",
+                        sentiment_score=0.5,
+                        summary="RLS Analysis A",
+                        fallback_tier="fallback",
+                    )
+                )
                 await s.flush()
 
                 await set_tenant_context(s, org_b)
@@ -537,6 +550,18 @@ def test_cnv012_postgres_catalogue_rls_and_pool_reset() -> None:
                         start_ms=0,
                         end_ms=1000,
                         text="RLS Segment B",
+                    )
+                )
+                s.add(
+                    ConversationAnalysis(
+                        org_id=org_b,
+                        conversation_id=conv_b.id,
+                        schema_version="1",
+                        intent="general_inquiry",
+                        sentiment_label="neutral",
+                        sentiment_score=0.5,
+                        summary="RLS Analysis B",
+                        fallback_tier="fallback",
                     )
                 )
                 await s.commit()
