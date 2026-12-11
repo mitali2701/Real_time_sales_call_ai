@@ -51,10 +51,10 @@ from app.core.models import (
     KnowledgeDocument,
     Lead,
     Offer,
-    Tag,
-    Tagging,
     Product,
     RetentionPolicy,
+    Tag,
+    Tagging,
 )
 from app.core.tenancy import (
     TENANT_TABLE_CATALOGUE,
