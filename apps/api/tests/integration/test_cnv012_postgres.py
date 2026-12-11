@@ -38,6 +38,7 @@ from app.core.models import (
     Branch,
     ConsentRecord,
     Conversation,
+    ConversationSegment,
     Customer,
     DocumentChunk,
     DocumentVersion,
@@ -343,6 +344,18 @@ def test_cnv012_postgres_catalogue_rls_and_pool_reset() -> None:
                         captured_by=user_a,
                     )
                 )
+                s.add(
+                    ConversationSegment(
+                        org_id=org_a,
+                        conversation_id=conv_a.id,
+                        segment_index=0,
+                        speaker_label="SPEAKER_00",
+                        speaker_role="customer",
+                        start_ms=0,
+                        end_ms=1000,
+                        text="RLS Segment A",
+                    )
+                )
                 await s.flush()
 
                 await set_tenant_context(s, org_b)
@@ -512,6 +525,18 @@ def test_cnv012_postgres_catalogue_rls_and_pool_reset() -> None:
                         notice_text="Consent notice B",
                         lawful_basis="uploader_attestation",
                         captured_by=user_b,
+                    )
+                )
+                s.add(
+                    ConversationSegment(
+                        org_id=org_b,
+                        conversation_id=conv_b.id,
+                        segment_index=0,
+                        speaker_label="SPEAKER_00",
+                        speaker_role="customer",
+                        start_ms=0,
+                        end_ms=1000,
+                        text="RLS Segment B",
                     )
                 )
                 await s.commit()

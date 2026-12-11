@@ -29,6 +29,7 @@ class FileObjectRecord:
     sha256: str
     created_by: uuid.UUID | None
     created_at: datetime
+    expires_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)

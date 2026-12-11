@@ -1414,3 +1414,60 @@ class ConsentRecord(Base):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
     withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ConversationSegment(Base):
+    """Timestamped transcript turn scoped strictly to org_id & conversation (CNV-026)."""
+
+    __tablename__ = "conversation_segments"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["org_id", "conversation_id"],
+            ["conversations.org_id", "conversations.id"],
+            name="fk_conv_segments_org_conv",
+            ondelete="CASCADE",
+        ),
+        CheckConstraint(
+            "speaker_role IN ('salesperson', 'customer', 'unknown')",
+            name="speaker_role_valid",
+        ),
+        CheckConstraint("segment_index >= 0", name="segment_index_non_negative"),
+        CheckConstraint("start_ms >= 0", name="start_ms_non_negative"),
+        CheckConstraint("end_ms >= start_ms", name="end_ms_gte_start_ms"),
+        Index(
+            "ix_conversation_segments_org_conv_idx",
+            "org_id",
+            "conversation_id",
+            "segment_index",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    conversation_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    segment_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    speaker_label: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="SPEAKER_00", server_default=text("'SPEAKER_00'")
+    )
+    speaker_role: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="unknown", server_default=text("'unknown'")
+    )
+    start_ms: Mapped[int] = mapped_column(Integer, nullable=False)
+    end_ms: Mapped[int] = mapped_column(Integer, nullable=False)
+    confidence: Mapped[Any] = mapped_column(Numeric(4, 3), nullable=True)
+    words_json: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )

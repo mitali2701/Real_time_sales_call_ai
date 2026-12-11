@@ -75,6 +75,14 @@ class Settings(BaseSettings):
     kb_process_inline: bool = True
     kb_worker_enabled: bool = False
     kb_worker_poll_interval_seconds: float = 2.0
+    max_audio_bytes: int = 50 * 1024 * 1024
+    max_audio_minutes: int = 45
+    audio_temp_ttl_seconds: int = 3600
+    whisper_model_size: str = "small"
+    whisper_fallback_model_size: str = "tiny"
+    stt_backend: str = "auto"
+    speech_process_inline: bool = True
+    ffmpeg_timeout_seconds: float = 30.0
     ollama_base_url: str = "http://127.0.0.1:11434"
     ollama_allowed_private_hosts: str = "ollama,ollama-local"
     llm_primary_model: str = "qwen3:8b"
