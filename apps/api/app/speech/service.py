@@ -248,13 +248,13 @@ class SpeechPipelineService:
             )
 
             bounds = await consent_repo.get_retention_bounds(org_id)
-            next_file_id: uuid.UUID | None = file_object_id
+            delete_temp_audio = not bounds.audio_retention_enabled
+            next_file_id: uuid.UUID | None = None if delete_temp_audio else file_object_id
             removed_key: str | None = None
-            if not bounds.audio_retention_enabled:
-                # FR-PRIV-01: Delete temp audio DB reference now; remove disk blob after commit
-                removed_key = await speech_repo.delete_file_object(org_id, file_object_id)
-                next_file_id = None
 
+            # Update conversation audio reference BEFORE deleting file_objects so
+            # PostgreSQL's composite FK (org_id, audio_file_object_id) never fires
+            # ON DELETE SET NULL on conversations.org_id.
             await consent_repo.update_conversation_audio(
                 org_id=org_id,
                 conversation_id=conv_id,
@@ -263,6 +263,9 @@ class SpeechPipelineService:
                 status="transcribed",
                 now=now,
             )
+            if delete_temp_audio:
+                # FR-PRIV-01: Delete temp audio DB reference now; remove disk blob after commit
+                removed_key = await speech_repo.delete_file_object(org_id, file_object_id)
             finished_job = (
                 await jobs.mark_succeeded(org_id=org_id, job_id=job.id, now=now) or job
             )
