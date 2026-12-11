@@ -7,7 +7,6 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.csrf import verify_csrf_and_origin
 from app.auth.router import _resolved_ip
@@ -20,11 +19,13 @@ from app.consent.repository import (
     ConversationChannel,
     ConversationRecord,
     LawfulBasis,
-    SqlConsentRepository,
+)
+from app.consent.repository import (
+    get_consent_repository as get_consent_repository,
 )
 from app.consent.service import ConsentService
 from app.core.permissions import can, require_permission
-from app.deps import get_app_settings, get_db_session, get_request_id
+from app.deps import get_app_settings, get_request_id
 from app.errors import ProblemError
 from app.knowledge.router import get_file_storage_backend
 from app.knowledge.storage import FileStorageBackend
@@ -131,11 +132,7 @@ class PrivacyDeleteOut(_StrictModel):
     audio_blobs_removed: int
 
 
-def get_consent_repository(
-    session: AsyncSession = Depends(get_db_session),
-) -> ConsentRepository:
-    """Provide SQL-backed ConsentRepository scoped to active DB session."""
-    return SqlConsentRepository(session)
+# get_consent_repository is imported from app.consent.repository and re-exported here.
 
 
 def _to_conv_out(rec: ConversationRecord) -> ConversationOut:

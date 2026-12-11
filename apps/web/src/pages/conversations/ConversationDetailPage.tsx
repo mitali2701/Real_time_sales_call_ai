@@ -87,19 +87,36 @@ export function ConversationDetailPage() {
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const mountedRef = useRef(true);
 
+  const activeContextRef = useRef({ orgId, conversationId });
+  activeContextRef.current = { orgId, conversationId };
+
+  const stopActiveCapture = useCallback(() => {
+    if (timerRef.current) {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+      mediaRecorderRef.current.onstop = null;
+      mediaRecorderRef.current.ondataavailable = null;
+      mediaRecorderRef.current.stop();
+    }
+    mediaRecorderRef.current = null;
+    mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
+    mediaStreamRef.current = null;
+  }, []);
+
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      if (timerRef.current) clearInterval(timerRef.current);
-      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
-        mediaRecorderRef.current.stop();
-      }
-      mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
+      stopActiveCapture();
     };
-  }, []);
+  }, [stopActiveCapture]);
 
   useEffect(() => {
+    stopActiveCapture();
+    setIsRecording(false);
+    setRecordingSeconds(0);
     setBannerError(null);
     setBannerSuccess(null);
     setMicPermissionHelp(null);
@@ -111,7 +128,7 @@ export function ConversationDetailPage() {
     setActiveJobError(null);
     setRoleDrafts({});
     setHandoffReason("");
-  }, [orgId, conversationId]);
+  }, [orgId, conversationId, stopActiveCapture]);
 
   const detailQuery = useQuery({
     queryKey: ["org", orgId, "conversations", conversationId, "detail"],
@@ -216,6 +233,8 @@ export function ConversationDetailPage() {
 
   const withdrawConsentMutation = useMutation({
     mutationFn: async (deleteDerived: boolean) => {
+      stopActiveCapture();
+      setIsRecording(false);
       await recordConversationConsent(conversationId, {
         consent_type: "recording",
         granted: false,
@@ -405,11 +424,25 @@ export function ConversationDetailPage() {
 
     recorder.ondataavailable = (evt: BlobEvent) => {
       if (!evt.data || evt.data.size === 0) return;
+      if (
+        activeContextRef.current.orgId !== orgId ||
+        activeContextRef.current.conversationId !== conversationId
+      ) {
+        return;
+      }
       const idx = chunkCounterRef.current;
       chunkCounterRef.current += 1;
       chunkQueueRef.current = chunkQueueRef.current.then(() =>
         uploadChunkWithRetry(evt.data, idx),
       );
+    };
+
+    recorder.onerror = () => {
+      stopActiveCapture();
+      if (mountedRef.current) {
+        setIsRecording(false);
+        setBannerError("Browser audio recording encountered an error; use Audio File Upload below.");
+      }
     };
 
     recorder.onstop = () => {

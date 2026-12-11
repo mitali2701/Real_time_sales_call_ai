@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Literal, Protocol
 
+from fastapi import Depends
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,6 +21,7 @@ from app.core.models import (
     RetentionPolicy,
 )
 from app.core.tenancy import TenantScopedRepository
+from app.deps import get_db_session
 
 ConsentType = Literal[
     "recording", "transcription", "ai_analysis", "cloud_processing", "follow_up"
@@ -627,6 +629,13 @@ class SqlConsentRepository:
     async def commit(self) -> None:
         """Commit active transaction for HTTP request durability."""
         await self._session.commit()
+
+
+def get_consent_repository(
+    session: AsyncSession = Depends(get_db_session),
+) -> ConsentRepository:
+    """Provide SQL-backed ConsentRepository scoped to active DB session."""
+    return SqlConsentRepository(session)
 
 
 async def list_active_organization_ids(session: AsyncSession) -> list[uuid.UUID]:

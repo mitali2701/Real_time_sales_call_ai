@@ -341,4 +341,211 @@ describe("Conversations API & UI (CNV-031)", () => {
       });
     });
   });
+
+  it("streams MediaRecorder chunks with retry on transient 500, supports handoff, and enforces read-only analyst UI", async () => {
+    const user = userEvent.setup();
+    const uploadedChunks: Array<{ isChunk: string | null; chunkIndex: string | null }> = [];
+    let chunk0Attempts = 0;
+    let handoffBody: unknown = null;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+
+      if (url.endsWith("/api/v1/conversations/conv-2/consent") && method === "GET") {
+        return jsonResponse({
+          conversation_id: "conv-2",
+          effective: { recording: true, transcription: true },
+          history: [],
+        });
+      }
+      if (url.endsWith("/api/v1/conversations/conv-2/live-gate") && method === "POST") {
+        return jsonResponse({
+          conversation_id: "conv-2",
+          allowed: true,
+          effective: { recording: true, transcription: true },
+        });
+      }
+      if (url.endsWith("/api/v1/conversations/conv-2/audio") && method === "POST") {
+        const fd = init?.body as FormData;
+        const idx = String(fd.get("chunk_index"));
+        if (idx === "0" && chunk0Attempts === 0) {
+          chunk0Attempts += 1;
+          return jsonResponse({ detail: "Transient error" }, 500);
+        }
+        uploadedChunks.push({
+          isChunk: String(fd.get("is_chunk")),
+          chunkIndex: idx,
+        });
+        return jsonResponse(
+          {
+            conversation_id: "conv-2",
+            job: {
+              id: `job-${idx}`,
+              org_id: "org-1",
+              job_type: "audio_transcribe",
+              resource_type: "conversation",
+              resource_id: "conv-2",
+              state: "succeeded",
+              attempts: 1,
+              max_attempts: 2,
+              last_error: null,
+              created_at: "2026-12-11T10:01:00Z",
+              updated_at: "2026-12-11T10:01:00Z",
+              finished_at: "2026-12-11T10:01:00Z",
+            },
+            segments: [],
+          },
+          202,
+        );
+      }
+      if (url.endsWith("/api/v1/conversations/conv-2/speakers") && method === "GET") {
+        return jsonResponse({
+          conversation_id: "conv-2",
+          participants: [],
+          customer_utterance_count: 0,
+        });
+      }
+      if (url.endsWith("/api/v1/conversations/conv-2/handoff") && method === "POST") {
+        handoffBody = JSON.parse(String(init?.body ?? "{}"));
+        return jsonResponse({
+          id: "conv-2",
+          org_id: "org-1",
+          customer_id: null,
+          branch_id: null,
+          owner_user_id: "u-1",
+          channel: "live",
+          title: "Live Call",
+          language: "en",
+          duration_seconds: 8,
+          status: "transcribed",
+          handoff_required: true,
+          handoff_reason: "Needs manager pricing approval",
+          started_at: "2026-12-11T10:00:00Z",
+          expires_at: null,
+          created_at: "2026-12-11T10:00:00Z",
+          updated_at: "2026-12-11T10:02:00Z",
+        });
+      }
+      if (url.endsWith("/api/v1/conversations/conv-2") && method === "GET") {
+        return jsonResponse({
+          conversation: {
+            id: "conv-2",
+            org_id: "org-1",
+            customer_id: null,
+            branch_id: null,
+            owner_user_id: "u-1",
+            channel: "live",
+            title: "Live Call",
+            language: "en",
+            duration_seconds: 8,
+            status: "transcribed",
+            handoff_required: false,
+            handoff_reason: "",
+            started_at: "2026-12-11T10:00:00Z",
+            expires_at: null,
+            created_at: "2026-12-11T10:00:00Z",
+            updated_at: "2026-12-11T10:01:00Z",
+          },
+          segments: [],
+          analysis: null,
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    const stopTrack = vi.fn();
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: vi.fn().mockResolvedValue({
+          getTracks: () => [{ stop: stopTrack }],
+        }),
+      },
+    });
+
+    let recorderInstance: {
+      state: string;
+      ondataavailable: ((evt: { data: Blob }) => void) | null;
+      onstop: (() => void) | null;
+      start: (timeslice?: number) => void;
+      stop: () => void;
+    } | null = null;
+
+    vi.stubGlobal(
+      "MediaRecorder",
+      class {
+        static isTypeSupported() {
+          return true;
+        }
+        state = "inactive";
+        ondataavailable: ((evt: { data: Blob }) => void) | null = null;
+        onstop: (() => void) | null = null;
+        constructor() {
+          // eslint-disable-next-line @typescript-eslint/no-this-alias
+          recorderInstance = this;
+        }
+        start() {
+          this.state = "recording";
+          this.ondataavailable?.({ data: new Blob(["chunk0"], { type: "audio/webm" }) });
+          this.ondataavailable?.({ data: new Blob(["chunk1"], { type: "audio/webm" }) });
+        }
+        stop() {
+          this.state = "inactive";
+          this.onstop?.();
+        }
+      },
+    );
+
+    const firstRender = renderWithProviders(
+      <Routes>
+        <Route path="/conversations/:conversationId" element={<ConversationDetailPage />} />
+      </Routes>,
+      "/conversations/conv-2",
+    );
+
+    expect(await screen.findByText("Live Call")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Start Recording/i }));
+    await waitFor(() => {
+      expect(uploadedChunks).toEqual([
+        { isChunk: "true", chunkIndex: "0" },
+        { isChunk: "true", chunkIndex: "1" },
+      ]);
+    });
+    expect(recorderInstance).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: /Stop Recording/i }));
+    expect(stopTrack).toHaveBeenCalled();
+
+    // Flag for human handoff
+    await user.type(screen.getByLabelText(/Escalation reason/i), "Needs manager pricing approval");
+    await user.click(screen.getByRole("button", { name: /Flag for Handoff/i }));
+    await waitFor(() => {
+      expect(handoffBody).toEqual({ reason: "Needs manager pricing approval" });
+    });
+
+    // Read-only analyst hides mutating controls
+    firstRender.unmount();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <AuthContext.Provider
+          value={makeAuthContext({
+            user: {
+              ...makeAuthContext().user!,
+              role: "analyst",
+            },
+          })}
+        >
+          <MemoryRouter initialEntries={["/conversations/conv-2"]}>
+            <Routes>
+              <Route path="/conversations/:conversationId" element={<ConversationDetailPage />} />
+            </Routes>
+          </MemoryRouter>
+        </AuthContext.Provider>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("Live Call")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Flag for Handoff/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Run Analysis/i })).not.toBeInTheDocument();
+  });
 });

@@ -6,6 +6,7 @@ import io
 import uuid
 import wave
 from typing import Any
+from urllib.parse import parse_qs, urlparse
 
 from tests.auth.conftest import AuthTestHarness
 from tests.speech.test_cnv026_speech_pipeline import _csrf, _register_and_login
@@ -118,3 +119,90 @@ def test_cnv031_conversations_filter_search_handoff_and_chunk_validation(
     assert other_client.get(f"/api/v1/jobs/{job_id}").status_code == 404
     assert other_client.get(f"/api/v1/conversations/{uuid.UUID(c1_id)}").status_code == 404
     _: Any = job_resp
+
+
+def test_cnv031_auth_csrf_and_same_org_sales_job_idor_protection(
+    auth_harness: AuthTestHarness,
+) -> None:
+    """REV-CNV031-01/03: enforce 401 unauth, 403 CSRF, and 403 same-org sales job/handoff IDOR."""
+    anon = auth_harness.new_client()
+    assert anon.get("/api/v1/conversations").status_code == 401
+    assert anon.get(f"/api/v1/jobs/{uuid.uuid4()}").status_code == 401
+
+    owner_client, owner_csrf, _, _ = _register_and_login(
+        auth_harness,
+        email="conv-idor-owner@example.com",
+        org_name="Conv IDOR Org",
+    )
+    owner_headers = _csrf(owner_csrf)
+
+    # Invite two sales reps in the same org
+    rep_clients: list[tuple[Any, dict[str, str]]] = []
+    for idx in (1, 2):
+        inv = owner_client.post(
+            "/api/v1/org/invitations",
+            json={"email": f"rep-{idx}@example.com", "role": "sales"},
+            headers=owner_headers,
+        )
+        assert inv.status_code == 201
+        inv_url = auth_harness.email_sink.invitation_outbox[-1].invitation_url
+        tok = parse_qs(urlparse(inv_url).query)["token"][0]
+        rc = auth_harness.new_client()
+        acc = rc.post(
+            "/api/v1/invitations/accept",
+            json={"token": tok, "password": "StrongPassword!1234"},
+        )
+        assert acc.status_code == 200
+        rep_clients.append((rc, _csrf(acc.json()["csrf_token"])))
+
+    rep1, rep1_headers = rep_clients[0]
+    rep2, rep2_headers = rep_clients[1]
+
+    # Rep 1 creates conversation, grants consent, uploads chunk
+    conv_id = rep1.post(
+        "/api/v1/conversations",
+        json={"channel": "live", "title": "Rep 1 Private Call"},
+        headers=rep1_headers,
+    ).json()["id"]
+    for ctype in ("recording", "transcription"):
+        assert (
+            rep1.post(
+                f"/api/v1/conversations/{conv_id}/consent",
+                json={
+                    "consent_type": ctype,
+                    "granted": True,
+                    "lawful_basis": "customer_affirmative",
+                },
+                headers=rep1_headers,
+            ).status_code
+            == 201
+        )
+    up = rep1.post(
+        f"/api/v1/conversations/{conv_id}/audio",
+        files={"file": ("chunk0.wav", _make_wav_bytes(), "audio/wav")},
+        data={"is_chunk": "true", "chunk_index": "0"},
+        headers=rep1_headers,
+    )
+    assert up.status_code == 202
+    job_id = up.json()["job"]["id"]
+
+    # Missing CSRF rejected on handoff
+    assert (
+        rep1.post(
+            f"/api/v1/conversations/{conv_id}/handoff",
+            json={"reason": "No CSRF"},
+        ).status_code
+        == 403
+    )
+
+    # Rep 1 can poll their own job; Rep 2 in the same org gets 403 on both job & handoff
+    assert rep1.get(f"/api/v1/jobs/{job_id}").status_code == 200
+    assert rep2.get(f"/api/v1/jobs/{job_id}").status_code == 403
+    assert (
+        rep2.post(
+            f"/api/v1/conversations/{conv_id}/handoff",
+            json={"reason": "IDOR attempt"},
+            headers=rep2_headers,
+        ).status_code
+        == 403
+    )
