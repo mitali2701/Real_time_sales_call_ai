@@ -189,7 +189,6 @@ export function ConversationsPage() {
           <option value="processing">Processing</option>
           <option value="transcribed">Transcribed</option>
           <option value="analyzed">Analyzed</option>
-          <option value="handoff">Handoff</option>
           <option value="failed">Failed</option>
         </select>
       </div>

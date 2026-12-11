@@ -60,7 +60,7 @@ def test_cnv031_conversations_filter_search_handoff_and_chunk_validation(
     assert handoff.status_code == 200, handoff.text
     assert handoff.json()["handoff_required"] is True
     assert handoff.json()["handoff_reason"] == "Customer requested legal review"
-    assert handoff.json()["status"] == "handoff"
+    assert handoff.json()["status"] == "created"
 
     # Grant consent and verify chunk validation + ordered append
     for ctype in ("recording", "transcription"):

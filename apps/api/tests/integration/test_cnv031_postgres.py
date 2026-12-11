@@ -148,7 +148,7 @@ def test_cnv031_postgres_conversations_search_handoff_and_job_polling(
         )
         assert ho.status_code == 200, ho.text
         assert ho.json()["handoff_required"] is True
-        assert ho.json()["status"] == "handoff"
+        assert ho.json()["status"] == "transcribed"
 
     # Verify handoff persisted in a fresh PG session under convora_app
     async def _verify() -> None:
@@ -166,7 +166,7 @@ def test_cnv031_postgres_conversations_search_handoff_and_job_polling(
                 ).scalar_one()
                 assert row.handoff_required is True
                 assert row.handoff_reason == "Customer requested human specialist"
-                assert row.status == "handoff"
+                assert row.status == "transcribed"
         finally:
             await eng.dispose()
 

@@ -420,7 +420,6 @@ class SqlConsentRepository:
             return None
         row.handoff_required = True
         row.handoff_reason = reason.strip()[:500]
-        row.status = "handoff"
         row.updated_at = now
         await self._session.flush()
         return _to_conversation(row)

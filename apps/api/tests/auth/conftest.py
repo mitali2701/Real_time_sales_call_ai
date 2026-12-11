@@ -2503,7 +2503,6 @@ class InMemoryConsentRepository:
             cur,
             handoff_required=True,
             handoff_reason=reason.strip()[:500],
-            status="handoff",
             updated_at=now,
         )
         self.conversations[(org_id, conversation_id)] = updated
