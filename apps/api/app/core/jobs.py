@@ -12,10 +12,12 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.router import get_current_session
 from app.auth.service import AuthenticatedSession
+from app.consent.repository import ConsentRepository, get_consent_repository
 from app.core.db import set_tenant_context
 from app.core.models import BackgroundJob
-from app.core.permissions import require_permission
+from app.core.permissions import can
 from app.core.tenancy import TenantScopedRepository
 from app.deps import get_db_session
 from app.errors import ProblemError
@@ -315,8 +317,9 @@ jobs_router = APIRouter(prefix="/jobs", tags=["jobs"])
 )
 async def get_job_status(
     job_id: uuid.UUID,
-    auth: AuthenticatedSession = Depends(require_permission("kb:read")),
+    auth: AuthenticatedSession = Depends(get_current_session),
     repo: JobQueueRepository = Depends(get_job_repository),
+    consent_repo: ConsentRepository = Depends(get_consent_repository),
 ) -> JobOut:
     """Poll status of a background job scoped strictly to the active organization."""
     if auth.active_org_id is None:
@@ -334,4 +337,21 @@ async def get_job_status(
             detail="Background job not found in active organization.",
             problem_type="not-found",
         )
+    required_perm = "conv:read" if rec.resource_type == "conversation" else "kb:read"
+    if not can(auth, required_perm):
+        raise ProblemError(
+            status=403,
+            title="Forbidden",
+            detail=f"Missing permission: {required_perm}.",
+            problem_type="auth/forbidden",
+        )
+    if rec.resource_type == "conversation" and not can(auth, "conv:read_all"):
+        conv = await consent_repo.get_conversation(auth.active_org_id, rec.resource_id)
+        if conv is None or not can(auth, "conv:read", conv):
+            raise ProblemError(
+                status=403,
+                title="Forbidden",
+                detail="Missing resource permission: conv:read.",
+                problem_type="auth/forbidden",
+            )
     return job_to_out(rec)

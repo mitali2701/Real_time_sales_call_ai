@@ -14,7 +14,7 @@ interface NavItem {
   visible: boolean;
 }
 
-const UPCOMING_MODULES = ["Live Calls", "Analytics"] as const;
+const UPCOMING_MODULES = ["Analytics"] as const;
 
 export function AppShell() {
   const { user, logout, logoutAll, switchOrganization } = useAuth();
@@ -58,6 +58,11 @@ export function AppShell() {
       to: "/knowledge",
       label: "Knowledge Base",
       visible: hasPermission(user?.role, "kb:read"),
+    },
+    {
+      to: "/conversations",
+      label: "Conversations",
+      visible: hasPermission(user?.role, "conv:read"),
     },
     {
       to: "/settings/audit",

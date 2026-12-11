@@ -2472,15 +2472,41 @@ class InMemoryConsentRepository:
         *,
         org_id: uuid.UUID,
         owner_user_id: uuid.UUID | None,
+        status_filter: str | None = None,
+        search: str | None = None,
         limit: int = 50,
+        offset: int = 0,
     ) -> list[ConversationRecord]:
         items = [
             c
             for c in self.conversations.values()
-            if c.org_id == org_id and (owner_user_id is None or c.owner_user_id == owner_user_id)
+            if c.org_id == org_id
+            and (owner_user_id is None or c.owner_user_id == owner_user_id)
+            and (not status_filter or c.status == status_filter)
+            and (not search or search.strip().lower() in c.title.lower())
         ]
         items.sort(key=lambda c: c.created_at, reverse=True)
-        return items[:limit]
+        return items[max(0, offset) : max(0, offset) + limit]
+
+    async def flag_handoff(
+        self,
+        *,
+        org_id: uuid.UUID,
+        conversation_id: uuid.UUID,
+        reason: str,
+        now: datetime,
+    ) -> ConversationRecord | None:
+        cur = await self.get_conversation(org_id, conversation_id)
+        if cur is None:
+            return None
+        updated = replace(
+            cur,
+            handoff_required=True,
+            handoff_reason=reason.strip()[:500],
+            updated_at=now,
+        )
+        self.conversations[(org_id, conversation_id)] = updated
+        return updated
 
     async def update_conversation_audio(
         self,
