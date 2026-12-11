@@ -138,7 +138,7 @@ def test_cnv028_postgres_conversation_analysis_rls_http_durability_and_pii() -> 
             payload = {
                 "schema_version": "1",
                 "sentiment": {"label": "positive", "score": 0.9},
-                "intent": "general_inquiry",
+                "intent": "product_enquiry",
                 "entities": {
                     "product": ["SUV 4532-0151-1283-0366"],
                     "price": ["$35000"],
