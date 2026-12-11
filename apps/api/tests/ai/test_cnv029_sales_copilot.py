@@ -388,3 +388,8 @@ def test_def_m3_06_same_org_sales_rep_cannot_read_other_reps_suggestions(
         == 200
     )
     assert rep_client.get(f"/api/v1/conversations/{conv_id}/suggestions").status_code == 403
+
+    # DEF-M3-REV-01 regression: GET /suggestions enforces AI rate limiting
+    owner_sug = owner_client.get(f"/api/v1/conversations/{conv_id}/suggestions")
+    assert owner_sug.status_code == 200, owner_sug.text
+    assert "x-ratelimit-limit" in {k.lower() for k in owner_sug.headers}
