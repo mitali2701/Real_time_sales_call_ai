@@ -1052,3 +1052,58 @@ class RetentionPolicy(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+
+
+class ModelConfig(Base):
+    """Per-task AI model pinning, timeouts, and context configuration (Section 11.3, CNV-023)."""
+
+    __tablename__ = "model_configs"
+    __table_args__ = (
+        UniqueConstraint("task_type", name="uq_model_configs_task_type"),
+        CheckConstraint("num_ctx >= 512 AND num_ctx <= 262144", name="num_ctx_bounds"),
+        CheckConstraint("connect_timeout_seconds > 0", name="connect_timeout_positive"),
+        CheckConstraint(
+            "first_token_timeout_seconds > 0", name="first_token_timeout_positive"
+        ),
+        CheckConstraint("total_timeout_seconds > 0", name="total_timeout_positive"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    task_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    primary_model: Mapped[str] = mapped_column(String(120), nullable=False)
+    primary_digest: Mapped[str] = mapped_column(
+        String(128), nullable=False, default="", server_default=text("''")
+    )
+    secondary_model: Mapped[str] = mapped_column(String(120), nullable=False)
+    secondary_digest: Mapped[str] = mapped_column(
+        String(128), nullable=False, default="", server_default=text("''")
+    )
+    fallback_model: Mapped[str] = mapped_column(
+        String(120), nullable=False, default="phi3:mini", server_default=text("'phi3:mini'")
+    )
+    num_ctx: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=8192, server_default=text("8192")
+    )
+    connect_timeout_seconds: Mapped[Any] = mapped_column(
+        Numeric(6, 2), nullable=False, default=3.0, server_default=text("3.0")
+    )
+    first_token_timeout_seconds: Mapped[Any] = mapped_column(
+        Numeric(6, 2), nullable=False, default=20.0, server_default=text("20.0")
+    )
+    total_timeout_seconds: Mapped[Any] = mapped_column(
+        Numeric(6, 2), nullable=False, default=60.0, server_default=text("60.0")
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )

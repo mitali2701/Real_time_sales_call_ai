@@ -11,6 +11,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.ai.adapters.health import ai_health_router
 from app.auth.email import build_email_sender
 from app.auth.mfa import me_mfa_router, mfa_auth_router
 from app.auth.router import auth_router, me_router
@@ -143,6 +144,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(offers_router, prefix=resolved.api_v1_prefix)
     application.include_router(knowledge_router, prefix=resolved.api_v1_prefix)
     application.include_router(jobs_router, prefix=resolved.api_v1_prefix)
+    application.include_router(ai_health_router, prefix=resolved.api_v1_prefix)
 
     @application.get("/health", tags=["system"])
     @application.get(f"{resolved.api_v1_prefix}/health", tags=["system"])

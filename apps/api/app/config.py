@@ -76,11 +76,28 @@ class Settings(BaseSettings):
     kb_worker_enabled: bool = False
     kb_worker_poll_interval_seconds: float = 2.0
     ollama_base_url: str = "http://127.0.0.1:11434"
+    ollama_allowed_private_hosts: str = "ollama,ollama-local"
+    llm_primary_model: str = "qwen3:8b"
+    llm_secondary_model: str = "gemma4:e4b"
+    llm_fallback_model: str = "phi3:mini"
+    llm_num_ctx: int = 8192
+    llm_connect_timeout_seconds: float = 3.0
+    llm_first_token_timeout_seconds: float = 20.0
+    llm_total_timeout_seconds: float = 60.0
+    llm_assistant_total_timeout_seconds: float = 20.0
+    allow_cloud_inference: bool = False
     embedding_model: str = "bge-m3"
     embedding_backend: str = "auto"
     embedding_dimensions: int = 1024
     rag_min_signal_threshold: float = 0.24
     rag_top_k: int = 8
+
+    @property
+    def allowed_ollama_hosts(self) -> tuple[str, ...]:
+        """Return lowercase private Docker/internal hostnames explicitly permitted for Ollama."""
+        return tuple(
+            h.strip().lower() for h in self.ollama_allowed_private_hosts.split(",") if h.strip()
+        )
 
     @property
     def trusted_proxy_networks(self) -> tuple[IPv4Network | IPv6Network, ...]:

@@ -159,8 +159,16 @@ Persisted resumable 7-step setup ([`apps/api/app/orgs/setup.py`](../../apps/api/
 | `GET` | `/api/v1/org/retention` | `org:read` | `200 RetentionPolicyOut` | Reads tenant retention bounds and caller disclosure copy. |
 | `PUT` | `/api/v1/org/retention` | `privacy:manage` (`owner`) + CSRF | `200 RetentionPolicyOut` | Updates transcript/audit/audio retention days within bounds (`403` for admin/manager). |
 
+## AI Adapters & Model Health (`CNV-023`)
+
+Provider-neutral [`LLMAdapter`](../../apps/api/app/ai/adapters/base.py) protocol with streaming [`OllamaHttpLLMAdapter`](../../apps/api/app/ai/adapters/ollama.py) enforcing private/loopback URL allow-listing, connect/first-token/total timeouts, structured JSON output, and database-backed [`model_configs`](../../apps/api/alembic/versions/0013_model_configs.py).
+
+| Method | Path | Auth / Permission | Success | Notes |
+|---|---|---|---|---|
+| `GET` | `/api/v1/ai/health` | `org:read` | `200 AiHealthOut` | Runs lightweight generation probe against primary & secondary models; degrades cleanly to fallback state if Ollama is offline. |
+
 ## Migrations (`apps/api/`)
 ```powershell
-alembic upgrade head   # applies 0001 -> 0002 -> ... -> 0012
+alembic upgrade head   # applies 0001 -> 0002 -> ... -> 0013
 alembic check          # verifies zero ORM/schema drift
 ```
