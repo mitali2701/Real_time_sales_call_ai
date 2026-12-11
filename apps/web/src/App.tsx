@@ -9,6 +9,7 @@ import { AuditLogsPage } from "./pages/AuditLogsPage";
 import { ConversationDetailPage } from "./pages/conversations/ConversationDetailPage";
 import { ConversationsPage } from "./pages/conversations/ConversationsPage";
 import { CreateOrgPage } from "./pages/CreateOrgPage";
+import { CrmPage } from "./pages/crm/CrmPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { ForgotPasswordPage } from "./pages/ForgotPasswordPage";
 import { KnowledgePage } from "./pages/knowledge/KnowledgePage";
@@ -56,6 +57,9 @@ export function AppRoutes() {
           <Route element={<RequirePermission permission="conv:read" />}>
             <Route path="/conversations" element={<ConversationsPage />} />
             <Route path="/conversations/:conversationId" element={<ConversationDetailPage />} />
+          </Route>
+          <Route element={<RequirePermission permission="crm:read" />}>
+            <Route path="/crm" element={<CrmPage />} />
           </Route>
           <Route element={<RequirePermission permission="audit:read" />}>
             <Route path="/settings/audit" element={<AuditLogsPage />} />

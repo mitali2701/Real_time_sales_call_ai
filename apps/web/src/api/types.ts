@@ -715,4 +715,130 @@ export interface HandoffIn {
   reason: string;
 }
 
+export interface CrmTag {
+  id: string;
+  org_id: string;
+  name: string;
+  color: string;
+  created_at: string;
+}
+
+export interface CrmCustomer {
+  id: string;
+  org_id: string;
+  full_name: string;
+  email: string;
+  phone: string;
+  source: string;
+  owner_user_id: string | null;
+  preferences: Record<string, unknown>;
+  tags: CrmTag[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CrmInteraction {
+  id: string;
+  org_id: string;
+  customer_id: string;
+  lead_id: string | null;
+  conversation_id: string | null;
+  ticket_id: string | null;
+  task_id: string | null;
+  interaction_type: string;
+  summary: string;
+  actor_user_id: string | null;
+  created_at: string;
+}
+
+export interface CrmLead {
+  id: string;
+  org_id: string;
+  customer_id: string;
+  customer_name: string | null;
+  title: string;
+  stage: string;
+  score: number;
+  source: string;
+  assigned_to: string | null;
+  interested_product_ids: string[];
+  created_from_conversation: string | null;
+  idempotency_key: string | null;
+  notes: string;
+  tags: CrmTag[];
+  created_at: string;
+  updated_at: string;
+}
+
+export type CrmTaskStatus = "open" | "in_progress" | "completed" | "cancelled";
+
+export interface CrmTask {
+  id: string;
+  org_id: string;
+  title: string;
+  description: string;
+  status: CrmTaskStatus;
+  due_at: string | null;
+  assigned_to: string | null;
+  customer_id: string | null;
+  lead_id: string | null;
+  ticket_id: string | null;
+  created_by: string | null;
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CrmCustomerDetail {
+  customer: CrmCustomer;
+  timeline: CrmInteraction[];
+  leads: CrmLead[];
+  tasks: CrmTask[];
+}
+
+export interface CreateCustomerPayload {
+  full_name: string;
+  email?: string;
+  phone?: string;
+  source?: string;
+}
+
+export interface CreateLeadPayload {
+  customer_id: string;
+  title: string;
+  stage?: string;
+  score?: number;
+  source?: string;
+  assigned_to?: string | null;
+  interested_product_ids?: string[];
+  created_from_conversation?: string | null;
+  idempotency_key?: string;
+  confirmed?: boolean;
+  notes?: string;
+}
+
+export interface UpdateLeadPayload {
+  title?: string;
+  stage?: string;
+  score?: number;
+  assigned_to?: string | null;
+  notes?: string;
+}
+
+export interface CreateTaskPayload {
+  title: string;
+  description?: string;
+  due_at?: string | null;
+  assigned_to?: string | null;
+  customer_id?: string | null;
+  lead_id?: string | null;
+}
+
+export interface UpdateTaskPayload {
+  title?: string;
+  status?: CrmTaskStatus;
+  due_at?: string | null;
+  assigned_to?: string | null;
+}
+
 
