@@ -45,6 +45,7 @@ from app.conversations.analysis import (
     get_model_router,
 )
 from app.core.permissions import ROLE_PERMISSIONS, can, require_permission
+from app.core.rate_limit import RateLimitDecision, rate_limit_dependency
 from app.deps import get_app_settings, get_request_id
 from app.errors import ProblemError
 from app.knowledge.retrieval import (
@@ -565,6 +566,7 @@ class SalesCopilotService:
 )
 async def get_conversation_suggestions(
     conversation_id: uuid.UUID,
+    _rate: RateLimitDecision = Depends(rate_limit_dependency("ai", scope="org_or_ip")),
     auth: AuthenticatedSession = Depends(require_permission("conv:read")),
     consent_repo: ConsentRepository = Depends(get_consent_repository),
     speech_repo: SpeechRepository = Depends(get_speech_repository),
