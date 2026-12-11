@@ -9,7 +9,7 @@ import uuid
 from urllib.parse import parse_qs, urlparse
 
 import pytest
-from fastapi import Depends, Request
+from fastapi import Depends
 from fastapi.testclient import TestClient
 from sqlalchemy import event, select, text
 from sqlalchemy.engine import Connection
@@ -49,8 +49,8 @@ def test_cnv029_postgres_http_sales_copilot_quota_and_usage_durability() -> None
 
     hooked: set[int] = set()
 
-    async def _convora_db(request: Request) -> object:
-        eng = request.app.state.db_engine
+    async def _convora_db() -> object:
+        eng = app.state.db_engine
         if id(eng.sync_engine) not in hooked:
             hooked.add(id(eng.sync_engine))
 
@@ -58,7 +58,7 @@ def test_cnv029_postgres_http_sales_copilot_quota_and_usage_durability() -> None
             def _enforce(conn: Connection) -> None:
                 conn.execute(text("SET LOCAL ROLE convora_app"))
 
-        async with session_scope(request.app.state.db_session_factory) as session:
+        async with session_scope(app.state.db_session_factory) as session:
             yield session
 
     class _OfflineAdapter:
@@ -121,20 +121,30 @@ def test_cnv029_postgres_http_sales_copilot_quota_and_usage_durability() -> None
         )
 
         async def _seed_seg() -> None:
-            async with tenant_session_scope(app.state.db_session_factory, org_id) as s:
-                s.add(
-                    ConversationSegment(
-                        org_id=org_id,
-                        conversation_id=conv_id,
-                        segment_index=0,
-                        speaker_label="SPEAKER_00",
-                        speaker_role="customer",
-                        start_ms=0,
-                        end_ms=2000,
-                        text="Looking for NovaPhone under $500.",
+            seed_eng = create_async_engine(dsn, pool_size=1, max_overflow=0, future=True)
+
+            @event.listens_for(seed_eng.sync_engine, "begin")
+            def _enforce_seed(conn: Connection) -> None:
+                conn.execute(text("SET LOCAL ROLE convora_app"))
+
+            seed_factory = create_session_factory(seed_eng)
+            try:
+                async with tenant_session_scope(seed_factory, org_id) as s:
+                    s.add(
+                        ConversationSegment(
+                            org_id=org_id,
+                            conversation_id=conv_id,
+                            segment_index=0,
+                            speaker_label="SPEAKER_00",
+                            speaker_role="customer",
+                            start_ms=0,
+                            end_ms=2000,
+                            text="Looking for NovaPhone under $500.",
+                        )
                     )
-                )
-                await s.commit()
+                    await s.commit()
+            finally:
+                await seed_eng.dispose()
 
         asyncio.run(_seed_seg())
 

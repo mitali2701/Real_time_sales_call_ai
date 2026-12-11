@@ -152,7 +152,6 @@ def test_cnv027_postgres_http_durability_consent_delete_and_retention() -> None:
     import secrets
     from urllib.parse import parse_qs, urlparse
 
-    from fastapi import Request
     from fastapi.testclient import TestClient
 
     from app.auth.email import ConsoleEmailSink
@@ -181,8 +180,8 @@ def test_cnv027_postgres_http_durability_consent_delete_and_retention() -> None:
 
     hooked: set[int] = set()
 
-    async def _convora_db(request: Request) -> object:
-        eng = request.app.state.db_engine
+    async def _convora_db() -> object:
+        eng = app.state.db_engine
         if id(eng.sync_engine) not in hooked:
             hooked.add(id(eng.sync_engine))
 
@@ -190,7 +189,7 @@ def test_cnv027_postgres_http_durability_consent_delete_and_retention() -> None:
             def _enforce(conn: Connection) -> None:
                 conn.execute(text("SET LOCAL ROLE convora_app"))
 
-        async with session_scope(request.app.state.db_session_factory) as session:
+        async with session_scope(app.state.db_session_factory) as session:
             yield session
 
     app.dependency_overrides[get_db_session] = _convora_db  # type: ignore[assignment]
