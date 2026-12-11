@@ -36,6 +36,9 @@ from app.core.models import (
     AuditLog,
     BackgroundJob,
     Branch,
+    ConsentRecord,
+    Conversation,
+    Customer,
     DocumentChunk,
     DocumentVersion,
     FileObject,
@@ -309,6 +312,37 @@ def test_cnv012_postgres_catalogue_rls_and_pool_reset() -> None:
                         request_id="rls-ai-a",
                     )
                 )
+                cust_a = Customer(
+                    id=uuid.uuid4(),
+                    org_id=org_a,
+                    full_name="RLS Customer A",
+                    owner_user_id=user_a,
+                )
+                s.add(cust_a)
+                await s.flush()
+                conv_a = Conversation(
+                    id=uuid.uuid4(),
+                    org_id=org_a,
+                    customer_id=cust_a.id,
+                    owner_user_id=user_a,
+                    channel="upload",
+                    title="RLS Conv A",
+                )
+                s.add(conv_a)
+                await s.flush()
+                s.add(
+                    ConsentRecord(
+                        org_id=org_a,
+                        conversation_id=conv_a.id,
+                        customer_id=cust_a.id,
+                        consent_type="recording",
+                        granted=True,
+                        notice_version="v1",
+                        notice_text="Consent notice A",
+                        lawful_basis="uploader_attestation",
+                        captured_by=user_a,
+                    )
+                )
                 await s.flush()
 
                 await set_tenant_context(s, org_b)
@@ -447,6 +481,37 @@ def test_cnv012_postgres_catalogue_rls_and_pool_reset() -> None:
                         completion_tokens=5,
                         latency_ms=18,
                         request_id="rls-ai-b",
+                    )
+                )
+                cust_b = Customer(
+                    id=uuid.uuid4(),
+                    org_id=org_b,
+                    full_name="RLS Customer B",
+                    owner_user_id=user_b,
+                )
+                s.add(cust_b)
+                await s.flush()
+                conv_b = Conversation(
+                    id=uuid.uuid4(),
+                    org_id=org_b,
+                    customer_id=cust_b.id,
+                    owner_user_id=user_b,
+                    channel="upload",
+                    title="RLS Conv B",
+                )
+                s.add(conv_b)
+                await s.flush()
+                s.add(
+                    ConsentRecord(
+                        org_id=org_b,
+                        conversation_id=conv_b.id,
+                        customer_id=cust_b.id,
+                        consent_type="recording",
+                        granted=True,
+                        notice_version="v1",
+                        notice_text="Consent notice B",
+                        lawful_basis="uploader_attestation",
+                        captured_by=user_b,
                     )
                 )
                 await s.commit()
