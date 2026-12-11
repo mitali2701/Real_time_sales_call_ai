@@ -8,11 +8,11 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any, Protocol
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import set_tenant_context
-from app.core.models import ConversationSegment, FileObject
+from app.core.models import Conversation, ConversationSegment, FileObject
 from app.core.tenancy import TenantScopedRepository
 from app.knowledge.repository import FileObjectRecord
 from app.speech.transcriber import TranscribedSegment
@@ -180,6 +180,17 @@ class SqlSpeechRepository:
         if row is None:
             return None
         key = row.storage_key
+        # Detach any conversations referencing this file_object before DELETE:
+        # PostgreSQL composite FK (org_id, audio_file_object_id) ON DELETE SET NULL
+        # would otherwise attempt to NULL conversations.org_id (NOT NULL).
+        await self._session.execute(
+            update(Conversation)
+            .where(
+                Conversation.org_id == org_id,
+                Conversation.audio_file_object_id == file_object_id,
+            )
+            .values(audio_file_object_id=None)
+        )
         await self._session.execute(
             delete(FileObject).where(
                 FileObject.org_id == org_id,
