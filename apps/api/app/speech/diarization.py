@@ -152,9 +152,10 @@ class PyannoteDiarizationAdapter:
                 f"pyannote diarization failed ({type(exc).__name__})."
             ) from exc
 
+        annotation = getattr(diarization, "speaker_diarization", diarization)
         turns: list[DiarizationTurn] = []
         raw_labels: dict[str, str] = {}
-        for segment, _track, speaker in diarization.itertracks(yield_label=True):
+        for segment, _track, speaker in annotation.itertracks(yield_label=True):
             raw_key = str(speaker)
             if raw_key not in raw_labels:
                 raw_labels[raw_key] = f"SPEAKER_{len(raw_labels):02d}"

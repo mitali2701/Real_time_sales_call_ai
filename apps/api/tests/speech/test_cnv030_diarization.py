@@ -329,3 +329,56 @@ def test_def_cnv030_01_der_edge_cases_empty_ref_false_alarm_and_invalid_bounds(
         eval_main(
             ["--reference", str(empty_ref), "--hypothesis", str(hyp_file), "--threshold", "1.5"]
         )
+
+
+def test_pyannote_v4_diarize_output_speaker_diarization_support(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """DEF-CNV030-04: PyannoteDiarizationAdapter supports pyannote 4.x DiarizeOutput."""
+    import importlib
+    import types
+    from dataclasses import dataclass
+
+    from pydantic import SecretStr
+
+    from app.config import Settings
+    from app.speech.diarization import PyannoteDiarizationAdapter
+
+    @dataclass
+    class _Seg:
+        start: float
+        end: float
+
+    class _FakeAnnotation:
+        def itertracks(self, *, yield_label: bool = True) -> list[tuple[_Seg, str, str]]:
+            assert yield_label is True
+            return [(_Seg(0.0, 1.5), "t0", "SPEAKER_A"), (_Seg(1.5, 3.0), "t1", "SPEAKER_B")]
+
+    class _FakeDiarizeOutput:
+        speaker_diarization = _FakeAnnotation()
+
+    class _FakePipeline:
+        @classmethod
+        def from_pretrained(cls, model_id: str, *, token: str) -> object:
+            assert model_id == "pyannote/speaker-diarization-community-1"
+            assert token == "hf-test-secret-not-logged"
+            return lambda _path, min_speakers=1, max_speakers=4: _FakeDiarizeOutput()
+
+    fake_mod = types.SimpleNamespace(Pipeline=_FakePipeline)
+    real_import = importlib.import_module
+    monkeypatch.setattr(
+        importlib,
+        "import_module",
+        lambda name: fake_mod if name == "pyannote.audio" else real_import(name),
+    )
+
+    wav = tmp_path / "sample.wav"
+    wav.write_bytes(b"RIFF")
+    adapter = PyannoteDiarizationAdapter(
+        settings=Settings(app_env="test", hf_token=SecretStr("hf-test-secret-not-logged"))
+    )
+    turns = adapter.diarize(wav, min_speakers=1, max_speakers=4)
+    assert [(t.speaker_label, t.start_ms, t.end_ms) for t in turns] == [
+        ("SPEAKER_00", 0, 1500),
+        ("SPEAKER_01", 1500, 3000),
+    ]
