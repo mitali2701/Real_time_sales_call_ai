@@ -119,13 +119,6 @@ class Settings(BaseSettings):
         )
 
     @property
-    def allowed_ollama_hosts(self) -> tuple[str, ...]:
-        """Return lowercase private Docker/internal hostnames explicitly permitted for Ollama."""
-        return tuple(
-            h.strip().lower() for h in self.ollama_allowed_private_hosts.split(",") if h.strip()
-        )
-
-    @property
     def trusted_proxy_networks(self) -> tuple[IPv4Network | IPv6Network, ...]:
         """Parse comma-separated trusted proxy IPs or CIDRs, failing closed if invalid."""
         networks: list[IPv4Network | IPv6Network] = []

@@ -284,3 +284,48 @@ def test_def_m3_07_same_org_sales_rep_cannot_read_or_patch_other_reps_speakers(
         ).status_code
         == 403
     )
+
+    # DEF-CNV030-02 regression: duplicate speaker_label in batch rejected with HTTP 422
+    dup_resp = owner_client.patch(
+        f"/api/v1/conversations/{conv_id}/speakers",
+        json={
+            "speakers": [
+                {"speaker_label": "SPEAKER_00", "role": "customer"},
+                {"speaker_label": "SPEAKER_00", "role": "salesperson"},
+            ]
+        },
+        headers=owner_headers,
+    )
+    assert dup_resp.status_code == 422
+
+
+def test_def_cnv030_01_der_edge_cases_empty_ref_false_alarm_and_invalid_bounds(
+    tmp_path: Path,
+) -> None:
+    """DEF-CNV030-01: empty ref + false alarm must not pass (DER=1.0); invalid bounds raise."""
+    from app.speech.diarization_eval import main as eval_main
+
+    fa_only = compute_der([], [DiarizationTurn("SPEAKER_00", 0, 1000)])
+    assert fa_only.der == 1.0
+    assert fa_only.false_alarm_ms == 1000
+
+    with pytest.raises(ValueError, match="Invalid reference turn"):
+        compute_der([DiarizationTurn("A", 500, 500)], [])
+
+    with pytest.raises(ValueError, match="Invalid hypothesis turn"):
+        compute_der([DiarizationTurn("A", 0, 1000)], [DiarizationTurn("B", -10, 500)])
+
+    empty_ref = tmp_path / "empty_ref.json"
+    hyp_file = tmp_path / "hyp.json"
+    empty_ref.write_text("[]", encoding="utf-8")
+    hyp_file.write_text(
+        '[{"speaker_label": "SPEAKER_00", "start_ms": 0, "end_ms": 1000}]',
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="at least one labelled speaker turn"):
+        eval_main(["--reference", str(empty_ref), "--hypothesis", str(hyp_file)])
+
+    with pytest.raises(ValueError, match="Threshold must be in"):
+        eval_main(
+            ["--reference", str(empty_ref), "--hypothesis", str(hyp_file), "--threshold", "1.5"]
+        )

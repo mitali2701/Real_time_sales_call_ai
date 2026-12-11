@@ -73,6 +73,13 @@ def compute_der(
     hypothesis: Sequence[DiarizationTurn],
 ) -> DerResult:
     """Compute exact segment-sweep Diarization Error Rate (DER) with optimal label mapping."""
+    for group_name, turns in (("reference", reference), ("hypothesis", hypothesis)):
+        for idx, t in enumerate(turns):
+            if t.start_ms < 0 or t.end_ms <= t.start_ms:
+                raise ValueError(
+                    f"Invalid {group_name} turn at index {idx}: "
+                    f"start_ms={t.start_ms}, end_ms={t.end_ms}"
+                )
     mapping = _optimal_label_mapping(reference, hypothesis)
 
     boundaries: set[int] = set()
@@ -110,7 +117,10 @@ def compute_der(
             false_alarm += (n_hyp - n_ref) * dur
         confusion += (min(n_ref, n_hyp) - matched) * dur
 
-    der = (false_alarm + missed + confusion) / ref_total if ref_total > 0 else 0.0
+    if ref_total > 0:
+        der = (false_alarm + missed + confusion) / ref_total
+    else:
+        der = 0.0 if false_alarm == 0 else 1.0
     return DerResult(
         der=round(der, 6),
         false_alarm_ms=false_alarm,
@@ -158,8 +168,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--hypothesis", type=Path, required=True)
     parser.add_argument("--threshold", type=float, default=0.20)
     args = parser.parse_args(argv)
+    if not (0.0 < args.threshold <= 1.0):
+        raise ValueError(f"Threshold must be in (0.0, 1.0], got {args.threshold}.")
 
-    res = compute_der(_load_turns(args.reference), _load_turns(args.hypothesis))
+    ref_turns = _load_turns(args.reference)
+    if not ref_turns:
+        raise ValueError("Reference dataset must contain at least one labelled speaker turn.")
+    hyp_turns = _load_turns(args.hypothesis)
+    res = compute_der(ref_turns, hyp_turns)
     print(
         json.dumps(
             {

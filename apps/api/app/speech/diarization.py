@@ -12,8 +12,9 @@ from pathlib import Path
 from typing import Literal, Protocol
 
 from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.csrf import verify_csrf_and_origin
@@ -346,33 +347,39 @@ class SqlParticipantRepository:
     ) -> list[ParticipantRecord]:
         await set_tenant_context(self._session, org_id)
         for speaker_label, role, is_confirmed, user_id, customer_id in updates:
-            stmt = select(ConversationParticipant).where(
-                ConversationParticipant.org_id == org_id,
-                ConversationParticipant.conversation_id == conversation_id,
-                ConversationParticipant.speaker_label == speaker_label,
-            )
-            row = (await self._session.execute(stmt)).scalar_one_or_none()
-            if row is None:
-                row = ConversationParticipant(
+            confidence = Decimal("1.000") if is_confirmed else Decimal("0.850")
+            upsert_stmt = (
+                pg_insert(ConversationParticipant)
+                .values(
                     id=uuid.uuid4(),
                     org_id=org_id,
                     conversation_id=conversation_id,
                     speaker_label=speaker_label,
                     role=role,
-                    confidence=Decimal("1.000") if is_confirmed else Decimal("0.850"),
+                    confidence=confidence,
                     is_user_confirmed=is_confirmed,
                     mapped_user_id=user_id,
                     mapped_customer_id=customer_id,
                     created_at=now,
                     updated_at=now,
                 )
-                self._session.add(row)
-            else:
-                row.role = role
-                row.is_user_confirmed = is_confirmed
-                row.mapped_user_id = user_id
-                row.mapped_customer_id = customer_id
-                row.updated_at = now
+                .on_conflict_do_update(
+                    index_elements=[
+                        ConversationParticipant.org_id,
+                        ConversationParticipant.conversation_id,
+                        ConversationParticipant.speaker_label,
+                    ],
+                    set_={
+                        "role": role,
+                        "confidence": confidence,
+                        "is_user_confirmed": is_confirmed,
+                        "mapped_user_id": user_id,
+                        "mapped_customer_id": customer_id,
+                        "updated_at": now,
+                    },
+                )
+            )
+            await self._session.execute(upsert_stmt)
 
             await self._session.execute(
                 update(ConversationSegment)
@@ -416,6 +423,15 @@ class SpeakersUpdateIn(_StrictModel):
     """Batch speaker role confirmation/reassignment payload."""
 
     speakers: list[SpeakerAssignmentIn] = Field(min_length=1, max_length=16)
+
+    @model_validator(mode="after")
+    def _reject_duplicate_labels(self) -> SpeakersUpdateIn:
+        seen: set[str] = set()
+        for item in self.speakers:
+            if item.speaker_label in seen:
+                raise ValueError(f"Duplicate speaker_label in batch: {item.speaker_label}")
+            seen.add(item.speaker_label)
+        return self
 
 
 class ParticipantOut(_StrictModel):
