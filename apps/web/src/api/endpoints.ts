@@ -37,6 +37,7 @@ import type {
   CrmTask,
   HandoffIn,
   LiveGateOut,
+  SalesCopilotOut,
   SpeakersResponseOut,
   SpeakersUpdateIn,
   UpdateLeadPayload,
@@ -620,6 +621,15 @@ export async function getAnalyticsSummary(params?: {
     method: "GET",
     query: params,
   });
+}
+
+export async function getConversationSuggestions(
+  conversationId: string,
+): Promise<SalesCopilotOut> {
+  return apiRequest<SalesCopilotOut>(
+    `/conversations/${encodeURIComponent(conversationId)}/suggestions`,
+    { method: "GET" },
+  );
 }
 
 
