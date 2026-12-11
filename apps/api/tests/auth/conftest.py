@@ -23,6 +23,7 @@ from app.ai.adapters.base import (
 from app.ai.adapters.repository import StaticModelConfigRepository
 from app.ai.router import InMemoryAiUsageRepository, ModelRouter
 from app.ai.schemas.tasks import ConversationAnalysisV1Out
+from app.analytics.repository import InMemoryAnalyticsRepository, get_analytics_repository
 from app.auth.email import ConsoleEmailSink
 from app.auth.mfa import MfaCredentialRecord, get_mfa_repository
 from app.auth.repository import AuditEventInput, SessionRecord, UserRecord
@@ -2916,6 +2917,7 @@ class AuthTestHarness:
     participant_repo: InMemoryParticipantRepository
     ai_usage_repo: InMemoryAiUsageRepository
     crm_repo: InMemoryCrmRepository
+    analytics_repo: InMemoryAnalyticsRepository
     storage: LocalFileStorageBackend
 
     def new_client(self, *, cookies: dict[str, str] | None = None) -> TestClient:
@@ -2960,6 +2962,7 @@ def auth_harness(tmp_path: Path) -> AuthTestHarness:
     participant_repo = InMemoryParticipantRepository(speech_repo)
     ai_usage_repo = InMemoryAiUsageRepository()
     crm_repo = InMemoryCrmRepository()
+    analytics_repo = InMemoryAnalyticsRepository(consent_repo=consent_repo, crm_repo=crm_repo)
     offline_adapter: LLMAdapter = _OfflineStubLLMAdapter()  # type: ignore[assignment]
     default_model_router = ModelRouter(
         settings=settings,
@@ -2997,6 +3000,7 @@ def auth_harness(tmp_path: Path) -> AuthTestHarness:
         getattr(app.state, "model_router", None) or default_model_router
     )
     app.dependency_overrides[get_crm_repository] = lambda: crm_repo
+    app.dependency_overrides[get_analytics_repository] = lambda: analytics_repo
     app.dependency_overrides[get_file_storage_backend] = lambda: storage
     app.dependency_overrides[get_rate_limit_backend] = lambda: rate_limits
 
@@ -3019,6 +3023,7 @@ def auth_harness(tmp_path: Path) -> AuthTestHarness:
         participant_repo=participant_repo,
         ai_usage_repo=ai_usage_repo,
         crm_repo=crm_repo,
+        analytics_repo=analytics_repo,
         storage=storage,
         rate_limits=rate_limits,
         email_sink=email_sink,
