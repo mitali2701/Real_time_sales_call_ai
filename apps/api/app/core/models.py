@@ -1551,6 +1551,270 @@ class ConversationAnalysis(Base):
         DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
     )
 
+class Lead(Base):
+    """Tenant-scoped CRM lead with template-validated pipeline stages (CNV-033)."""
+
+    __tablename__ = "leads"
+    __table_args__ = (
+        UniqueConstraint("org_id", "id", name="uq_leads_org_id_id"),
+        ForeignKeyConstraint(
+            ["org_id", "customer_id"],
+            ["customers.org_id", "customers.id"],
+            ondelete="CASCADE",
+            name="fk_leads_org_customer",
+        ),
+        ForeignKeyConstraint(
+            ["org_id", "created_from_conversation"],
+            ["conversations.org_id", "conversations.id"],
+            ondelete="SET NULL",
+            name="fk_leads_org_conversation",
+        ),
+        CheckConstraint("score >= 0 AND score <= 100", name="leads_score_range"),
+        Index("ix_leads_org_stage", "org_id", "stage"),
+        Index("ix_leads_org_assigned", "org_id", "assigned_to"),
+        Index(
+            "uq_leads_org_idempotency_key",
+            "org_id",
+            "idempotency_key",
+            unique=True,
+            postgresql_where=text("idempotency_key IS NOT NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    customer_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    stage: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="new", server_default=text("'new'")
+    )
+    score: Mapped[int] = mapped_column(Integer, nullable=False, default=50, server_default=text("50"))
+    source: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="manual", server_default=text("'manual'")
+    )
+    assigned_to: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    interested_product_ids: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    created_from_conversation: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default=text("''"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+
+
+class CustomerInteraction(Base):
+    """Tenant-scoped CRM activity timeline entry (CNV-033)."""
+
+    __tablename__ = "customer_interactions"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["org_id", "customer_id"],
+            ["customers.org_id", "customers.id"],
+            ondelete="CASCADE",
+            name="fk_customer_interactions_org_customer",
+        ),
+        ForeignKeyConstraint(
+            ["org_id", "lead_id"],
+            ["leads.org_id", "leads.id"],
+            ondelete="SET NULL",
+            name="fk_customer_interactions_org_lead",
+        ),
+        ForeignKeyConstraint(
+            ["org_id", "conversation_id"],
+            ["conversations.org_id", "conversations.id"],
+            ondelete="SET NULL",
+            name="fk_customer_interactions_org_conversation",
+        ),
+        Index("ix_customer_interactions_org_customer", "org_id", "customer_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    customer_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    lead_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    conversation_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    ticket_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    task_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    interaction_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    summary: Mapped[str] = mapped_column(String(500), nullable=False)
+    actor_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class FollowUpTask(Base):
+    """Tenant-scoped CRM follow-up task (CNV-033)."""
+
+    __tablename__ = "follow_up_tasks"
+    __table_args__ = (
+        UniqueConstraint("org_id", "id", name="uq_follow_up_tasks_org_id_id"),
+        ForeignKeyConstraint(
+            ["org_id", "customer_id"],
+            ["customers.org_id", "customers.id"],
+            ondelete="CASCADE",
+            name="fk_follow_up_tasks_org_customer",
+        ),
+        ForeignKeyConstraint(
+            ["org_id", "lead_id"],
+            ["leads.org_id", "leads.id"],
+            ondelete="SET NULL",
+            name="fk_follow_up_tasks_org_lead",
+        ),
+        CheckConstraint(
+            "status IN ('open', 'in_progress', 'completed', 'cancelled')",
+            name="follow_up_tasks_status_valid",
+        ),
+        Index("ix_follow_up_tasks_org_due", "org_id", "status", "due_at"),
+        Index("ix_follow_up_tasks_org_assigned", "org_id", "assigned_to"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    description: Mapped[str] = mapped_column(
+        Text, nullable=False, default="", server_default=text("''")
+    )
+    status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="open", server_default=text("'open'")
+    )
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    assigned_to: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    customer_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    lead_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    ticket_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+
+
+class Tag(Base):
+    """Tenant-scoped tag definition (CNV-033)."""
+
+    __tablename__ = "tags"
+    __table_args__ = (
+        UniqueConstraint("org_id", "id", name="uq_tags_org_id_id"),
+        UniqueConstraint("org_id", "name", name="uq_tags_org_name"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    name: Mapped[str] = mapped_column(String(64), nullable=False)
+    color: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="slate", server_default=text("'slate'")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class Tagging(Base):
+    """Tenant-scoped tag assignment to CRM or conversation entities (CNV-033)."""
+
+    __tablename__ = "taggings"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["org_id", "tag_id"],
+            ["tags.org_id", "tags.id"],
+            ondelete="CASCADE",
+            name="fk_taggings_org_tag",
+        ),
+        UniqueConstraint(
+            "org_id",
+            "tag_id",
+            "entity_type",
+            "entity_id",
+            name="uq_taggings_org_tag_entity",
+        ),
+        CheckConstraint(
+            "entity_type IN ('customer', 'lead', 'conversation')",
+            name="taggings_entity_type_valid",
+        ),
+        Index("ix_taggings_org_entity", "org_id", "entity_type", "entity_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    tag_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    entity_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    entity_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
 
 class ConversationParticipant(Base):
     """Speaker diarization label-to-role mapping scoped to a single tenant (CNV-030)."""
@@ -1608,4 +1872,536 @@ class ConversationParticipant(Base):
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+
+
+class Lead(Base):
+    """Tenant-scoped CRM lead with template-validated pipeline stages (CNV-033)."""
+
+    __tablename__ = "leads"
+    __table_args__ = (
+        UniqueConstraint("org_id", "id", name="uq_leads_org_id_id"),
+        ForeignKeyConstraint(
+            ["org_id", "customer_id"],
+            ["customers.org_id", "customers.id"],
+            ondelete="CASCADE",
+            name="fk_leads_org_customer",
+        ),
+        ForeignKeyConstraint(
+            ["org_id", "created_from_conversation"],
+            ["conversations.org_id", "conversations.id"],
+            ondelete="SET NULL",
+            name="fk_leads_org_conversation",
+        ),
+        CheckConstraint("score >= 0 AND score <= 100", name="leads_score_range"),
+        Index("ix_leads_org_stage", "org_id", "stage"),
+        Index("ix_leads_org_assigned", "org_id", "assigned_to"),
+        Index(
+            "uq_leads_org_idempotency_key",
+            "org_id",
+            "idempotency_key",
+            unique=True,
+            postgresql_where=text("idempotency_key IS NOT NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    customer_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    stage: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="new", server_default=text("'new'")
+    )
+    score: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=50, server_default=text("50")
+    )
+    source: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="manual", server_default=text("'manual'")
+    )
+    assigned_to: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    interested_product_ids: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    created_from_conversation: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default=text("''"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+
+
+class CustomerInteraction(Base):
+    """Tenant-scoped CRM activity timeline entry (CNV-033)."""
+
+    __tablename__ = "customer_interactions"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["org_id", "customer_id"],
+            ["customers.org_id", "customers.id"],
+            ondelete="CASCADE",
+            name="fk_customer_interactions_org_customer",
+        ),
+        ForeignKeyConstraint(
+            ["org_id", "lead_id"],
+            ["leads.org_id", "leads.id"],
+            ondelete="SET NULL",
+            name="fk_customer_interactions_org_lead",
+        ),
+        ForeignKeyConstraint(
+            ["org_id", "conversation_id"],
+            ["conversations.org_id", "conversations.id"],
+            ondelete="SET NULL",
+            name="fk_customer_interactions_org_conversation",
+        ),
+        Index("ix_customer_interactions_org_customer", "org_id", "customer_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    customer_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    lead_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    conversation_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    ticket_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    task_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    interaction_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    summary: Mapped[str] = mapped_column(String(500), nullable=False)
+    actor_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class FollowUpTask(Base):
+    """Tenant-scoped CRM follow-up task (CNV-033)."""
+
+    __tablename__ = "follow_up_tasks"
+    __table_args__ = (
+        UniqueConstraint("org_id", "id", name="uq_follow_up_tasks_org_id_id"),
+        ForeignKeyConstraint(
+            ["org_id", "customer_id"],
+            ["customers.org_id", "customers.id"],
+            ondelete="CASCADE",
+            name="fk_follow_up_tasks_org_customer",
+        ),
+        ForeignKeyConstraint(
+            ["org_id", "lead_id"],
+            ["leads.org_id", "leads.id"],
+            ondelete="SET NULL",
+            name="fk_follow_up_tasks_org_lead",
+        ),
+        CheckConstraint(
+            "status IN ('open', 'in_progress', 'completed', 'cancelled')",
+            name="follow_up_tasks_status_valid",
+        ),
+        Index("ix_follow_up_tasks_org_due", "org_id", "status", "due_at"),
+        Index("ix_follow_up_tasks_org_assigned", "org_id", "assigned_to"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    description: Mapped[str] = mapped_column(
+        Text, nullable=False, default="", server_default=text("''")
+    )
+    status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="open", server_default=text("'open'")
+    )
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    assigned_to: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    customer_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    lead_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    ticket_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+
+
+class Tag(Base):
+    """Tenant-scoped tag definition (CNV-033)."""
+
+    __tablename__ = "tags"
+    __table_args__ = (
+        UniqueConstraint("org_id", "id", name="uq_tags_org_id_id"),
+        UniqueConstraint("org_id", "name", name="uq_tags_org_name"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    name: Mapped[str] = mapped_column(String(64), nullable=False)
+    color: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="slate", server_default=text("'slate'")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class Tagging(Base):
+    """Tenant-scoped tag assignment to CRM or conversation entities (CNV-033)."""
+
+    __tablename__ = "taggings"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["org_id", "tag_id"],
+            ["tags.org_id", "tags.id"],
+            ondelete="CASCADE",
+            name="fk_taggings_org_tag",
+        ),
+        UniqueConstraint(
+            "org_id",
+            "tag_id",
+            "entity_type",
+            "entity_id",
+            name="uq_taggings_org_tag_entity",
+        ),
+        CheckConstraint(
+            "entity_type IN ('customer', 'lead', 'conversation')",
+            name="taggings_entity_type_valid",
+        ),
+        Index("ix_taggings_org_entity", "org_id", "entity_type", "entity_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    tag_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    entity_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    entity_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class Lead(Base):
+    """Tenant-scoped CRM lead with template-validated pipeline stages (CNV-033)."""
+
+    __tablename__ = "leads"
+    __table_args__ = (
+        UniqueConstraint("org_id", "id", name="uq_leads_org_id_id"),
+        ForeignKeyConstraint(
+            ["org_id", "customer_id"],
+            ["customers.org_id", "customers.id"],
+            ondelete="CASCADE",
+            name="fk_leads_org_customer",
+        ),
+        ForeignKeyConstraint(
+            ["org_id", "created_from_conversation"],
+            ["conversations.org_id", "conversations.id"],
+            ondelete="SET NULL",
+            name="fk_leads_org_conversation",
+        ),
+        CheckConstraint("score >= 0 AND score <= 100", name="leads_score_range"),
+        Index("ix_leads_org_stage", "org_id", "stage"),
+        Index("ix_leads_org_assigned", "org_id", "assigned_to"),
+        Index(
+            "uq_leads_org_idempotency_key",
+            "org_id",
+            "idempotency_key",
+            unique=True,
+            postgresql_where=text("idempotency_key IS NOT NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    customer_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    stage: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="new", server_default=text("'new'")
+    )
+    score: Mapped[int] = mapped_column(Integer, nullable=False, default=50, server_default=text("50"))
+    source: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="manual", server_default=text("'manual'")
+    )
+    assigned_to: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    interested_product_ids: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    created_from_conversation: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default=text("''"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+
+
+class CustomerInteraction(Base):
+    """Tenant-scoped CRM activity timeline entry (CNV-033)."""
+
+    __tablename__ = "customer_interactions"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["org_id", "customer_id"],
+            ["customers.org_id", "customers.id"],
+            ondelete="CASCADE",
+            name="fk_customer_interactions_org_customer",
+        ),
+        ForeignKeyConstraint(
+            ["org_id", "lead_id"],
+            ["leads.org_id", "leads.id"],
+            ondelete="SET NULL",
+            name="fk_customer_interactions_org_lead",
+        ),
+        ForeignKeyConstraint(
+            ["org_id", "conversation_id"],
+            ["conversations.org_id", "conversations.id"],
+            ondelete="SET NULL",
+            name="fk_customer_interactions_org_conversation",
+        ),
+        Index("ix_customer_interactions_org_customer", "org_id", "customer_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    customer_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    lead_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    conversation_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    ticket_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    task_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    interaction_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    summary: Mapped[str] = mapped_column(String(500), nullable=False)
+    actor_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class FollowUpTask(Base):
+    """Tenant-scoped CRM follow-up task (CNV-033)."""
+
+    __tablename__ = "follow_up_tasks"
+    __table_args__ = (
+        UniqueConstraint("org_id", "id", name="uq_follow_up_tasks_org_id_id"),
+        ForeignKeyConstraint(
+            ["org_id", "customer_id"],
+            ["customers.org_id", "customers.id"],
+            ondelete="CASCADE",
+            name="fk_follow_up_tasks_org_customer",
+        ),
+        ForeignKeyConstraint(
+            ["org_id", "lead_id"],
+            ["leads.org_id", "leads.id"],
+            ondelete="SET NULL",
+            name="fk_follow_up_tasks_org_lead",
+        ),
+        CheckConstraint(
+            "status IN ('open', 'in_progress', 'completed', 'cancelled')",
+            name="follow_up_tasks_status_valid",
+        ),
+        Index("ix_follow_up_tasks_org_due", "org_id", "status", "due_at"),
+        Index("ix_follow_up_tasks_org_assigned", "org_id", "assigned_to"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    description: Mapped[str] = mapped_column(
+        Text, nullable=False, default="", server_default=text("''")
+    )
+    status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="open", server_default=text("'open'")
+    )
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    assigned_to: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    customer_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    lead_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    ticket_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+
+
+class Tag(Base):
+    """Tenant-scoped tag definition (CNV-033)."""
+
+    __tablename__ = "tags"
+    __table_args__ = (
+        UniqueConstraint("org_id", "id", name="uq_tags_org_id_id"),
+        UniqueConstraint("org_id", "name", name="uq_tags_org_name"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    name: Mapped[str] = mapped_column(String(64), nullable=False)
+    color: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="slate", server_default=text("'slate'")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class Tagging(Base):
+    """Tenant-scoped tag assignment to CRM or conversation entities (CNV-033)."""
+
+    __tablename__ = "taggings"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["org_id", "tag_id"],
+            ["tags.org_id", "tags.id"],
+            ondelete="CASCADE",
+            name="fk_taggings_org_tag",
+        ),
+        UniqueConstraint(
+            "org_id",
+            "tag_id",
+            "entity_type",
+            "entity_id",
+            name="uq_taggings_org_tag_entity",
+        ),
+        CheckConstraint(
+            "entity_type IN ('customer', 'lead', 'conversation')",
+            name="taggings_entity_type_valid",
+        ),
+        Index("ix_taggings_org_entity", "org_id", "entity_type", "entity_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    tag_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    entity_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    entity_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
     )

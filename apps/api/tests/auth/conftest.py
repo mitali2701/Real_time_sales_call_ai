@@ -74,6 +74,7 @@ from app.core.rate_limit import (
     _seconds_until,
     get_rate_limit_backend,
 )
+from app.crm.repository import InMemoryCrmRepository, get_crm_repository
 from app.knowledge.chunker import ChunkDraft
 from app.knowledge.repository import (
     DocumentChunkRecord,
@@ -2914,6 +2915,7 @@ class AuthTestHarness:
     analysis_repo: InMemoryConversationAnalysisRepository
     participant_repo: InMemoryParticipantRepository
     ai_usage_repo: InMemoryAiUsageRepository
+    crm_repo: InMemoryCrmRepository
     storage: LocalFileStorageBackend
 
     def new_client(self, *, cookies: dict[str, str] | None = None) -> TestClient:
@@ -2957,6 +2959,7 @@ def auth_harness(tmp_path: Path) -> AuthTestHarness:
     analysis_repo = InMemoryConversationAnalysisRepository(repo)
     participant_repo = InMemoryParticipantRepository(speech_repo)
     ai_usage_repo = InMemoryAiUsageRepository()
+    crm_repo = InMemoryCrmRepository()
     offline_adapter: LLMAdapter = _OfflineStubLLMAdapter()  # type: ignore[assignment]
     default_model_router = ModelRouter(
         settings=settings,
@@ -2993,6 +2996,7 @@ def auth_harness(tmp_path: Path) -> AuthTestHarness:
     app.dependency_overrides[get_model_router] = lambda: (
         getattr(app.state, "model_router", None) or default_model_router
     )
+    app.dependency_overrides[get_crm_repository] = lambda: crm_repo
     app.dependency_overrides[get_file_storage_backend] = lambda: storage
     app.dependency_overrides[get_rate_limit_backend] = lambda: rate_limits
 
@@ -3014,6 +3018,7 @@ def auth_harness(tmp_path: Path) -> AuthTestHarness:
         analysis_repo=analysis_repo,
         participant_repo=participant_repo,
         ai_usage_repo=ai_usage_repo,
+        crm_repo=crm_repo,
         storage=storage,
         rate_limits=rate_limits,
         email_sink=email_sink,

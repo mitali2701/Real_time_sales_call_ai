@@ -65,6 +65,11 @@ export function AppShell() {
       visible: hasPermission(user?.role, "conv:read"),
     },
     {
+      to: "/crm",
+      label: "CRM & Leads",
+      visible: hasPermission(user?.role, "crm:read"),
+    },
+    {
       to: "/settings/audit",
       label: "Audit Logs",
       visible: hasPermission(user?.role, "audit:read"),
