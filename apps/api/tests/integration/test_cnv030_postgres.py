@@ -10,7 +10,6 @@ from datetime import UTC, datetime
 from urllib.parse import parse_qs, urlparse
 
 import pytest
-from fastapi import Request
 from fastapi.testclient import TestClient
 from sqlalchemy import event, select, text
 from sqlalchemy.engine import Connection
@@ -101,8 +100,8 @@ def test_cnv030_postgres_conversation_participants_rls_and_http_durability() -> 
 
     hooked: set[int] = set()
 
-    async def _convora_db(request: Request) -> object:
-        eng = request.app.state.db_engine
+    async def _convora_db() -> object:
+        eng = app.state.db_engine
         if id(eng.sync_engine) not in hooked:
             hooked.add(id(eng.sync_engine))
 
@@ -110,7 +109,7 @@ def test_cnv030_postgres_conversation_participants_rls_and_http_durability() -> 
             def _enforce(conn: Connection) -> None:
                 conn.execute(text("SET LOCAL ROLE convora_app"))
 
-        async with session_scope(request.app.state.db_session_factory) as session:
+        async with session_scope(app.state.db_session_factory) as session:
             yield session
 
     app.dependency_overrides[get_db_session] = _convora_db  # type: ignore[assignment]
@@ -141,20 +140,30 @@ def test_cnv030_postgres_conversation_participants_rls_and_http_durability() -> 
         )
 
         async def _seed_seg() -> None:
-            async with tenant_session_scope(app.state.db_session_factory, org_id) as s:
-                s.add(
-                    ConversationSegment(
-                        org_id=org_id,
-                        conversation_id=conv_id,
-                        segment_index=0,
-                        speaker_label="SPEAKER_00",
-                        speaker_role="salesperson",
-                        start_ms=0,
-                        end_ms=2000,
-                        text="Actually I am the customer.",
+            seed_eng = create_async_engine(dsn, pool_size=1, max_overflow=0, future=True)
+
+            @event.listens_for(seed_eng.sync_engine, "begin")
+            def _enforce_seed(conn: Connection) -> None:
+                conn.execute(text("SET LOCAL ROLE convora_app"))
+
+            seed_factory = create_session_factory(seed_eng)
+            try:
+                async with tenant_session_scope(seed_factory, org_id) as s:
+                    s.add(
+                        ConversationSegment(
+                            org_id=org_id,
+                            conversation_id=conv_id,
+                            segment_index=0,
+                            speaker_label="SPEAKER_00",
+                            speaker_role="salesperson",
+                            start_ms=0,
+                            end_ms=2000,
+                            text="Actually I am the customer.",
+                        )
                     )
-                )
-                await s.commit()
+                    await s.commit()
+            finally:
+                await seed_eng.dispose()
 
         asyncio.run(_seed_seg())
 
