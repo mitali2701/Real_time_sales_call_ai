@@ -7,7 +7,8 @@ import os
 import uuid
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import event, text
+from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.core.db import create_session_factory
@@ -25,8 +26,12 @@ def test_cnv033_postgres_rls_isolates_crm_tables() -> None:
 
     async def _run() -> None:
         admin_engine = create_async_engine(dsn)
-        app_dsn = os.getenv("DATABASE_URL", dsn).strip() or dsn
-        app_engine = create_async_engine(app_dsn)
+        app_engine = create_async_engine(dsn)
+
+        @event.listens_for(app_engine.sync_engine, "begin")
+        def _enforce_role(conn: Connection) -> None:
+            conn.execute(text("SET LOCAL ROLE convora_app"))
+
         app_factory = create_session_factory(app_engine)
 
         org_a = uuid.uuid4()
