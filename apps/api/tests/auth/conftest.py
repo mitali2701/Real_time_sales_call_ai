@@ -105,6 +105,11 @@ from app.orgs.setup import (
     SetupResourceCounts,
     get_setup_repository,
 )
+from app.speech.diarization import (
+    ParticipantRecord,
+    SpeakerRole,
+    get_participant_repository,
+)
 from app.speech.repository import ConversationSegmentRecord
 from app.speech.router import get_speech_repository
 from app.speech.transcriber import TranscribedSegment
@@ -2775,6 +2780,62 @@ class InMemoryConversationAnalysisRepository:
         self._auth.commits += 1
 
 
+class InMemoryParticipantRepository:
+    """In-memory ParticipantRepository double for CNV-030 offline tests."""
+
+    def __init__(self, speech_repo: InMemorySpeechRepository) -> None:
+        self._speech = speech_repo
+        self.participants: dict[tuple[uuid.UUID, uuid.UUID, str], ParticipantRecord] = {}
+        self.commits: int = 0
+
+    async def list_participants(
+        self, *, org_id: uuid.UUID, conversation_id: uuid.UUID
+    ) -> list[ParticipantRecord]:
+        items = [
+            p
+            for p in self.participants.values()
+            if p.org_id == org_id and p.conversation_id == conversation_id
+        ]
+        items.sort(key=lambda p: p.speaker_label)
+        return items
+
+    async def upsert_participant_roles(
+        self,
+        *,
+        org_id: uuid.UUID,
+        conversation_id: uuid.UUID,
+        updates: list[tuple[str, SpeakerRole, bool, uuid.UUID | None, uuid.UUID | None]],
+        now: datetime,
+    ) -> list[ParticipantRecord]:
+        for label, role, is_confirmed, user_id, customer_id in updates:
+            key = (org_id, conversation_id, label)
+            existing = self.participants.get(key)
+            self.participants[key] = ParticipantRecord(
+                id=existing.id if existing else uuid.uuid4(),
+                org_id=org_id,
+                conversation_id=conversation_id,
+                speaker_label=label,
+                role=role,
+                confidence=1.0 if is_confirmed else 0.85,
+                is_user_confirmed=is_confirmed,
+                mapped_user_id=user_id,
+                mapped_customer_id=customer_id,
+                created_at=existing.created_at if existing else now,
+                updated_at=now,
+            )
+            segs = self._speech.segments.get(conversation_id, [])
+            self._speech.segments[conversation_id] = [
+                replace(s, speaker_role=role)
+                if s.org_id == org_id and s.speaker_label == label
+                else s
+                for s in segs
+            ]
+        return await self.list_participants(org_id=org_id, conversation_id=conversation_id)
+
+    async def commit(self) -> None:
+        self.commits += 1
+
+
 class _OfflineStubLLMAdapter:
     """Default offline LLM adapter double in tests; triggers deterministic fallback cleanly."""
 
@@ -2825,6 +2886,7 @@ class AuthTestHarness:
     consent_repo: InMemoryConsentRepository
     speech_repo: InMemorySpeechRepository
     analysis_repo: InMemoryConversationAnalysisRepository
+    participant_repo: InMemoryParticipantRepository
     ai_usage_repo: InMemoryAiUsageRepository
     storage: LocalFileStorageBackend
 
@@ -2867,6 +2929,7 @@ def auth_harness(tmp_path: Path) -> AuthTestHarness:
     consent_repo = InMemoryConsentRepository(auth=repo, setup=setup_repo, knowledge=knowledge_repo)
     speech_repo = InMemorySpeechRepository(repo)
     analysis_repo = InMemoryConversationAnalysisRepository(repo)
+    participant_repo = InMemoryParticipantRepository(speech_repo)
     ai_usage_repo = InMemoryAiUsageRepository()
     offline_adapter: LLMAdapter = _OfflineStubLLMAdapter()  # type: ignore[assignment]
     default_model_router = ModelRouter(
@@ -2900,6 +2963,7 @@ def auth_harness(tmp_path: Path) -> AuthTestHarness:
     app.dependency_overrides[get_consent_repository] = lambda: consent_repo
     app.dependency_overrides[get_speech_repository] = lambda: speech_repo
     app.dependency_overrides[get_conversation_analysis_repository] = lambda: analysis_repo
+    app.dependency_overrides[get_participant_repository] = lambda: participant_repo
     app.dependency_overrides[get_model_router] = lambda: (
         getattr(app.state, "model_router", None) or default_model_router
     )
@@ -2922,6 +2986,7 @@ def auth_harness(tmp_path: Path) -> AuthTestHarness:
         consent_repo=consent_repo,
         speech_repo=speech_repo,
         analysis_repo=analysis_repo,
+        participant_repo=participant_repo,
         ai_usage_repo=ai_usage_repo,
         storage=storage,
         rate_limits=rate_limits,

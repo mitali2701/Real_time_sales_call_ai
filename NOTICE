@@ -1,0 +1,43 @@
+CONVORA AI — Third-Party Software and Model Licence Notices
+===========================================================
+
+This product includes or integrates with the following third-party open-source
+models and runtimes in accordance with ADR-006 (Local-First AI Adapter and
+Model Licences):
+
+1. pyannote.audio / pyannote/speaker-diarization-community-1
+   - Licence: CC-BY-4.0 (model weights) / MIT (pyannote.audio library)
+   - Attribution: Herve Bredin and pyannote contributors
+   - Source: https://huggingface.co/pyannote/speaker-diarization-community-1
+   - Usage: Optional gated speaker diarization engine (CNV-030); requires
+     explicit Hugging Face licence acceptance and runtime HF_TOKEN.
+
+2. Qwen3 (qwen3:8b / qwen3:14b)
+   - Licence: Apache-2.0
+   - Attribution: Alibaba Cloud / Qwen Team
+   - Usage: Default primary local LLM served via Ollama.
+
+3. Gemma 4 (gemma4:e4b)
+   - Licence: Apache-2.0
+   - Attribution: Google LLC
+   - Usage: Optional alternative primary local LLM served via Ollama.
+
+4. Phi-3 Mini (phi3:mini)
+   - Licence: MIT
+   - Attribution: Microsoft Corporation
+   - Usage: Default secondary local LLM fallback served via Ollama.
+
+5. Whisper / faster-whisper (large-v3-turbo, small, base, tiny)
+   - Licence: MIT
+   - Attribution: OpenAI (Whisper) & SYSTRAN / Guillaume Klein (faster-whisper)
+   - Usage: Local speech-to-text transcription (CNV-026).
+
+6. BGE-M3 (bge-m3)
+   - Licence: MIT
+   - Attribution: Beijing Academy of Artificial Intelligence (BAAI)
+   - Usage: 1024-dimensional multilingual embeddings for hybrid retrieval (CNV-020).
+
+7. Ollama
+   - Licence: MIT
+   - Attribution: Ollama Contributors
+   - Usage: Local private-network LLM and embedding runtime.

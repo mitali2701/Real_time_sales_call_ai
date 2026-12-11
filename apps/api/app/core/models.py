@@ -1550,3 +1550,62 @@ class ConversationAnalysis(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
     )
+
+
+class ConversationParticipant(Base):
+    """Speaker diarization label-to-role mapping scoped to a single tenant (CNV-030)."""
+
+    __tablename__ = "conversation_participants"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["org_id", "conversation_id"],
+            ["conversations.org_id", "conversations.id"],
+            name="fk_conversation_participants_org_conv",
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint(
+            "org_id",
+            "conversation_id",
+            "speaker_label",
+            name="uq_conversation_participants_org_conv_label",
+        ),
+        CheckConstraint(
+            "role IN ('salesperson', 'customer', 'unknown')",
+            name="conversation_participants_role_valid",
+        ),
+        CheckConstraint(
+            "confidence IS NULL OR (confidence >= 0 AND confidence <= 1)",
+            name="conversation_participants_confidence_range",
+        ),
+        Index("ix_conversation_participants_org_conv", "org_id", "conversation_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    conversation_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    speaker_label: Mapped[str] = mapped_column(String(64), nullable=False)
+    role: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="unknown", server_default=text("'unknown'")
+    )
+    confidence: Mapped[Any] = mapped_column(Numeric(4, 3), nullable=True)
+    is_user_confirmed: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    mapped_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    mapped_customer_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )

@@ -167,8 +167,27 @@ Provider-neutral [`LLMAdapter`](../../apps/api/app/ai/adapters/base.py) protocol
 |---|---|---|---|---|
 | `GET` | `/api/v1/ai/health` | `org:read` | `200 AiHealthOut` | Runs lightweight generation probe against primary & secondary models; degrades cleanly to fallback state if Ollama is offline. |
 
+## Consent, Speech, Conversation Analysis, Copilot & Diarization (`CNV-026`–`CNV-030`)
+
+| Method | Path | Auth / Permission | Success | Notes |
+|---|---|---|---|---|
+| `POST` | `/api/v1/conversations` | `conv:write` + CSRF | `201 ConversationOut` | Creates tenant-scoped conversation record. |
+| `GET` | `/api/v1/conversations` | `conv:read` | `200 ConversationOut[]` | Lists tenant-scoped conversations. |
+| `GET` | `/api/v1/conversations/{conversation_id}` | `conv:read` | `200 ConversationDetailOut` | Returns conversation, transcript segments, and latest v1 structured analysis (`CNV-028`). |
+| `DELETE` | `/api/v1/conversations/{conversation_id}` | `conv:delete` + CSRF | `204` | Deletes conversation and cascades segments/analysis/consent/temp audio (`CNV-027`). |
+| `POST` | `/api/v1/conversations/{conversation_id}/consent` | `conv:write` + CSRF | `201 ConsentRecordOut` | Appends immutable consent record; withdrawal cascades audio/transcript deletion. |
+| `GET` | `/api/v1/conversations/{conversation_id}/consent` | `conv:read` | `200 ConsentRecordOut[]` | Lists append-only consent history for the conversation. |
+| `POST` | `/api/v1/conversations/{conversation_id}/live-gate` | `conv:write` + CSRF | `200 LiveGateOut` | Verifies active consent before starting live capture (`409` if missing). |
+| `POST` | `/api/v1/privacy/delete` | `privacy:manage` + CSRF | `200 PrivacyDeleteOut` | Purges customer conversations, audio, and transcript data within active org. |
+| `POST` | `/api/v1/conversations/{conversation_id}/audio` | `conv:write` + CSRF + `upload` rate limit | `202 AudioUploadOut` | Consent-gated magic-byte validated audio upload/chunk transcription (`CNV-026`). |
+| `GET` | `/api/v1/conversations/{conversation_id}/segments` | `conv:read` | `200 TranscriptSegmentOut[]` | Returns ordered timestamped transcript segments. |
+| `POST` | `/api/v1/conversations/{conversation_id}/analyze` | `conv:write` + CSRF + `ai` rate limit | `200 ConversationAnalysisV1Out` | Runs template-constrained, PII-masked v1 analysis with deterministic fallback (`CNV-028`). |
+| `GET` | `/api/v1/conversations/{conversation_id}/suggestions` | `conv:read` + `catalog:read` + `kb:read` | `200 SalesCopilotOut` | Returns SQL-grounded, KB-cited, draft-only Sales Copilot suggestions (`CNV-029`). |
+| `GET` | `/api/v1/conversations/{conversation_id}/speakers` | `conv:read` | `200 SpeakersResponseOut` | Lists diarized speaker labels and roles (`CNV-030`). |
+| `PATCH` | `/api/v1/conversations/{conversation_id}/speakers` | `conv:write` + CSRF | `200 SpeakersResponseOut` | Confirms or reassigns speaker roles (`salesperson`/`customer`) and syncs segments (`CNV-030`). |
+
 ## Migrations (`apps/api/`)
 ```powershell
-alembic upgrade head   # applies 0001 -> 0002 -> ... -> 0013
+alembic upgrade head   # applies 0001 -> 0002 -> ... -> 0018
 alembic check          # verifies zero ORM/schema drift
 ```

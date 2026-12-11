@@ -8,7 +8,7 @@ from functools import lru_cache
 from ipaddress import IPv4Network, IPv6Network
 from typing import Any
 
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -105,6 +105,11 @@ class Settings(BaseSettings):
     embedding_dimensions: int = 1024
     rag_min_signal_threshold: float = 0.24
     rag_top_k: int = 8
+    hf_token: SecretStr | None = None
+    diarization_backend: str = "stub"
+    diarization_model: str = "pyannote/speaker-diarization-community-1"
+    diarization_min_speakers: int = 1
+    diarization_max_speakers: int = 4
 
     @property
     def allowed_ollama_hosts(self) -> tuple[str, ...]:

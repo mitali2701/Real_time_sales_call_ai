@@ -32,6 +32,7 @@ from app.knowledge.router import knowledge_router
 from app.knowledge.worker import KnowledgeWorker
 from app.orgs.router import invitations_router, org_auth_router, org_router, orgs_router
 from app.orgs.setup import setup_router
+from app.speech.diarization import diarization_router
 from app.speech.router import speech_router
 
 
@@ -151,6 +152,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(ai_health_router, prefix=resolved.api_v1_prefix)
     application.include_router(consent_router, prefix=resolved.api_v1_prefix)
     application.include_router(speech_router, prefix=resolved.api_v1_prefix)
+    application.include_router(diarization_router, prefix=resolved.api_v1_prefix)
     application.include_router(conversations_analysis_router, prefix=resolved.api_v1_prefix)
     application.include_router(sales_copilot_router, prefix=resolved.api_v1_prefix)
 
