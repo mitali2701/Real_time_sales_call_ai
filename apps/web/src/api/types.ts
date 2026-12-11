@@ -553,4 +553,166 @@ export interface KnowledgeSearchOut {
   threshold_applied: number;
 }
 
+export type ConsentType = "recording" | "transcription" | "ai_analysis";
+export type LawfulBasis =
+  | "customer_affirmative"
+  | "contractual_notice"
+  | "uploader_attestation";
+export type SpeakerRole = "salesperson" | "customer" | "unknown";
+
+export interface ConversationCreateIn {
+  customer_id?: string | null;
+  branch_id?: string | null;
+  channel?: "upload" | "live" | "phone" | "web";
+  title?: string;
+  language?: string;
+}
+
+export interface ConversationOut {
+  id: string;
+  org_id: string;
+  customer_id: string | null;
+  branch_id: string | null;
+  owner_user_id: string | null;
+  channel: string;
+  title: string;
+  language: string;
+  duration_seconds: number | null;
+  status: string;
+  handoff_required: boolean;
+  handoff_reason: string;
+  started_at: string;
+  expires_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ConsentDecisionIn {
+  consent_type: ConsentType;
+  granted: boolean;
+  lawful_basis?: LawfulBasis;
+  notice_version?: string;
+  delete_derived_data?: boolean;
+}
+
+export interface ConsentOut {
+  id: string;
+  org_id: string;
+  conversation_id: string;
+  customer_id: string | null;
+  consent_type: string;
+  granted: boolean;
+  notice_version: string;
+  notice_text: string;
+  lawful_basis: string;
+  captured_by: string | null;
+  captured_at: string;
+  withdrawn_at: string | null;
+  derived_data_deleted: boolean;
+}
+
+export interface ConsentStateOut {
+  conversation_id: string;
+  effective: Record<string, boolean>;
+  history: ConsentOut[];
+}
+
+export interface LiveGateOut {
+  conversation_id: string;
+  allowed: boolean;
+  effective: Record<string, boolean>;
+}
+
+export interface TranscriptWordOut {
+  word: string;
+  start_ms?: number;
+  end_ms?: number;
+  probability?: number;
+}
+
+export interface TranscriptSegmentOut {
+  id: string;
+  conversation_id: string;
+  segment_index: number;
+  speaker_label: string;
+  speaker_role: SpeakerRole;
+  start_ms: number;
+  end_ms: number;
+  text: string;
+  confidence: number | null;
+  words: TranscriptWordOut[];
+  created_at: string;
+}
+
+export interface AudioUploadOut {
+  conversation_id: string;
+  job: JobOut;
+  segments: TranscriptSegmentOut[];
+}
+
+export interface SpeakerAssignmentIn {
+  speaker_label: string;
+  role: SpeakerRole;
+  mapped_user_id?: string | null;
+  mapped_customer_id?: string | null;
+}
+
+export interface SpeakersUpdateIn {
+  speakers: SpeakerAssignmentIn[];
+}
+
+export interface ParticipantOut {
+  id: string;
+  conversation_id: string;
+  speaker_label: string;
+  role: SpeakerRole;
+  confidence: number | null;
+  is_user_confirmed: boolean;
+  mapped_user_id: string | null;
+  mapped_customer_id: string | null;
+  updated_at: string;
+}
+
+export interface SpeakersResponseOut {
+  conversation_id: string;
+  participants: ParticipantOut[];
+  customer_utterance_count: number;
+}
+
+export interface ConversationAnalysisV1Out {
+  schema_version: string;
+  sentiment: { label: string; score: number };
+  intent: string;
+  entities: {
+    product: string[];
+    price: string[];
+    feature: string[];
+    budget: string | null;
+    dates: string[];
+  };
+  requirements: string[];
+  objections: string[];
+  summary: string;
+  ai_reply: string;
+  next_questions: string[];
+  objection_handling: string;
+  product_recommendation: Array<Record<string, unknown>>;
+  provenance: {
+    model: string;
+    digest: string;
+    tier: string;
+    latency_ms: number;
+  };
+}
+
+export interface ConversationDetailOut {
+  conversation: ConversationOut;
+  segments: TranscriptSegmentOut[];
+  analysis: ConversationAnalysisV1Out | null;
+}
+
+export interface HandoffIn {
+  reason: string;
+}
+
 

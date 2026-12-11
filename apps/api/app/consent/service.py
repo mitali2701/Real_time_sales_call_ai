@@ -283,6 +283,51 @@ class ConsentService:
             raise MissingConsentError(missing)
         return effective
 
+    async def flag_handoff(
+        self,
+        *,
+        repo: ConsentRepository,
+        auth: AuthenticatedSession,
+        conversation_id: uuid.UUID,
+        reason: str,
+        request_id: str,
+        client_ip: str,
+    ) -> ConversationRecord:
+        conv = await self.get_authorized_conversation(
+            repo=repo,
+            auth=auth,
+            conversation_id=conversation_id,
+            required_permission="conv:write",
+        )
+        now = datetime.now(UTC)
+        updated = await repo.flag_handoff(
+            org_id=conv.org_id,
+            conversation_id=conv.id,
+            reason=reason,
+            now=now,
+        )
+        if updated is None:
+            raise ProblemError(
+                status=404,
+                title="Conversation not found",
+                detail="Conversation not found in active organization.",
+                problem_type="not-found",
+            )
+        await self._audit.record_security_event(
+            self._audit_adapter(repo),
+            org_id=conv.org_id,
+            actor_user_id=auth.user.id,
+            action="conversation.handoff_flagged",
+            target_type="conversation",
+            target_id=str(conv.id),
+            result="success",
+            request_id=request_id,
+            client_ip=client_ip,
+            diff_summary={"reason_length": len(reason.strip())},
+        )
+        await repo.commit()
+        return updated
+
     async def delete_conversation(
         self,
         *,

@@ -18,6 +18,18 @@ import type {
   KnowledgeSearchIn,
   KnowledgeSearchOut,
   KnowledgeUploadOut,
+  AudioUploadOut,
+  ConsentDecisionIn,
+  ConsentOut,
+  ConsentStateOut,
+  ConversationAnalysisV1Out,
+  ConversationCreateIn,
+  ConversationDetailOut,
+  ConversationOut,
+  HandoffIn,
+  LiveGateOut,
+  SpeakersResponseOut,
+  SpeakersUpdateIn,
   LoginIn,
   MemberOut,
   MemberUpdateIn,
@@ -370,6 +382,131 @@ export async function searchKnowledgeBase(payload: KnowledgeSearchIn): Promise<K
     method: "POST",
     body: payload,
   });
+}
+
+export async function listConversations(params?: {
+  status?: string;
+  q?: string;
+  limit?: number;
+  offset?: number;
+}): Promise<ConversationOut[]> {
+  return apiRequest<ConversationOut[]>("/conversations", {
+    method: "GET",
+    query: params,
+  });
+}
+
+export async function createConversation(payload: ConversationCreateIn): Promise<ConversationOut> {
+  return apiRequest<ConversationOut>("/conversations", {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export async function getConversationDetail(
+  conversationId: string,
+): Promise<ConversationDetailOut> {
+  return apiRequest<ConversationDetailOut>(`/conversations/${encodeURIComponent(conversationId)}`, {
+    method: "GET",
+  });
+}
+
+export async function deleteConversation(conversationId: string): Promise<void> {
+  await apiRequest<void>(`/conversations/${encodeURIComponent(conversationId)}`, {
+    method: "DELETE",
+  });
+}
+
+export async function getConversationConsent(conversationId: string): Promise<ConsentStateOut> {
+  return apiRequest<ConsentStateOut>(
+    `/conversations/${encodeURIComponent(conversationId)}/consent`,
+    { method: "GET" },
+  );
+}
+
+export async function recordConversationConsent(
+  conversationId: string,
+  payload: ConsentDecisionIn,
+): Promise<ConsentOut> {
+  return apiRequest<ConsentOut>(`/conversations/${encodeURIComponent(conversationId)}/consent`, {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export async function checkLiveCaptureGate(conversationId: string): Promise<LiveGateOut> {
+  return apiRequest<LiveGateOut>(
+    `/conversations/${encodeURIComponent(conversationId)}/live-gate`,
+    { method: "POST" },
+  );
+}
+
+export async function uploadConversationAudio(params: {
+  conversationId: string;
+  file: Blob;
+  filename: string;
+  language?: string;
+  isChunk?: boolean;
+  chunkIndex?: number;
+}): Promise<AudioUploadOut> {
+  const formData = new FormData();
+  formData.append("file", params.file, params.filename);
+  if (params.language) {
+    formData.append("language", params.language);
+  }
+  formData.append("is_chunk", params.isChunk ? "true" : "false");
+  formData.append("chunk_index", String(params.chunkIndex ?? 0));
+  return apiRequest<AudioUploadOut>(
+    `/conversations/${encodeURIComponent(params.conversationId)}/audio`,
+    {
+      method: "POST",
+      body: formData,
+    },
+  );
+}
+
+export async function listConversationSpeakers(
+  conversationId: string,
+): Promise<SpeakersResponseOut> {
+  return apiRequest<SpeakersResponseOut>(
+    `/conversations/${encodeURIComponent(conversationId)}/speakers`,
+    { method: "GET" },
+  );
+}
+
+export async function updateConversationSpeakers(
+  conversationId: string,
+  payload: SpeakersUpdateIn,
+): Promise<SpeakersResponseOut> {
+  return apiRequest<SpeakersResponseOut>(
+    `/conversations/${encodeURIComponent(conversationId)}/speakers`,
+    {
+      method: "PATCH",
+      body: payload,
+    },
+  );
+}
+
+export async function analyzeConversation(
+  conversationId: string,
+): Promise<ConversationAnalysisV1Out> {
+  return apiRequest<ConversationAnalysisV1Out>(
+    `/conversations/${encodeURIComponent(conversationId)}/analyze`,
+    { method: "POST" },
+  );
+}
+
+export async function flagConversationHandoff(
+  conversationId: string,
+  payload: HandoffIn,
+): Promise<ConversationOut> {
+  return apiRequest<ConversationOut>(
+    `/conversations/${encodeURIComponent(conversationId)}/handoff`,
+    {
+      method: "POST",
+      body: payload,
+    },
+  );
 }
 
 

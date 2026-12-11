@@ -7,7 +7,6 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.csrf import verify_csrf_and_origin
 from app.auth.router import _resolved_ip
@@ -20,11 +19,13 @@ from app.consent.repository import (
     ConversationChannel,
     ConversationRecord,
     LawfulBasis,
-    SqlConsentRepository,
+)
+from app.consent.repository import (
+    get_consent_repository as get_consent_repository,
 )
 from app.consent.service import ConsentService
 from app.core.permissions import can, require_permission
-from app.deps import get_app_settings, get_db_session, get_request_id
+from app.deps import get_app_settings, get_request_id
 from app.errors import ProblemError
 from app.knowledge.router import get_file_storage_backend
 from app.knowledge.storage import FileStorageBackend
@@ -60,6 +61,7 @@ class ConversationOut(_StrictModel):
     duration_seconds: int | None
     status: str
     handoff_required: bool
+    handoff_reason: str = ""
     started_at: datetime
     expires_at: datetime | None
     created_at: datetime
@@ -102,6 +104,12 @@ class ConsentStateOut(_StrictModel):
     history: list[ConsentOut]
 
 
+class HandoffIn(_StrictModel):
+    """Explicit human handoff escalation request for a conversation."""
+
+    reason: str = Field(min_length=2, max_length=500)
+
+
 class LiveGateOut(_StrictModel):
     """Live capture consent gate verification response."""
 
@@ -124,11 +132,7 @@ class PrivacyDeleteOut(_StrictModel):
     audio_blobs_removed: int
 
 
-def get_consent_repository(
-    session: AsyncSession = Depends(get_db_session),
-) -> ConsentRepository:
-    """Provide SQL-backed ConsentRepository scoped to active DB session."""
-    return SqlConsentRepository(session)
+# get_consent_repository is imported from app.consent.repository and re-exported here.
 
 
 def _to_conv_out(rec: ConversationRecord) -> ConversationOut:
@@ -144,6 +148,7 @@ def _to_conv_out(rec: ConversationRecord) -> ConversationOut:
         duration_seconds=rec.duration_seconds,
         status=rec.status,
         handoff_required=rec.handoff_required,
+        handoff_reason=rec.handoff_reason,
         started_at=rec.started_at,
         expires_at=rec.expires_at,
         created_at=rec.created_at,
@@ -207,7 +212,10 @@ async def create_conversation(
 
 @consent_router.get("/conversations", response_model=list[ConversationOut])
 async def list_conversations(
+    status_filter: str | None = Query(default=None, alias="status", max_length=32),
+    q: str | None = Query(default=None, max_length=120),
     limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
     auth: AuthenticatedSession = Depends(require_permission("conv:read")),
     repo: ConsentRepository = Depends(get_consent_repository),
 ) -> list[ConversationOut]:
@@ -223,9 +231,43 @@ async def list_conversations(
     rows = await repo.list_conversations(
         org_id=auth.active_org_id,
         owner_user_id=owner_filter,
+        status_filter=status_filter,
+        search=q,
         limit=limit,
+        offset=offset,
     )
     return [_to_conv_out(r) for r in rows]
+
+
+@consent_router.post(
+    "/conversations/{conversation_id}/handoff",
+    response_model=ConversationOut,
+)
+async def flag_conversation_handoff(
+    conversation_id: uuid.UUID,
+    payload: HandoffIn,
+    request: Request,
+    auth: AuthenticatedSession = Depends(require_permission("conv:write")),
+    repo: ConsentRepository = Depends(get_consent_repository),
+    storage: FileStorageBackend = Depends(get_file_storage_backend),
+    settings: Settings = Depends(get_app_settings),
+) -> ConversationOut:
+    """Flag an authorized conversation for human handoff."""
+    verify_csrf_and_origin(
+        request,
+        expected_csrf_hash=auth.session.csrf_token_hash,
+        settings=settings,
+    )
+    svc = ConsentService(settings=settings, storage=storage)
+    updated = await svc.flag_handoff(
+        repo=repo,
+        auth=auth,
+        conversation_id=conversation_id,
+        reason=payload.reason,
+        request_id=get_request_id(request),
+        client_ip=_resolved_ip(request, settings),
+    )
+    return _to_conv_out(updated)
 
 
 @consent_router.post(

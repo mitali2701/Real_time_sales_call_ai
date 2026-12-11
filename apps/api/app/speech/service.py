@@ -77,6 +77,14 @@ class SpeechPipelineService:
             required_types=("recording", "transcription"),
         )
 
+        if chunk_index < 0 or (not is_chunk and chunk_index != 0):
+            raise ProblemError(
+                status=422,
+                title="Invalid chunk metadata",
+                detail="chunk_index must be >= 0, and must be 0 when is_chunk is false.",
+                problem_type="speech/invalid-chunk",
+            )
+
         # Validate content magic bytes, polyglot markers, size & duration (R-02, S-04)
         validated = validate_audio_upload(
             audio_bytes,

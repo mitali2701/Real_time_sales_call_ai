@@ -172,7 +172,9 @@ Provider-neutral [`LLMAdapter`](../../apps/api/app/ai/adapters/base.py) protocol
 | Method | Path | Auth / Permission | Success | Notes |
 |---|---|---|---|---|
 | `POST` | `/api/v1/conversations` | `conv:write` + CSRF | `201 ConversationOut` | Creates tenant-scoped conversation record. |
-| `GET` | `/api/v1/conversations` | `conv:read` | `200 ConversationOut[]` | Lists tenant-scoped conversations. |
+| `GET` | `/api/v1/conversations` | `conv:read` | `200 ConversationOut[]` | Lists tenant-scoped conversations with optional `status`, `q` (title search), `limit`, `offset` (`CNV-031`). |
+| `POST` | `/api/v1/conversations/{conversation_id}/handoff` | `conv:write` + CSRF | `200 ConversationOut` | Flags conversation for human handoff and records audit log (`CNV-031`). |
+| `GET` | `/api/v1/jobs/{job_id}` | `conv:read` (conversation jobs) or `kb:read` (KB jobs) | `200 JobOut` | Polls background job status within active organization (`CNV-019`, `CNV-031`). |
 | `GET` | `/api/v1/conversations/{conversation_id}` | `conv:read` | `200 ConversationDetailOut` | Returns conversation, transcript segments, and latest v1 structured analysis (`CNV-028`). |
 | `DELETE` | `/api/v1/conversations/{conversation_id}` | `conv:delete` + CSRF | `204` | Deletes conversation and cascades segments/analysis/consent/temp audio (`CNV-027`). |
 | `POST` | `/api/v1/conversations/{conversation_id}/consent` | `conv:write` + CSRF | `201 ConsentRecordOut` | Appends immutable consent record; withdrawal cascades audio/transcript deletion. |
