@@ -1,6 +1,7 @@
 import { clearCsrfToken, setCsrfToken } from "../lib/csrf";
 import { apiRequest } from "./client";
 import type {
+  AnalyticsSummaryOut,
   AuditPageOut,
   AuditResult,
   BranchCreateIn,
@@ -607,6 +608,17 @@ export async function attachTag(payload: {
   await apiRequest<void>("/tags/attach", {
     method: "POST",
     body: payload,
+  });
+}
+
+export async function getAnalyticsSummary(params?: {
+  from_date?: string;
+  to_date?: string;
+  branch_id?: string;
+}): Promise<AnalyticsSummaryOut> {
+  return apiRequest<AnalyticsSummaryOut>("/analytics/summary", {
+    method: "GET",
+    query: params,
   });
 }
 

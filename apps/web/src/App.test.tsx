@@ -123,6 +123,26 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
         });
       }
 
+      if (url.includes("/api/v1/analytics/summary") && method === "GET") {
+        return jsonResponse({
+          org_id: activeOrgId,
+          from_date: null,
+          to_date: null,
+          branch_id: null,
+          conversations_count: 0,
+          leads_count: 0,
+          open_tasks_count: 0,
+          overdue_tasks_count: 0,
+          tickets_count: 0,
+          leads_by_stage: {},
+          has_any_data: false,
+        });
+      }
+
+      if (url.endsWith("/api/v1/org/branches") && method === "GET") {
+        return jsonResponse([]);
+      }
+
       return jsonResponse({ error: { code: "not_found", message: "Not found" } }, 404);
     });
 
@@ -136,7 +156,7 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
 
     await screen.findByText(/Email address verified\./i);
     expect(screen.getAllByText("alex@convora.ai").length).toBeGreaterThan(0);
-    expect(screen.getByText("Active in M2")).toBeInTheDocument();
+    expect(await screen.findByText("No data yet")).toBeInTheDocument();
 
     const orgSelect = await screen.findByLabelText("Active organization");
     await user.selectOptions(orgSelect, "org-2");

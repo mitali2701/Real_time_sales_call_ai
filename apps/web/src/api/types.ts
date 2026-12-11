@@ -841,4 +841,18 @@ export interface UpdateTaskPayload {
   assigned_to?: string | null;
 }
 
+export interface AnalyticsSummaryOut {
+  org_id: string;
+  from_date: string | null;
+  to_date: string | null;
+  branch_id: string | null;
+  conversations_count: number;
+  leads_count: number;
+  open_tasks_count: number;
+  overdue_tasks_count: number;
+  tickets_count: number;
+  leads_by_stage: Record<string, number>;
+  has_any_data: boolean;
+}
+
 
