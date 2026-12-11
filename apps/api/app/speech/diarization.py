@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import array
 import importlib
 import logging
 import uuid
+import wave
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -136,10 +138,11 @@ class PyannoteDiarizationAdapter:
             raise DiarizationUnavailableError("pyannote.audio.Pipeline unavailable.")
 
         token = self._hf_token.get_secret_value().strip()
+        audio_input = _build_pyannote_audio_input(wav_path)
         try:
             pipeline = pipeline_cls.from_pretrained(self._model_id, token=token)
             diarization = pipeline(
-                str(wav_path),
+                audio_input,
                 min_speakers=min_speakers,
                 max_speakers=max_speakers,
             )
@@ -168,6 +171,30 @@ class PyannoteDiarizationAdapter:
                 )
             )
         return turns
+
+
+def _build_pyannote_audio_input(wav_path: Path) -> dict[str, object] | str:
+    """Decode 16-bit PCM WAV into in-memory torch waveform to avoid torchcodec DLL issues."""
+    if wav_path.suffix.lower() != ".wav":
+        return str(wav_path)
+    try:
+        torch = importlib.import_module("torch")
+        with wave.open(str(wav_path), "rb") as wf:
+            if wf.getsampwidth() != 2 or wf.getcomptype() != "NONE":
+                return str(wav_path)
+            channels = wf.getnchannels()
+            sample_rate = wf.getframerate()
+            raw_frames = wf.readframes(wf.getnframes())
+    except (ImportError, wave.Error, OSError, EOFError):
+        return str(wav_path)
+
+    samples = array.array("h")
+    samples.frombytes(raw_frames)
+    if not samples:
+        return str(wav_path)
+    tensor = torch.tensor(samples, dtype=torch.float32).div(32768.0)
+    waveform = tensor.view(-1, channels).t().contiguous()
+    return {"waveform": waveform, "sample_rate": sample_rate}
 
 
 def build_diarization_engine(settings: Settings) -> DiarizationEngine:

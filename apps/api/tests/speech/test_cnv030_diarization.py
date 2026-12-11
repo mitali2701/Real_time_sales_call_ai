@@ -382,3 +382,55 @@ def test_pyannote_v4_diarize_output_speaker_diarization_support(
         ("SPEAKER_00", 0, 1500),
         ("SPEAKER_01", 1500, 3000),
     ]
+
+
+def test_def_cnv030_05_wav_in_memory_audio_input_avoids_torchcodec(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """DEF-CNV030-05: 16-bit PCM WAV loads into waveform mapping when torch is available."""
+    import array as py_array
+    import importlib
+    import types
+    import wave
+
+    from app.speech.diarization import _build_pyannote_audio_input
+
+    wav = tmp_path / "pcm16.wav"
+    with wave.open(str(wav), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(16000)
+        wf.writeframes(py_array.array("h", [0, 16384, -16384, 0]).tobytes())
+
+    class _FakeTensor:
+        def __init__(self, data: object) -> None:
+            self.data = list(data)  # type: ignore[arg-type]
+
+        def div(self, denom: float) -> _FakeTensor:
+            return _FakeTensor([x / denom for x in self.data])
+
+        def view(self, *_shape: int) -> _FakeTensor:
+            return self
+
+        def t(self) -> _FakeTensor:
+            return self
+
+        def contiguous(self) -> _FakeTensor:
+            return self
+
+    fake_torch = types.SimpleNamespace(
+        float32="float32",
+        tensor=lambda buf, dtype=None: _FakeTensor(buf),
+    )
+    real_import = importlib.import_module
+    monkeypatch.setattr(
+        importlib,
+        "import_module",
+        lambda name: fake_torch if name == "torch" else real_import(name),
+    )
+
+    loaded = _build_pyannote_audio_input(wav)
+    assert isinstance(loaded, dict)
+    assert loaded["sample_rate"] == 16000
+    assert isinstance(loaded["waveform"], _FakeTensor)
+    assert loaded["waveform"].data == [0.0, 0.5, -0.5, 0.0]
