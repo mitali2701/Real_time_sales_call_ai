@@ -28,6 +28,7 @@ import type { LawfulBasis, SpeakerRole } from "../../api/types";
 import { Alert } from "../../components/ui/Alert";
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
+import { SalesCopilotPanel } from "../../features/copilot/SalesCopilotPanel";
 import { Input } from "../../components/ui/Input";
 import { EmptyState, LoadingState } from "../../components/ui/LoadingState";
 import { useAuth } from "../../features/auth/auth-context";
@@ -819,8 +820,11 @@ export function ConversationDetailPage() {
                 Run analysis after transcription to view intent, sentiment, and summary.
               </p>
             )}
-            <div className="mt-4 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-3 text-xs text-slate-600">
-              Sales Copilot Panel: Not yet available (scheduled in CNV-032).
+            <div className="mt-4">
+              <SalesCopilotPanel
+                conversationId={conversation.id}
+                customerId={conversation.customer_id}
+              />
             </div>
           </section>
 

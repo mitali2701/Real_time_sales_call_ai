@@ -855,4 +855,44 @@ export interface AnalyticsSummaryOut {
   has_any_data: boolean;
 }
 
+export interface ProductRecommendationOut {
+  product_id: string;
+  sku: string;
+  name: string;
+  price: string;
+  currency: string;
+  reason: string;
+  sources: string[];
+}
+
+export interface CopilotSuggestionsOut {
+  ai_reply: string;
+  next_questions: string[];
+  objection_handling: string;
+  product_recommendation: ProductRecommendationOut[];
+  escalation_note: string;
+}
+
+export interface LeadDraftOut {
+  draft_only: true;
+  conversation_id: string;
+  intent: string;
+  budget_detected: string | null;
+  recommended_product_ids: string[];
+  notes: string;
+}
+
+export interface SalesCopilotOut {
+  conversation_id: string;
+  suggestions: CopilotSuggestionsOut;
+  provenance: {
+    model: string;
+    digest: string;
+    tier: string;
+    latency_ms: number;
+  };
+  sources: string[];
+  lead_draft: LeadDraftOut;
+}
+
 
