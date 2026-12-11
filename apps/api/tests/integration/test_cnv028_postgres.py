@@ -12,7 +12,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 import pytest
-from fastapi import Request
+from fastapi import Depends
 from fastapi.testclient import TestClient
 from sqlalchemy import event, select, text
 from sqlalchemy.engine import Connection
@@ -117,8 +117,8 @@ def test_cnv028_postgres_conversation_analysis_rls_http_durability_and_pii() -> 
 
     hooked: set[int] = set()
 
-    async def _convora_db(request: Request) -> object:
-        eng = request.app.state.db_engine
+    async def _convora_db() -> object:
+        eng = app.state.db_engine
         if id(eng.sync_engine) not in hooked:
             hooked.add(id(eng.sync_engine))
 
@@ -126,7 +126,7 @@ def test_cnv028_postgres_conversation_analysis_rls_http_durability_and_pii() -> 
             def _enforce(conn: Connection) -> None:
                 conn.execute(text("SET LOCAL ROLE convora_app"))
 
-        async with session_scope(request.app.state.db_session_factory) as session:
+        async with session_scope(app.state.db_session_factory) as session:
             yield session
 
     app.dependency_overrides[get_db_session] = _convora_db  # type: ignore[assignment]
@@ -190,32 +190,39 @@ def test_cnv028_postgres_conversation_analysis_rls_http_durability_and_pii() -> 
             ).json()["id"]
         )
 
-        # Seed a transcript segment directly in PG
+        # Seed a transcript segment directly in PG using an isolated engine/event loop
         async def _seed_seg() -> None:
-            async with tenant_session_scope(app.state.db_session_factory, org_id) as s:
-                s.add(
-                    ConversationSegment(
-                        org_id=org_id,
-                        conversation_id=conv_id,
-                        segment_index=0,
-                        speaker_label="SPEAKER_00",
-                        speaker_role="customer",
-                        start_ms=0,
-                        end_ms=2000,
-                        text="Looking for an SUV tomorrow.",
+            seed_eng = create_async_engine(dsn, pool_size=1, max_overflow=0, future=True)
+
+            @event.listens_for(seed_eng.sync_engine, "begin")
+            def _enforce_seed(conn: Connection) -> None:
+                conn.execute(text("SET LOCAL ROLE convora_app"))
+
+            seed_factory = create_session_factory(seed_eng)
+            try:
+                async with tenant_session_scope(seed_factory, org_id) as s:
+                    s.add(
+                        ConversationSegment(
+                            org_id=org_id,
+                            conversation_id=conv_id,
+                            segment_index=0,
+                            speaker_label="SPEAKER_00",
+                            speaker_role="customer",
+                            start_ms=0,
+                            end_ms=2000,
+                            text="Looking for an SUV tomorrow.",
+                        )
                     )
-                )
-                await s.commit()
+                    await s.commit()
+            finally:
+                await seed_eng.dispose()
 
         asyncio.run(_seed_seg())
 
         # Override get_model_router to use _PiiEchoAdapter backed by real SqlAiUsageRepository
-        from fastapi import Depends
-        from sqlalchemy.ext.asyncio import AsyncSession
-
         from app.conversations.analysis import get_model_router
 
-        def _pg_scripted_router(session: AsyncSession = Depends(get_db_session)) -> ModelRouter:
+        def _pg_scripted_router(session: Any = Depends(get_db_session)) -> ModelRouter:
             return ModelRouter(
                 settings=settings,
                 primary_adapter=_PiiEchoAdapter(),  # type: ignore[arg-type]
