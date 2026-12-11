@@ -86,6 +86,12 @@ class Settings(BaseSettings):
     llm_total_timeout_seconds: float = 60.0
     llm_assistant_total_timeout_seconds: float = 20.0
     allow_cloud_inference: bool = False
+    ai_daily_request_limit: int = 500
+    ai_daily_token_limit: int = 500_000
+    ai_circuit_failure_threshold: int = 3
+    ai_circuit_open_seconds: int = 60
+    ai_max_concurrent_per_model: int = 4
+    ai_max_concurrent_per_org: int = 2
     embedding_model: str = "bge-m3"
     embedding_backend: str = "auto"
     embedding_dimensions: int = 1024

@@ -31,6 +31,8 @@ from app.core.db import (
     set_tenant_context,
 )
 from app.core.models import (
+    AiQuota,
+    AiUsageLog,
     AuditLog,
     BackgroundJob,
     Branch,
@@ -286,6 +288,27 @@ def test_cnv012_postgres_catalogue_rls_and_pool_reset() -> None:
                 )
                 s.add(Branch(org_id=org_a, name="HQ Branch", city="Austin"))
                 s.add(RetentionPolicy(org_id=org_a, transcript_days=365, audit_days=730))
+                s.add(
+                    AiQuota(
+                        org_id=org_a,
+                        daily_request_limit=500,
+                        daily_token_limit=500000,
+                    )
+                )
+                s.add(
+                    AiUsageLog(
+                        org_id=org_a,
+                        actor_user_id=user_a,
+                        task_type="sentiment",
+                        model_name="qwen3:8b",
+                        tier="primary",
+                        status="succeeded",
+                        prompt_tokens=10,
+                        completion_tokens=4,
+                        latency_ms=15,
+                        request_id="rls-ai-a",
+                    )
+                )
                 await s.flush()
 
                 await set_tenant_context(s, org_b)
@@ -405,6 +428,27 @@ def test_cnv012_postgres_catalogue_rls_and_pool_reset() -> None:
                 )
                 s.add(Branch(org_id=org_b, name="Beta HQ", city="Seattle"))
                 s.add(RetentionPolicy(org_id=org_b, transcript_days=365, audit_days=730))
+                s.add(
+                    AiQuota(
+                        org_id=org_b,
+                        daily_request_limit=500,
+                        daily_token_limit=500000,
+                    )
+                )
+                s.add(
+                    AiUsageLog(
+                        org_id=org_b,
+                        actor_user_id=user_b,
+                        task_type="sentiment",
+                        model_name="qwen3:8b",
+                        tier="primary",
+                        status="succeeded",
+                        prompt_tokens=12,
+                        completion_tokens=5,
+                        latency_ms=18,
+                        request_id="rls-ai-b",
+                    )
+                )
                 await s.commit()
 
             # 3. Unset context returns ZERO rows across EVERY table in TENANT_TABLE_CATALOGUE.
