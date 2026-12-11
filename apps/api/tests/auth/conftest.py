@@ -14,6 +14,15 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from app.ai.adapters.base import (
+    LLMAdapter,
+    LLMAdapterError,
+    LLMGenerateRequest,
+    LLMGenerateResult,
+)
+from app.ai.adapters.repository import StaticModelConfigRepository
+from app.ai.router import InMemoryAiUsageRepository, ModelRouter
+from app.ai.schemas.tasks import ConversationAnalysisV1Out
 from app.auth.email import ConsoleEmailSink
 from app.auth.mfa import MfaCredentialRecord, get_mfa_repository
 from app.auth.repository import AuditEventInput, SessionRecord, UserRecord
@@ -46,6 +55,11 @@ from app.consent.repository import (
     RetentionBounds,
 )
 from app.consent.router import get_consent_repository
+from app.conversations.analysis import (
+    ConversationAnalysisRecord,
+    get_conversation_analysis_repository,
+    get_model_router,
+)
 from app.core.audit import (
     AuditRecord,
     AuditResult,
@@ -2710,6 +2724,67 @@ class InMemorySpeechRepository:
         self._auth.commits += 1
 
 
+class InMemoryConversationAnalysisRepository:
+    """In-memory ConversationAnalysisRepository double for CNV-028/029 offline tests."""
+
+    def __init__(self, auth_repo: InMemoryAuthRepository) -> None:
+        self._auth = auth_repo
+        self.analyses: dict[tuple[uuid.UUID, uuid.UUID], ConversationAnalysisRecord] = {}
+
+    async def upsert_analysis(
+        self,
+        *,
+        org_id: uuid.UUID,
+        conversation_id: uuid.UUID,
+        analysis: ConversationAnalysisV1Out,
+        now: datetime,
+    ) -> ConversationAnalysisRecord:
+        existing = self.analyses.get((org_id, conversation_id))
+        rec = ConversationAnalysisRecord(
+            id=existing.id if existing else uuid.uuid4(),
+            org_id=org_id,
+            conversation_id=conversation_id,
+            schema_version=analysis.schema_version,
+            intent=analysis.intent,
+            sentiment_label=analysis.sentiment.label,
+            sentiment_score=float(analysis.sentiment.score),
+            entities=analysis.entities.model_dump(mode="json"),
+            requirements=list(analysis.requirements),
+            objections=list(analysis.objections),
+            summary=analysis.summary,
+            analysis_payload=analysis.model_dump(mode="json"),
+            provenance=analysis.provenance.model_dump(mode="json"),
+            model_name=analysis.provenance.model,
+            model_digest=analysis.provenance.digest,
+            fallback_tier=analysis.provenance.tier,
+            created_at=existing.created_at if existing else now,
+            updated_at=now,
+        )
+        self.analyses[(org_id, conversation_id)] = rec
+        return rec
+
+    async def get_analysis_for_conversation(
+        self,
+        *,
+        org_id: uuid.UUID,
+        conversation_id: uuid.UUID,
+    ) -> ConversationAnalysisRecord | None:
+        return self.analyses.get((org_id, conversation_id))
+
+    async def commit(self) -> None:
+        self._auth.commits += 1
+
+
+class _OfflineStubLLMAdapter:
+    """Default offline LLM adapter double in tests; triggers deterministic fallback cleanly."""
+
+    async def generate(self, request: LLMGenerateRequest) -> LLMGenerateResult:
+        raise LLMAdapterError("Ollama is offline in unit test harness.")
+
+    async def health(self) -> Any:
+        raise LLMAdapterError("Ollama is offline in unit test harness.")
+
+
 @dataclass
 class StubClock:
     """Mutable UTC test clock avoiding flaky real-time sleeps in rate-limit tests."""
@@ -2749,6 +2824,8 @@ class AuthTestHarness:
     setup_repo: InMemorySetupRepository
     consent_repo: InMemoryConsentRepository
     speech_repo: InMemorySpeechRepository
+    analysis_repo: InMemoryConversationAnalysisRepository
+    ai_usage_repo: InMemoryAiUsageRepository
     storage: LocalFileStorageBackend
 
     def new_client(self, *, cookies: dict[str, str] | None = None) -> TestClient:
@@ -2789,6 +2866,16 @@ def auth_harness(tmp_path: Path) -> AuthTestHarness:
     setup_repo = InMemorySetupRepository(repo)
     consent_repo = InMemoryConsentRepository(auth=repo, setup=setup_repo, knowledge=knowledge_repo)
     speech_repo = InMemorySpeechRepository(repo)
+    analysis_repo = InMemoryConversationAnalysisRepository(repo)
+    ai_usage_repo = InMemoryAiUsageRepository()
+    offline_adapter: LLMAdapter = _OfflineStubLLMAdapter()  # type: ignore[assignment]
+    default_model_router = ModelRouter(
+        settings=settings,
+        primary_adapter=offline_adapter,
+        secondary_adapter=offline_adapter,
+        config_repo=StaticModelConfigRepository(settings=settings),
+        usage_repo=ai_usage_repo,
+    )
     storage = LocalFileStorageBackend(storage_dir)
     rate_limits = InMemoryRateLimitBackend()
     email_sink = ConsoleEmailSink()
@@ -2812,6 +2899,10 @@ def auth_harness(tmp_path: Path) -> AuthTestHarness:
     app.dependency_overrides[get_setup_repository] = lambda: setup_repo
     app.dependency_overrides[get_consent_repository] = lambda: consent_repo
     app.dependency_overrides[get_speech_repository] = lambda: speech_repo
+    app.dependency_overrides[get_conversation_analysis_repository] = lambda: analysis_repo
+    app.dependency_overrides[get_model_router] = lambda: (
+        getattr(app.state, "model_router", None) or default_model_router
+    )
     app.dependency_overrides[get_file_storage_backend] = lambda: storage
     app.dependency_overrides[get_rate_limit_backend] = lambda: rate_limits
 
@@ -2830,6 +2921,8 @@ def auth_harness(tmp_path: Path) -> AuthTestHarness:
         setup_repo=setup_repo,
         consent_repo=consent_repo,
         speech_repo=speech_repo,
+        analysis_repo=analysis_repo,
+        ai_usage_repo=ai_usage_repo,
         storage=storage,
         rate_limits=rate_limits,
         email_sink=email_sink,
