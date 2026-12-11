@@ -42,12 +42,17 @@ from app.core.models import (
     ConversationParticipant,
     ConversationSegment,
     Customer,
+    CustomerInteraction,
     DocumentChunk,
     DocumentVersion,
     FileObject,
+    FollowUpTask,
     Invitation,
     KnowledgeDocument,
+    Lead,
     Offer,
+    Tag,
+    Tagging,
     Product,
     RetentionPolicy,
 )
@@ -379,6 +384,48 @@ def test_cnv012_postgres_catalogue_rls_and_pool_reset() -> None:
                         is_user_confirmed=False,
                     )
                 )
+                lead_a = Lead(
+                    org_id=org_a,
+                    customer_id=cust_a.id,
+                    title="RLS Lead A",
+                    stage="new",
+                    score=60,
+                    source="manual",
+                    assigned_to=user_a,
+                )
+                s.add(lead_a)
+                await s.flush()
+                s.add(
+                    CustomerInteraction(
+                        org_id=org_a,
+                        customer_id=cust_a.id,
+                        lead_id=lead_a.id,
+                        interaction_type="lead_created",
+                        summary="RLS Interaction A",
+                        actor_user_id=user_a,
+                    )
+                )
+                s.add(
+                    FollowUpTask(
+                        org_id=org_a,
+                        title="RLS Task A",
+                        customer_id=cust_a.id,
+                        lead_id=lead_a.id,
+                        assigned_to=user_a,
+                        created_by=user_a,
+                    )
+                )
+                tag_a = Tag(org_id=org_a, name=f"rls-tag-a-{pid}", color="slate")
+                s.add(tag_a)
+                await s.flush()
+                s.add(
+                    Tagging(
+                        org_id=org_a,
+                        tag_id=tag_a.id,
+                        entity_type="lead",
+                        entity_id=lead_a.id,
+                    )
+                )
                 await s.flush()
 
                 await set_tenant_context(s, org_b)
@@ -581,6 +628,48 @@ def test_cnv012_postgres_catalogue_rls_and_pool_reset() -> None:
                         speaker_label="SPEAKER_00",
                         role="customer",
                         is_user_confirmed=False,
+                    )
+                )
+                lead_b = Lead(
+                    org_id=org_b,
+                    customer_id=cust_b.id,
+                    title="RLS Lead B",
+                    stage="new",
+                    score=60,
+                    source="manual",
+                    assigned_to=user_b,
+                )
+                s.add(lead_b)
+                await s.flush()
+                s.add(
+                    CustomerInteraction(
+                        org_id=org_b,
+                        customer_id=cust_b.id,
+                        lead_id=lead_b.id,
+                        interaction_type="lead_created",
+                        summary="RLS Interaction B",
+                        actor_user_id=user_b,
+                    )
+                )
+                s.add(
+                    FollowUpTask(
+                        org_id=org_b,
+                        title="RLS Task B",
+                        customer_id=cust_b.id,
+                        lead_id=lead_b.id,
+                        assigned_to=user_b,
+                        created_by=user_b,
+                    )
+                )
+                tag_b = Tag(org_id=org_b, name=f"rls-tag-b-{pid}", color="slate")
+                s.add(tag_b)
+                await s.flush()
+                s.add(
+                    Tagging(
+                        org_id=org_b,
+                        tag_id=tag_b.id,
+                        entity_type="lead",
+                        entity_id=lead_b.id,
                     )
                 )
                 await s.commit()

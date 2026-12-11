@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import os
 import uuid
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import create_async_engine
 
+from app.core.db import create_session_factory
 from app.core.tenancy import tenant_session_scope
 from app.crm.repository import SqlCrmRepository
 
@@ -15,15 +17,21 @@ pytestmark = pytest.mark.integration
 
 
 @pytest.mark.asyncio
-async def test_cnv033_postgres_rls_isolates_crm_tables(
-    pg_app_session_factory: async_sessionmaker[AsyncSession],
-    pg_admin_engine: AsyncEngine,
-) -> None:
+async def test_cnv033_postgres_rls_isolates_crm_tables() -> None:
     """Verify PostgreSQL FORCE RLS isolates leads, tasks, timeline, and tags."""
+    dsn = os.getenv("DATABASE_URL_MIGRATIONS", "").strip()
+    if not dsn:
+        pytest.skip("DATABASE_URL_MIGRATIONS not configured; skipping CNV-033 PG test.")
+
+    admin_engine = create_async_engine(dsn)
+    app_dsn = os.getenv("DATABASE_URL", dsn).strip() or dsn
+    app_engine = create_async_engine(app_dsn)
+    app_factory = create_session_factory(app_engine)
+
     org_a = uuid.uuid4()
     org_b = uuid.uuid4()
 
-    async with pg_admin_engine.begin() as conn:
+    async with admin_engine.begin() as conn:
         await conn.execute(
             text(
                 "INSERT INTO organizations (id, name, industry, status, plan) "
@@ -34,7 +42,7 @@ async def test_cnv033_postgres_rls_isolates_crm_tables(
         )
 
     try:
-        async with tenant_session_scope(pg_app_session_factory, org_id=org_a) as session:
+        async with tenant_session_scope(app_factory, org_id=org_a) as session:
             repo = SqlCrmRepository(session)
             cust = await repo.create_customer(
                 org_id=org_a,
@@ -86,7 +94,7 @@ async def test_cnv033_postgres_rls_isolates_crm_tables(
             )
             await session.commit()
 
-        async with tenant_session_scope(pg_app_session_factory, org_id=org_b) as session:
+        async with tenant_session_scope(app_factory, org_id=org_b) as session:
             repo_b = SqlCrmRepository(session)
             assert await repo_b.list_customers(org_id=org_b) == []
             assert await repo_b.list_leads(org_id=org_b) == []
@@ -94,8 +102,10 @@ async def test_cnv033_postgres_rls_isolates_crm_tables(
             assert await repo_b.list_tags(org_id=org_b) == []
             assert await repo_b.get_lead(org_id=org_b, lead_id=lead.id) is None
     finally:
-        async with pg_admin_engine.begin() as conn:
+        async with admin_engine.begin() as conn:
             await conn.execute(
                 text("DELETE FROM organizations WHERE id IN (:a, :b)"),
                 {"a": org_a, "b": org_b},
             )
+        await app_engine.dispose()
+        await admin_engine.dispose()
