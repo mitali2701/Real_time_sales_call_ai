@@ -1210,3 +1210,207 @@ class AiQuota(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+
+
+class Customer(Base):
+    """Tenant-scoped customer entity supporting privacy cascade deletion (CNV-027, B-18)."""
+
+    __tablename__ = "customers"
+    __table_args__ = (
+        UniqueConstraint("org_id", "id", name="uq_customers_org_id_id"),
+        Index("ix_customers_org_created", "org_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    full_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    email: Mapped[str] = mapped_column(
+        String(320), nullable=False, default="", server_default=text("''")
+    )
+    phone: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="", server_default=text("''")
+    )
+    source: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="manual", server_default=text("'manual'")
+    )
+    owner_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    preferences: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class Conversation(Base):
+    """Tenant-scoped conversation record gated by consent & retention policies (CNV-027)."""
+
+    __tablename__ = "conversations"
+    __table_args__ = (
+        UniqueConstraint("org_id", "id", name="uq_conversations_org_id_id"),
+        ForeignKeyConstraint(
+            ["org_id", "customer_id"],
+            ["customers.org_id", "customers.id"],
+            name="fk_conversations_org_customer_customers",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["org_id", "branch_id"],
+            ["branches.org_id", "branches.id"],
+            name="fk_conversations_org_branch_branches",
+            ondelete="SET NULL",
+        ),
+        ForeignKeyConstraint(
+            ["org_id", "audio_file_object_id"],
+            ["file_objects.org_id", "file_objects.id"],
+            name="fk_conversations_org_file_objects",
+            ondelete="SET NULL",
+        ),
+        CheckConstraint(
+            "channel IN ('upload', 'live', 'phone', 'web')",
+            name="channel_valid",
+        ),
+        CheckConstraint(
+            "status IN ('created', 'processing', 'transcribed', 'analyzed', 'failed', 'deleted')",
+            name="status_valid",
+        ),
+        Index("ix_conversations_org_created", "org_id", "created_at"),
+        Index("ix_conversations_org_expires", "org_id", "expires_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    customer_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    branch_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    owner_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    channel: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="upload", server_default=text("'upload'")
+    )
+    title: Mapped[str] = mapped_column(
+        String(200), nullable=False, default="", server_default=text("''")
+    )
+    language: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="en", server_default=text("'en'")
+    )
+    duration_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="created", server_default=text("'created'")
+    )
+    audio_file_object_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    handoff_required: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    handoff_reason: Mapped[str] = mapped_column(
+        Text, nullable=False, default="", server_default=text("''")
+    )
+    handoff_assignee_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class ConsentRecord(Base):
+    """Append-only conversation/customer consent decision history (Section 12.6, CNV-027)."""
+
+    __tablename__ = "consent_records"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["org_id", "conversation_id"],
+            ["conversations.org_id", "conversations.id"],
+            name="fk_consent_records_org_conv",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["org_id", "customer_id"],
+            ["customers.org_id", "customers.id"],
+            name="fk_consent_records_org_cust",
+            ondelete="CASCADE",
+        ),
+        CheckConstraint(
+            "consent_type IN ('recording', 'transcription', 'ai_analysis', "
+            "'cloud_processing', 'follow_up')",
+            name="consent_type_valid",
+        ),
+        CheckConstraint(
+            "lawful_basis IN ('customer_affirmative', 'uploader_attestation', 'withdrawal')",
+            name="lawful_basis_valid",
+        ),
+        Index(
+            "ix_consent_records_org_conv_captured",
+            "org_id",
+            "conversation_id",
+            "captured_at",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    conversation_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    customer_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    consent_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    granted: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    notice_version: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="v1", server_default=text("'v1'")
+    )
+    notice_text: Mapped[str] = mapped_column(Text, nullable=False)
+    lawful_basis: Mapped[str] = mapped_column(String(32), nullable=False)
+    captured_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    captured_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

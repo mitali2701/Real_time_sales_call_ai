@@ -18,6 +18,7 @@ from app.auth.router import auth_router, me_router
 from app.business.products import offers_router, products_router
 from app.business.templates.router import org_template_router, templates_router
 from app.config import Settings, get_settings
+from app.consent.router import consent_router
 from app.core.audit import audit_router
 from app.core.db import create_async_db_engine, create_session_factory
 from app.core.jobs import jobs_router
@@ -145,6 +146,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(knowledge_router, prefix=resolved.api_v1_prefix)
     application.include_router(jobs_router, prefix=resolved.api_v1_prefix)
     application.include_router(ai_health_router, prefix=resolved.api_v1_prefix)
+    application.include_router(consent_router, prefix=resolved.api_v1_prefix)
 
     @application.get("/health", tags=["system"])
     @application.get(f"{resolved.api_v1_prefix}/health", tags=["system"])
