@@ -43,7 +43,7 @@ def test_console_email_sink_writes_outbox_jsonl_and_blocks_production(tmp_path: 
     prod_settings = Settings(
         app_env="production",
         secret_key="b" * 32,
-        data_encryption_key="0123456789abcdef" * 4,
+        data_encryption_key="c" * 64,
         email_transport="console",
         email_console_outbox_path=str(outbox_file),
     )

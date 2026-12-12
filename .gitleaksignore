@@ -1,0 +1,3 @@
+# False-positive synthetic test key placeholders in PR #143 commit 292cbf05 (removed in follow-up commit)
+292cbf05d694fd1ef103997dc97787dd9d537952:apps/api/tests/unit/test_cnv035_outbox.py:generic-api-key:46
+292cbf05d694fd1ef103997dc97787dd9d537952:.github/workflows/e2e.yml:generic-api-key:28

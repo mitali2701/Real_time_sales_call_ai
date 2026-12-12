@@ -24,8 +24,6 @@ jobs:
       POSTGRES_PASSWORD: ci-e2e-pg-password
       POSTGRES_DB: convora
       APP_ENV: test
-      SECRET_KEY: e2e-compose-secret-key-minimum-32-characters
-      DATA_ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
       APP_BASE_URL: http://127.0.0.1:4173
       ALLOWED_ORIGINS: http://127.0.0.1:4173
       SESSION_COOKIE_SECURE: "false"
@@ -41,8 +39,12 @@ jobs:
       - name: Prepare Compose outbox directory & start PostgreSQL 16
         run: |
           set -euo pipefail
+          echo "SECRET_KEY=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          echo "DATA_ENCRYPTION_KEY=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
           mkdir -p /tmp/convora-e2e-outbox
           chmod 1777 /tmp/convora-e2e-outbox
+          touch /tmp/convora-e2e-outbox/outbox.jsonl
+          chmod 0666 /tmp/convora-e2e-outbox/outbox.jsonl
           docker compose -f infra/docker-compose.yml up -d db
           docker compose -f infra/docker-compose.yml build api
 
