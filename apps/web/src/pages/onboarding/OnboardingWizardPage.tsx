@@ -520,7 +520,7 @@ export function OnboardingWizardPage() {
               }`}
             >
               <div className="flex items-center justify-between gap-2 text-xs font-semibold">
-                <span className={isCurrent ? "text-indigo-700" : "text-slate-500"}>
+                <span className={isCurrent ? "text-indigo-700" : "text-slate-600"}>
                   Step {index + 1}
                 </span>
                 {isDone ? (
@@ -530,7 +530,7 @@ export function OnboardingWizardPage() {
                 )}
               </div>
               <span className="mt-1 text-sm font-semibold text-slate-900">{step.title}</span>
-              <span className="text-[11px] text-slate-500">{step.summary}</span>
+              <span className="text-[11px] text-slate-600">{step.summary}</span>
             </button>
           );
         })}

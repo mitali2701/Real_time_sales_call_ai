@@ -10,7 +10,7 @@ interface AuthLayoutProps {
 
 export function AuthLayout({ title, subtitle, children, footer }: AuthLayoutProps) {
   return (
-    <div className="flex min-h-screen flex-col justify-center bg-slate-50 px-4 py-12 sm:px-6 lg:px-8">
+    <main className="flex min-h-screen flex-col justify-center bg-slate-50 px-4 py-12 sm:px-6 lg:px-8">
       <div className="mx-auto w-full max-w-md">
         <div className="text-center">
           <Link to="/login" className="inline-flex items-center gap-2.5">
@@ -19,7 +19,7 @@ export function AuthLayout({ title, subtitle, children, footer }: AuthLayoutProp
             </span>
             <span className="text-xl font-bold tracking-tight text-slate-900">CONVORA AI</span>
           </Link>
-          <p className="mt-1 text-xs font-medium text-slate-500">
+          <p className="mt-1 text-xs font-medium text-slate-600">
             Every Conversation. Smarter Decisions.
           </p>
         </div>
@@ -32,6 +32,6 @@ export function AuthLayout({ title, subtitle, children, footer }: AuthLayoutProp
 
         {footer ? <div className="mt-6 text-center text-sm text-slate-600">{footer}</div> : null}
       </div>
-    </div>
+    </main>
   );
 }

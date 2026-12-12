@@ -57,12 +57,15 @@ export function DemoStatusBanner({
     : "AI mode: Waking free-tier backend";
 
   return (
-    <div
-      role="status"
-      aria-live="polite"
+    <aside
+      aria-label="Environment status notice"
       className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-950"
     >
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
+      <div
+        role="status"
+        aria-live="polite"
+        className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2"
+      >
         <div className="flex flex-wrap items-center gap-2">
           {demoMode ? (
             <span>
@@ -78,6 +81,6 @@ export function DemoStatusBanner({
           </span>
         ) : null}
       </div>
-    </div>
+    </aside>
   );
 }
