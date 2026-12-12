@@ -43,6 +43,8 @@ class Settings(BaseSettings):
     email_reset_ttl_minutes: int = 15
     invitation_ttl_hours: int = 168
     data_encryption_key: str = ""
+    data_encryption_key_id: str = "dek-v1"
+    data_encryption_previous_keys: str = ""
     mfa_issuer: str = "CONVORA AI"
     mfa_step_up_ttl_seconds: int = 300
     rate_limit_mfa_limit: int = 5
@@ -145,9 +147,7 @@ class Settings(BaseSettings):
         """Enforce Secure cookies outside local/test; fail closed if disabled."""
         if not self.is_local_or_test:
             if self.session_cookie_secure is False:
-                raise ValueError(
-                    "Session cookies must be Secure outside local/test environments."
-                )
+                raise ValueError("Session cookies must be Secure outside local/test environments.")
             return True
         if self.session_cookie_secure is not None:
             return self.session_cookie_secure
@@ -183,10 +183,23 @@ class Settings(BaseSettings):
         """Return envelope encryption key, rejecting missing/short keys outside local/test."""
         cleaned = self.data_encryption_key.strip()
         if not self.is_local_or_test and len(cleaned) < 32:
-            raise ValueError(
-                "DATA_ENCRYPTION_KEY (>= 32 chars) is required outside local/test."
-            )
+            raise ValueError("DATA_ENCRYPTION_KEY (>= 32 chars) is required outside local/test.")
         return cleaned or self.validated_secret_key
+
+    @property
+    def parsed_previous_data_encryption_keys(self) -> tuple[str, ...]:
+        """Return validated retired DEK materials accepted during key rotation windows."""
+        keys: list[str] = []
+        for entry in self.data_encryption_previous_keys.split(","):
+            cleaned = entry.strip()
+            if not cleaned:
+                continue
+            if len(cleaned) < 32:
+                raise ValueError(
+                    "Each DATA_ENCRYPTION_PREVIOUS_KEYS entry must be at least 32 characters."
+                )
+            keys.append(cleaned)
+        return tuple(keys)
 
     def model_post_init(self, __context: Any) -> None:
         """Populate an ephemeral signing secret for unconfigured local/test runs."""
