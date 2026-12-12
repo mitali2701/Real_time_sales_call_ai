@@ -75,6 +75,11 @@ export function AppShell() {
       visible: hasPermission(user?.role, "support:read"),
     },
     {
+      to: "/assistant",
+      label: "AI Assistant",
+      visible: hasPermission(user?.role, "assistant:use"),
+    },
+    {
       to: "/settings/audit",
       label: "Audit Logs",
       visible: hasPermission(user?.role, "audit:read"),

@@ -2,6 +2,8 @@ import { clearCsrfToken, setCsrfToken } from "../lib/csrf";
 import { apiRequest } from "./client";
 import type {
   AnalyticsSummaryOut,
+  AssistantAskIn,
+  AssistantAskOut,
   AuditPageOut,
   AuditResult,
   BranchCreateIn,
@@ -672,6 +674,14 @@ export async function updateTicket(
     body: payload,
   });
 }
+
+export async function askAssistant(payload: AssistantAskIn): Promise<AssistantAskOut> {
+  return apiRequest<AssistantAskOut>("/assistant/ask", {
+    method: "POST",
+    body: payload,
+  });
+}
+
 
 
 

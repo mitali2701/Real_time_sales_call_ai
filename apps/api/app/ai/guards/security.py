@@ -32,14 +32,18 @@ ALLOWED_AI_TOOLS: frozenset[str] = frozenset(
 
 _ZERO_WIDTH_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060\ufeff]")
 _HTML_TAG_OR_HANDLER_RE = re.compile(
-    r"<\s*/?\s*(?:script|iframe|object|embed|svg|img|style|link|meta)\b[^>]*>"
-    r"|on[a-z]{2,16}\s*="
-    r"|javascript\s*:",
+    r"</?[ \t]{0,4}(?:script|iframe|object|embed|svg|img|style|link|meta)\b[^<>]*>"
+    r"|on[a-z]{2,16}[ \t]{0,4}="
+    r"|javascript[ \t]{0,4}:",
     re.IGNORECASE,
 )
 _SHELL_OR_SQL_EXEC_RE = re.compile(
-    r"(?:;\s*(?:DROP|DELETE|TRUNCATE|ALTER|INSERT|UPDATE)\s+(?:TABLE|FROM|INTO)"
-    r"|\$\([^)]+\)|`[^`]+`)",
+    r"(?:;[ \t]{0,4}(?:DROP|DELETE|TRUNCATE|ALTER|INSERT|UPDATE)[ \t]{1,4}(?:TABLE|FROM|INTO)"
+    r"|\$\([^$)\n]+\)|`[^`\n]+`)",
+    re.IGNORECASE,
+)
+_UNTRUSTED_TAG_RE = re.compile(
+    r"</?[ \t]{0,4}UNTRUSTED_(?:DATA|TRANSCRIPT|KNOWLEDGE)\b[^<>]*>",
     re.IGNORECASE,
 )
 
@@ -150,12 +154,7 @@ def mask_sensitive_text(
 def strip_zero_width_and_escape_delimiters(text: str) -> str:
     """Strip invisible Unicode characters & neutralize any embedded untrusted-block closing tags."""
     stripped = _ZERO_WIDTH_RE.sub("", text)
-    return re.sub(
-        r"(</?\s*UNTRUSTED_(?:DATA|TRANSCRIPT|KNOWLEDGE)[^>]*>)",
-        r"[ESCAPED_TAG]",
-        stripped,
-        flags=re.IGNORECASE,
-    )
+    return _UNTRUSTED_TAG_RE.sub("[ESCAPED_TAG]", stripped)
 
 
 def detect_prompt_injection(text: str) -> list[str]:
