@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import logging
+import os
 from dataclasses import dataclass, field
 from datetime import datetime
+from pathlib import Path
 from typing import Protocol
 from urllib.parse import urlparse
 
@@ -88,6 +91,20 @@ class ConsoleEmailSink:
     outbox: list[OutboundVerificationEmail] = field(default_factory=list)
     reset_outbox: list[OutboundPasswordResetEmail] = field(default_factory=list)
     invitation_outbox: list[OutboundInvitationEmail] = field(default_factory=list)
+    outbox_path: str = ""
+
+    def _append_outbox_file(self, record: dict[str, str]) -> None:
+        cleaned = self.outbox_path.strip()
+        if not cleaned:
+            return
+        target = Path(cleaned)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        line = json.dumps(record, separators=(",", ":")) + "\n"
+        fd = os.open(str(target), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        try:
+            os.write(fd, line.encode("utf-8"))
+        finally:
+            os.close(fd)
 
     async def send_verification_email(
         self,
@@ -103,6 +120,14 @@ class ConsoleEmailSink:
                 verification_url=verification_url,
                 expires_at=expires_at,
             )
+        )
+        self._append_outbox_file(
+            {
+                "kind": "verify_email",
+                "to_email": to_email,
+                "url": verification_url,
+                "expires_at": expires_at.isoformat(),
+            }
         )
         logger.info("Verification message recorded by development console email sink.")
 
@@ -120,6 +145,14 @@ class ConsoleEmailSink:
                 reset_url=reset_url,
                 expires_at=expires_at,
             )
+        )
+        self._append_outbox_file(
+            {
+                "kind": "reset_password",
+                "to_email": to_email,
+                "url": reset_url,
+                "expires_at": expires_at.isoformat(),
+            }
         )
         logger.info("Password reset message recorded by development console email sink.")
 
@@ -141,6 +174,14 @@ class ConsoleEmailSink:
                 invitation_url=invitation_url,
                 expires_at=expires_at,
             )
+        )
+        self._append_outbox_file(
+            {
+                "kind": "invitation",
+                "to_email": to_email,
+                "url": invitation_url,
+                "expires_at": expires_at.isoformat(),
+            }
         )
         logger.info("Invitation message recorded by development console email sink.")
 
@@ -263,5 +304,5 @@ def build_email_sender(settings: Settings) -> EmailSender:
             raise EmailDeliveryError(
                 "Console email sink cannot be used outside local/test environments."
             )
-        return ConsoleEmailSink()
+        return ConsoleEmailSink(outbox_path=settings.email_console_outbox_path)
     raise EmailDeliveryError(f"Unsupported EMAIL_TRANSPORT '{settings.email_transport}'.")

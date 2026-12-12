@@ -160,6 +160,9 @@ export function ConversationDetailPage() {
       queryClient.invalidateQueries({
         queryKey: ["org", orgId, "conversations", conversationId, "speakers"],
       }),
+      queryClient.invalidateQueries({
+        queryKey: ["conversations", orgId, conversationId, "suggestions"],
+      }),
     ]);
   }, [queryClient, orgId, conversationId]);
 

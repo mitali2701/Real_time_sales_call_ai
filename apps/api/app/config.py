@@ -35,6 +35,7 @@ class Settings(BaseSettings):
     session_absolute_hours: int = 12
     session_cookie_secure: bool | None = None
     email_transport: str = "console"
+    email_console_outbox_path: str = ""
     email_api_url: str = ""
     email_api_key: str = ""
     email_from: str = "noreply@convora.example"
