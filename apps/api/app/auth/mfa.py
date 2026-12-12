@@ -8,6 +8,7 @@ import hmac
 import os
 import secrets
 import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
@@ -119,8 +120,9 @@ def decrypt_totp_secret(
     *,
     user_id: uuid.UUID,
     key_material: str,
+    previous_keys: Iterable[str] | None = None,
 ) -> str:
-    """Decrypt a stored AES-256-GCM TOTP envelope bound to `user_id`."""
+    """Decrypt a stored AES-256-GCM TOTP envelope bound to `user_id`, supporting rotated keys."""
     parts = ciphertext.split(":", 2)
     if len(parts) != 3 or parts[0] != _CIPHER_VERSION:
         raise MfaCryptoError("Unsupported TOTP ciphertext envelope format.")
@@ -132,13 +134,79 @@ def decrypt_totp_secret(
     if len(raw) < 28:
         raise MfaCryptoError("Truncated TOTP ciphertext payload.")
     nonce, ct_bytes = raw[:12], raw[12:]
-    aes_key = _derive_aes_key(key_material)
     aad = f"mfa:{user_id}:{key_id}".encode()
-    try:
-        plain = AESGCM(aes_key).decrypt(nonce, ct_bytes, aad)
-    except InvalidTag as exc:
-        raise MfaCryptoError("TOTP ciphertext failed authentication check.") from exc
-    return plain.decode("utf-8")
+
+    candidates: list[str] = [key_material]
+    if previous_keys is not None:
+        candidates.extend(k for k in previous_keys if k and k != key_material)
+
+    for candidate in candidates:
+        aes_key = _derive_aes_key(candidate)
+        try:
+            plain = AESGCM(aes_key).decrypt(nonce, ct_bytes, aad)
+            return plain.decode("utf-8")
+        except InvalidTag:
+            continue
+    raise MfaCryptoError("TOTP ciphertext failed authentication check.")
+
+
+def reencrypt_totp_secret(
+    ciphertext: str,
+    *,
+    user_id: uuid.UUID,
+    current_key_material: str,
+    current_key_id: str,
+    previous_keys: Iterable[str] | None = None,
+) -> tuple[str, bool]:
+    """Re-encrypt an existing TOTP secret onto `current_key_id` when encrypted by an older key."""
+    parts = ciphertext.split(":", 2)
+    if len(parts) == 3 and parts[0] == _CIPHER_VERSION and parts[1] == current_key_id:
+        # Verify ciphertext already authenticates against the current primary key.
+        _ = decrypt_totp_secret(
+            ciphertext,
+            user_id=user_id,
+            key_material=current_key_material,
+        )
+        return ciphertext, False
+
+    plain = decrypt_totp_secret(
+        ciphertext,
+        user_id=user_id,
+        key_material=current_key_material,
+        previous_keys=previous_keys,
+    )
+    rotated = encrypt_totp_secret(
+        plain,
+        user_id=user_id,
+        key_material=current_key_material,
+        key_id=current_key_id,
+    )
+    return rotated, True
+
+
+async def rotate_mfa_ciphertexts(
+    session: AsyncSession,
+    *,
+    settings: Settings,
+) -> int:
+    """Re-encrypt stored MFA credentials onto settings.data_encryption_key_id."""
+    rows = (await session.execute(select(MfaCredential))).scalars().all()
+    rotated_count = 0
+    for cred in rows:
+        new_ct, changed = reencrypt_totp_secret(
+            cred.secret_ciphertext,
+            user_id=cred.user_id,
+            current_key_material=settings.validated_data_encryption_key,
+            current_key_id=settings.data_encryption_key_id,
+            previous_keys=settings.parsed_previous_data_encryption_keys,
+        )
+        if changed:
+            cred.secret_ciphertext = new_ct
+            cred.key_id = settings.data_encryption_key_id
+            rotated_count += 1
+    if rotated_count:
+        await session.flush()
+    return rotated_count
 
 
 def normalize_recovery_code(raw_code: str) -> str:
@@ -546,7 +614,7 @@ class MfaService:
                 problem_type="mfa-already-enabled",
             )
         raw_secret = pyotp.random_base32()
-        key_id = "dek-v1"
+        key_id = self._settings.data_encryption_key_id
         ciphertext = encrypt_totp_secret(
             raw_secret,
             user_id=auth.user.id,
@@ -611,6 +679,7 @@ class MfaService:
             cred.secret_ciphertext,
             user_id=auth.user.id,
             key_material=self._settings.validated_data_encryption_key,
+            previous_keys=self._settings.parsed_previous_data_encryption_keys,
         )
         step = _matching_totp_step(secret, code, now=now)
         if step is None:
@@ -675,6 +744,7 @@ class MfaService:
             cred.secret_ciphertext,
             user_id=user_id,
             key_material=self._settings.validated_data_encryption_key,
+            previous_keys=self._settings.parsed_previous_data_encryption_keys,
         )
         step = _matching_totp_step(secret, code, now=now)
         if step is not None:
