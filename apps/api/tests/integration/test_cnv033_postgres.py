@@ -98,7 +98,12 @@ def test_cnv033_postgres_rls_isolates_crm_tables() -> None:
                     entity_type="lead",
                     entity_id=lead.id,
                 )
-                await session.commit()
+                await repo.commit()
+
+            async with tenant_session_scope(app_factory, org_id=org_a) as session_a2:
+                repo_a2 = SqlCrmRepository(session_a2)
+                assert await repo_a2.get_customer(org_id=org_a, customer_id=cust.id) is not None
+                assert await repo_a2.get_lead(org_id=org_a, lead_id=lead.id) is not None
 
             async with tenant_session_scope(app_factory, org_id=org_b) as session:
                 repo_b = SqlCrmRepository(session)

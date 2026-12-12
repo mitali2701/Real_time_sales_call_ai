@@ -11,6 +11,8 @@ RUN addgroup --system convora && adduser --system --ingroup convora convora
 COPY requirements.lock ./
 RUN pip install --upgrade pip && pip install -r requirements.lock
 
+COPY alembic.ini ./
+COPY alembic ./alembic
 COPY app ./app
 
 RUN chown -R convora:convora /app
