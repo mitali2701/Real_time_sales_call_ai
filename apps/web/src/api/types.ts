@@ -954,5 +954,48 @@ export interface ConfirmTicketPayload {
   assigned_to?: string | null;
 }
 
+export interface AssistantAskIn {
+  question: string;
+  conversation_id?: string | null;
+  branch_id?: string | null;
+  kind?: KnowledgeKind | null;
+}
+
+export interface AssistantSourceOut {
+  id: string;
+  source_type: "knowledge" | "product";
+  title: string;
+  section: string | null;
+  snippet: string;
+  signal_score: number;
+}
+
+export interface EscalationTicketDraftOut {
+  subject: string;
+  description: string;
+  priority: TicketPriority;
+  escalation_reason: EscalationReason;
+  source: "assistant";
+  conversation_id: string | null;
+}
+
+export interface AssistantAskOut {
+  text: string;
+  citations: string[];
+  sources: AssistantSourceOut[];
+  confidence: number;
+  refused: boolean;
+  escalation_recommended: boolean;
+  escalation_draft: EscalationTicketDraftOut;
+  provenance: {
+    model: string;
+    digest: string;
+    tier: string;
+    latency_ms: number;
+  };
+  injection_flagged: boolean;
+}
+
+
 
 
