@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
+import logging
 import math
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -20,6 +21,8 @@ from app.auth.security import extract_client_ip
 from app.config import Settings
 from app.deps import get_app_settings, get_db_session
 from app.errors import ProblemError
+
+logger = logging.getLogger("convora.rate_limit")
 
 
 class RateLimitUnavailableError(ProblemError):
@@ -612,6 +615,12 @@ class RateLimitService:
             )
             decision = await self._backend.consume_quota(bucket_key=key, policy=policy, now=now)
             if not decision.allowed:
+                logger.warning(
+                    "rate_limit.exceeded policy=%s dimension=%s retry_after=%s",
+                    policy_name,
+                    dimension,
+                    decision.retry_after,
+                )
                 raise ProblemError(
                     status=429,
                     title="Too many requests",
@@ -642,6 +651,11 @@ class RateLimitService:
             now=now,
         )
         if lockout is not None and not lockout.allowed:
+            logger.warning(
+                "rate_limit.exceeded policy=%s dimension=account retry_after=%s",
+                acct_policy.name,
+                lockout.retry_after,
+            )
             raise ProblemError(
                 status=429,
                 title="Too many requests",
