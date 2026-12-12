@@ -22,6 +22,7 @@ import { RegisterPage } from "./pages/RegisterPage";
 import { ResetPasswordPage } from "./pages/ResetPasswordPage";
 import { SecurityPage } from "./pages/SecurityPage";
 import { TeamSettingsPage } from "./pages/TeamSettingsPage";
+import { TicketsPage } from "./pages/tickets/TicketsPage";
 import { VerifyEmailPage } from "./pages/VerifyEmailPage";
 
 export function AppRoutes() {
@@ -60,6 +61,9 @@ export function AppRoutes() {
           </Route>
           <Route element={<RequirePermission permission="crm:read" />}>
             <Route path="/crm" element={<CrmPage />} />
+          </Route>
+          <Route element={<RequirePermission permission="support:read" />}>
+            <Route path="/tickets" element={<TicketsPage />} />
           </Route>
           <Route element={<RequirePermission permission="audit:read" />}>
             <Route path="/settings/audit" element={<AuditLogsPage />} />

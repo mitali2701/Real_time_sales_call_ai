@@ -71,6 +71,7 @@ TENANT_TABLE_CATALOGUE: tuple[TenantTableSpec, ...] = (
     TenantTableSpec(table_name="follow_up_tasks"),
     TenantTableSpec(table_name="tags"),
     TenantTableSpec(table_name="taggings"),
+    TenantTableSpec(table_name="support_tickets"),
 )
 
 TENANT_TABLE_NAMES: frozenset[str] = frozenset(spec.table_name for spec in TENANT_TABLE_CATALOGUE)

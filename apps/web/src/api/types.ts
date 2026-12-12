@@ -895,4 +895,64 @@ export interface SalesCopilotOut {
   lead_draft: LeadDraftOut;
 }
 
+export type TicketStatus = "draft" | "open" | "in_progress" | "resolved" | "closed";
+export type TicketPriority = "low" | "normal" | "high" | "urgent";
+export type TicketSource = "manual" | "assistant" | "conversation_handoff";
+export type EscalationReason =
+  | "customer_request"
+  | "low_confidence"
+  | "policy_question"
+  | "pricing_question"
+  | "complaint"
+  | "technical_issue"
+  | "other";
+
+export interface SupportTicketOut {
+  id: string;
+  org_id: string;
+  subject: string;
+  description: string;
+  status: TicketStatus;
+  priority: TicketPriority;
+  escalation_reason: string;
+  source: TicketSource;
+  assigned_to: string | null;
+  customer_id: string | null;
+  conversation_id: string | null;
+  created_by: string | null;
+  confirmed_by: string | null;
+  confirmed_at: string | null;
+  resolved_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateTicketPayload {
+  subject: string;
+  description?: string;
+  priority?: TicketPriority;
+  escalation_reason?: EscalationReason;
+  source?: TicketSource;
+  assigned_to?: string | null;
+  customer_id?: string | null;
+  conversation_id?: string | null;
+}
+
+export interface UpdateTicketPayload {
+  subject?: string;
+  description?: string;
+  status?: "open" | "in_progress" | "resolved" | "closed";
+  priority?: TicketPriority;
+  escalation_reason?: EscalationReason;
+  assigned_to?: string | null;
+}
+
+export interface ConfirmTicketPayload {
+  subject?: string;
+  description?: string;
+  priority?: TicketPriority;
+  assigned_to?: string | null;
+}
+
+
 
