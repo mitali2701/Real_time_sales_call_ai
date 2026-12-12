@@ -8,18 +8,18 @@
 | Metric | Value |
 |---|---|
 | **Current Project Phase** | Phase 0 — Repository Audit, Foundation & Tracking Setup |
-| **Current Milestone** | M0 Foundation |
-| **Git Branch / Latest Commit** | `docs/convora-project-foundation` (`7ccfd13`) |
+| **Current Milestone** | M6 Release 0.1.0 |
+| **Git Branch / Latest Commit** | `feature/CNV-046-docs-release` (`2bd17c3`) |
 | **Total Planned Tasks** | 48 |
-| **Completed Tasks** | 0 |
+| **Completed Tasks** | 45 |
 | **In-Progress Tasks** | 0 |
 | **Blocked Tasks** | 0 |
-| **Not-Started Tasks** | 48 |
-| **Completion Percentage** | 0.0% (0/48) |
-| **Latest Completed Task** | None yet (repository baseline & planning stage) |
+| **Not-Started Tasks** | 3 |
+| **Completion Percentage** | 93.8% (45/48) |
+| **Latest Completed Task** | #81 — [CNV-045] Bug burn-down and accessibility pass |
 | **Current Blocker** | Baseline prototype import defect (`CNV-003` — `codebase/app.py` fails with `ModuleNotFoundError` on missing `stt`/`utils`/`nlp` packages); GitHub CLI token requires `project` scope (`gh auth refresh -s project,read:project`) for automated Project v2 Board API setup. |
-| **Next Recommended Task** | #1 — [CNV-001] Resolve repository baseline |
-| **Last Updated** | 2026-12-05 14:20 UTC |
+| **Next Recommended Task** | #83 — [CNV-046] Documentation and release notes |
+| **Last Updated** | 2026-12-12 17:53 UTC |
 
 ---
 
@@ -27,13 +27,13 @@
 
 | Milestone | Total Issues | Closed | Open | Completion |
 |---|---:|---:|---:|---:|
-| M0 Foundation | 8 | 0 | 8 | 0.0% |
-| M1 Identity and Tenancy | 7 | 0 | 7 | 0.0% |
-| M2 Configuration and Knowledge | 7 | 0 | 7 | 0.0% |
-| M3 AI and Speech | 8 | 0 | 8 | 0.0% |
-| M4 UI and CRM | 5 | 0 | 5 | 0.0% |
-| M5 Workflows and Security | 7 | 0 | 7 | 0.0% |
-| M6 Release 0.1.0 | 6 | 0 | 6 | 0.0% |
+| M0 Foundation | 8 | 8 | 0 | 100.0% |
+| M1 Identity and Tenancy | 7 | 7 | 0 | 100.0% |
+| M2 Configuration and Knowledge | 7 | 7 | 0 | 100.0% |
+| M3 AI and Speech | 8 | 8 | 0 | 100.0% |
+| M4 UI and CRM | 5 | 5 | 0 | 100.0% |
+| M5 Workflows and Security | 7 | 7 | 0 | 100.0% |
+| M6 Release 0.1.0 | 6 | 3 | 3 | 50.0% |
 
 ---
 
