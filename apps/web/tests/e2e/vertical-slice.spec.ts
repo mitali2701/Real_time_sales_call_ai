@@ -1,7 +1,21 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { expect, test } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Page } from "@playwright/test";
+
+async function expectAxeClean(page: Page, contextLabel: string): Promise<void> {
+  const results = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  const blocking = results.violations.filter(
+    (v) => v.impact === "serious" || v.impact === "critical",
+  );
+  expect(
+    blocking,
+    `Axe serious/critical violations on ${contextLabel}: ${JSON.stringify(blocking, null, 2)}`,
+  ).toEqual([]);
+}
 
 function makeSyntheticWavBuffer(): Buffer {
   // Synthetic 16 kHz mono 16-bit PCM silence WAV — zero real human voice/audio
@@ -68,8 +82,9 @@ test.describe("CONVORA AI Vertical Slice E2E (CNV-035 / AC-18)", () => {
     const outboxFile =
       process.env.E2E_OUTBOX_FILE ?? path.join(os.tmpdir(), "convora-e2e-outbox.jsonl");
 
-    // 1. Register new organization & owner
+    // 1. Register new organization & owner (+ F-08 Axe scan on /register)
     await page.goto("/register");
+    await expectAxeClean(page, "/register");
     await page.getByLabel("Organization name").fill(orgName);
     await page.getByLabel("Work email").fill(email);
     await page.getByLabel("Password", { exact: true }).fill(password);
@@ -87,9 +102,10 @@ test.describe("CONVORA AI Vertical Slice E2E (CNV-035 / AC-18)", () => {
     await page.goto(verifyPath);
     await expect(page.getByText("Email verified", { exact: true })).toBeVisible();
 
-    // 3. Sign in & confirm initial honest zero-count Dashboard
+    // 3. Sign in & confirm initial honest zero-count Dashboard (+ F-08 / F-10)
     await page.getByRole("link", { name: "Continue to sign in" }).click();
     await expect(page).toHaveURL(/\/login$/);
+    await expectAxeClean(page, "/login");
     await page.getByLabel("Work email").fill(email);
     await page.getByLabel("Password").fill(password);
     await page.getByRole("button", { name: "Sign in" }).click();
@@ -97,23 +113,35 @@ test.describe("CONVORA AI Vertical Slice E2E (CNV-035 / AC-18)", () => {
     await expect(page.getByTestId("count-conversations")).toHaveText("0");
     await expect(page.getByTestId("count-leads")).toHaveText("0");
     await expect(page.getByText("No data yet", { exact: true })).toBeVisible();
+    // F-10: Disabled 'Not yet available' roadmap items are visible and non-interactive
+    await expect(page.getByText("Not yet available").first()).toBeVisible();
+    await expectAxeClean(page, "/dashboard");
 
-    // 4. Onboarding Wizard — configure Organization & Industry Template step
+    // 4. Onboarding Wizard — keyboard-accessible flow & template save (F-08, F-09)
     await page.getByRole("link", { name: "Onboarding Wizard" }).click();
     await expect(page).toHaveURL(/\/onboarding$/);
     await expect(
       page.getByRole("heading", { name: "Organization Onboarding Wizard" }),
     ).toBeVisible();
+    await expectAxeClean(page, "/onboarding");
     const wizOrgInput = page.getByLabel("Company / Organization Name (2–120 chars)");
+    await wizOrgInput.focus();
     await wizOrgInput.fill(orgName);
+    // F-09: Tab through onboarding controls and trigger Save & Continue via keyboard
+    await page.keyboard.press("Tab");
+    const focusedTag = await page.evaluate(() => document.activeElement?.tagName ?? "");
+    expect(["SELECT", "INPUT", "BUTTON"]).toContain(focusedTag);
     await page.getByLabel("Industry Template").selectOption("car_showroom");
-    await page.getByRole("button", { name: "Save & Continue" }).click();
+    const saveContinueBtn = page.getByRole("button", { name: "Save & Continue" });
+    await saveContinueBtn.focus();
+    await page.keyboard.press("Enter");
     await expect(page.getByText("Progress saved", { exact: true })).toBeVisible();
     await expect(page.getByText(/1 \/ 7 completed/)).toBeVisible();
 
     // 5. Add Product in Catalogue using the applied Car Showroom template schema
     await page.getByRole("link", { name: "Products & Offers" }).click();
     await expect(page).toHaveURL(/\/products$/);
+    await expectAxeClean(page, "/products");
     await page.getByLabel("SKU (unique per org)").fill("SUV-100");
     await page.getByLabel("Product / service name").fill("E2E Cruiser SUV");
     await page.getByLabel("Price", { exact: true }).fill("25000.00");
@@ -131,6 +159,7 @@ test.describe("CONVORA AI Vertical Slice E2E (CNV-035 / AC-18)", () => {
     // 6. Upload Knowledge Base document
     await page.getByRole("link", { name: "Knowledge Base" }).click();
     await expect(page).toHaveURL(/\/knowledge$/);
+    await expectAxeClean(page, "/knowledge");
     await page.getByLabel("Knowledge document file").setInputFiles({
       name: "warranty.txt",
       mimeType: "text/plain",
@@ -155,6 +184,7 @@ test.describe("CONVORA AI Vertical Slice E2E (CNV-035 / AC-18)", () => {
 
     await expect(page).toHaveURL(/\/conversations\/[0-9a-f-]+$/i);
     await expect(page.getByRole("heading", { name: "E2E Discovery Call" })).toBeVisible();
+    await expectAxeClean(page, "/conversations/:id");
     // Consent gate blocks audio upload before explicit consent
     await expect(page.getByLabel("Audio file")).toBeDisabled();
     await page.getByRole("button", { name: "Grant Consent" }).click();
@@ -189,6 +219,7 @@ test.describe("CONVORA AI Vertical Slice E2E (CNV-035 / AC-18)", () => {
     await copilotSection.getByRole("link", { name: "View in CRM" }).click();
     await expect(page).toHaveURL(/\/crm$/);
     await expect(page.getByText(/E2E Buyer · Score/)).toBeVisible();
+    await expectAxeClean(page, "/crm");
 
     // 9. Verify Dashboard Overview reflects real SQL database counts (1 conversation, 1 lead)
     await page.getByRole("link", { name: "Dashboard" }).click();

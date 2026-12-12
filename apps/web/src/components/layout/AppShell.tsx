@@ -14,7 +14,7 @@ interface NavItem {
   visible: boolean;
 }
 
-const UPCOMING_MODULES: readonly string[] = [];
+const UPCOMING_MODULES = ["Cloud Dialer & SIP", "Email & Calendar Sync"] as const;
 
 export function AppShell() {
   const { user, logout, logoutAll, switchOrganization } = useAuth();
@@ -227,7 +227,7 @@ export function AppShell() {
           } w-full shrink-0 lg:block lg:w-64`}
         >
           <div className="space-y-6 rounded-xl border border-slate-200 bg-white p-4">
-            <nav className="space-y-1">
+            <nav aria-label="Primary navigation" className="space-y-1">
               {navItems
                 .filter((item) => item.visible)
                 .map((item) => (
@@ -251,7 +251,7 @@ export function AppShell() {
                   <div
                     key={mod}
                     aria-disabled="true"
-                    className="flex items-center justify-between rounded-lg px-3 py-2 text-sm text-slate-400"
+                    className="flex items-center justify-between rounded-lg px-3 py-2 text-sm text-slate-600"
                   >
                     <span>{mod}</span>
                     <Badge tone="muted">Not yet available</Badge>

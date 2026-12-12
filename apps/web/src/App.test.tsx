@@ -1965,4 +1965,61 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
       expect(deletedDocId).toBe("doc-kb-1");
     });
   });
+
+  it("renders accessible landmarks and non-interactive 'Not yet available' roadmap controls (F-08 / F-10)", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/v1/me")) {
+        return jsonResponse({
+          user_id: "u-a11y",
+          email: "a11y@convora.ai",
+          active_org_id: "org-1",
+          role: "owner",
+          csrf_token: "csrf-a11y",
+          email_verified_at: "2026-01-01T00:00:00Z",
+          expires_at: "2026-01-08T00:00:00Z",
+        });
+      }
+      if (url.endsWith("/api/v1/orgs")) {
+        return jsonResponse([
+          {
+            id: "org-1",
+            name: "A11y Org",
+            industry: "car_showroom",
+            plan: "free",
+            status: "active",
+            role: "owner",
+            membership_status: "active",
+          },
+        ]);
+      }
+      if (url.endsWith("/api/v1/analytics/summary")) {
+        return jsonResponse({
+          conversations_count: 0,
+          leads_count: 0,
+          open_tickets_count: 0,
+          follow_up_tasks_count: 0,
+          leads_by_stage: {},
+          window_days: 30,
+          from_date: null,
+          to_date: null,
+          branch_id: null,
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    window.history.pushState({}, "", "/dashboard");
+    render(<App />);
+
+    await screen.findByRole("navigation", { name: "Primary navigation" });
+    expect(screen.getByRole("main")).toBeInTheDocument();
+    const unavailableLabels = await screen.findAllByText("Not yet available");
+    expect(unavailableLabels.length).toBeGreaterThanOrEqual(2);
+    for (const label of unavailableLabels) {
+      const row = label.closest("[aria-disabled='true']");
+      expect(row).not.toBeNull();
+      expect(row?.tagName).toBe("DIV");
+    }
+  });
 });
