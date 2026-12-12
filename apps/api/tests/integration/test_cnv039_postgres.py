@@ -54,14 +54,14 @@ def test_cnv039_postgres_metric_series_export_and_rls() -> None:
             )
             await conn.execute(
                 text(
-                    "INSERT INTO users (id, email, password_hash, full_name) VALUES "
-                    "(:u1, :e1, 'hash', 'Sales One'), (:u2, :e2, 'hash', 'Sales Two')"
+                    "INSERT INTO users (id, email, password_hash) VALUES "
+                    "(:u1, :e1, 'hash'), (:u2, :e2, 'hash')"
                 ),
                 {
                     "u1": sales_user,
                     "u2": other_user,
-                    "e1": f"u1-{sales_user}@example.com",
-                    "e2": f"u2-{other_user}@example.com",
+                    "e1": f"u1-{sales_user}@example.com".lower(),
+                    "e2": f"u2-{other_user}@example.com".lower(),
                 },
             )
 
