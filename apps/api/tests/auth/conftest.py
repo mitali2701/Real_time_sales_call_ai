@@ -115,6 +115,7 @@ from app.speech.diarization import (
 from app.speech.repository import ConversationSegmentRecord
 from app.speech.router import get_speech_repository
 from app.speech.transcriber import TranscribedSegment
+from app.support.repository import InMemorySupportRepository, get_support_repository
 
 
 @dataclass
@@ -2356,10 +2357,12 @@ class InMemoryConsentRepository:
         auth: InMemoryAuthRepository,
         setup: InMemorySetupRepository,
         knowledge: InMemoryKnowledgeRepository,
+        crm: InMemoryCrmRepository | None = None,
     ) -> None:
         self._auth = auth
         self._setup = setup
         self._knowledge = knowledge
+        self._crm = crm
         self.customers: dict[uuid.UUID, CustomerRecord] = {}
         self.conversations: dict[uuid.UUID, ConversationRecord] = {}
         self.consent_records: list[ConsentRecordItem] = []
@@ -2421,9 +2424,24 @@ class InMemoryConsentRepository:
         self, org_id: uuid.UUID, customer_id: uuid.UUID
     ) -> CustomerRecord | None:
         rec = self.customers.get(customer_id)
-        if rec is None or rec.org_id != org_id:
-            return None
-        return rec
+        if rec is not None and rec.org_id == org_id:
+            return rec
+        if self._crm is not None:
+            crm_rec = self._crm.customers.get(customer_id)
+            if crm_rec is not None and crm_rec.org_id == org_id:
+                return CustomerRecord(
+                    id=crm_rec.id,
+                    org_id=crm_rec.org_id,
+                    full_name=crm_rec.full_name,
+                    email=crm_rec.email,
+                    phone=crm_rec.phone,
+                    source=crm_rec.source,
+                    owner_user_id=crm_rec.owner_user_id,
+                    preferences=crm_rec.preferences,
+                    created_at=crm_rec.created_at,
+                    updated_at=crm_rec.updated_at,
+                )
+        return None
 
     async def create_conversation(
         self,
@@ -2507,7 +2525,7 @@ class InMemoryConsentRepository:
             handoff_reason=reason.strip()[:500],
             updated_at=now,
         )
-        self.conversations[(org_id, conversation_id)] = updated
+        self.conversations[conversation_id] = updated
         return updated
 
     async def update_conversation_audio(
@@ -2918,6 +2936,7 @@ class AuthTestHarness:
     ai_usage_repo: InMemoryAiUsageRepository
     crm_repo: InMemoryCrmRepository
     analytics_repo: InMemoryAnalyticsRepository
+    support_repo: InMemorySupportRepository
     storage: LocalFileStorageBackend
 
     def new_client(self, *, cookies: dict[str, str] | None = None) -> TestClient:
@@ -2956,13 +2975,20 @@ def auth_harness(tmp_path: Path) -> AuthTestHarness:
     knowledge_repo = InMemoryKnowledgeRepository(repo)
     retrieval_repo = InMemoryRetrievalRepository(repo)
     setup_repo = InMemorySetupRepository(repo)
-    consent_repo = InMemoryConsentRepository(auth=repo, setup=setup_repo, knowledge=knowledge_repo)
+    crm_repo = InMemoryCrmRepository()
+    consent_repo = InMemoryConsentRepository(
+        auth=repo, setup=setup_repo, knowledge=knowledge_repo, crm=crm_repo
+    )
     speech_repo = InMemorySpeechRepository(repo)
     analysis_repo = InMemoryConversationAnalysisRepository(repo)
     participant_repo = InMemoryParticipantRepository(speech_repo)
     ai_usage_repo = InMemoryAiUsageRepository()
-    crm_repo = InMemoryCrmRepository()
-    analytics_repo = InMemoryAnalyticsRepository(consent_repo=consent_repo, crm_repo=crm_repo)
+    support_repo = InMemorySupportRepository()
+    analytics_repo = InMemoryAnalyticsRepository(
+        consent_repo=consent_repo,
+        crm_repo=crm_repo,
+        support_repo=support_repo,
+    )
     offline_adapter: LLMAdapter = _OfflineStubLLMAdapter()  # type: ignore[assignment]
     default_model_router = ModelRouter(
         settings=settings,
@@ -3000,6 +3026,7 @@ def auth_harness(tmp_path: Path) -> AuthTestHarness:
         getattr(app.state, "model_router", None) or default_model_router
     )
     app.dependency_overrides[get_crm_repository] = lambda: crm_repo
+    app.dependency_overrides[get_support_repository] = lambda: support_repo
     app.dependency_overrides[get_analytics_repository] = lambda: analytics_repo
     app.dependency_overrides[get_file_storage_backend] = lambda: storage
     app.dependency_overrides[get_rate_limit_backend] = lambda: rate_limits
@@ -3024,6 +3051,7 @@ def auth_harness(tmp_path: Path) -> AuthTestHarness:
         ai_usage_repo=ai_usage_repo,
         crm_repo=crm_repo,
         analytics_repo=analytics_repo,
+        support_repo=support_repo,
         storage=storage,
         rate_limits=rate_limits,
         email_sink=email_sink,

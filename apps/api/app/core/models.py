@@ -1876,3 +1876,91 @@ class Tagging(Base):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
+
+
+class SupportTicket(Base):
+    """Tenant-scoped support ticket with escalation reason and human handoff (CNV-036)."""
+
+    __tablename__ = "support_tickets"
+    __table_args__ = (
+        UniqueConstraint("org_id", "id", name="uq_support_tickets_org_id_id"),
+        ForeignKeyConstraint(
+            ["org_id", "customer_id"],
+            ["customers.org_id", "customers.id"],
+            ondelete="SET NULL",
+            name="fk_support_tickets_org_customer",
+        ),
+        ForeignKeyConstraint(
+            ["org_id", "conversation_id"],
+            ["conversations.org_id", "conversations.id"],
+            ondelete="SET NULL",
+            name="fk_support_tickets_org_conversation",
+        ),
+        CheckConstraint(
+            "status IN ('draft', 'open', 'in_progress', 'resolved', 'closed')",
+            name="support_tickets_status_valid",
+        ),
+        CheckConstraint(
+            "priority IN ('low', 'normal', 'high', 'urgent')",
+            name="support_tickets_priority_valid",
+        ),
+        CheckConstraint(
+            "source IN ('manual', 'assistant', 'conversation_handoff')",
+            name="support_tickets_source_valid",
+        ),
+        Index("ix_support_tickets_org_status", "org_id", "status", "created_at"),
+        Index("ix_support_tickets_org_assigned", "org_id", "assigned_to"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    subject: Mapped[str] = mapped_column(String(200), nullable=False)
+    description: Mapped[str] = mapped_column(
+        Text, nullable=False, default="", server_default=text("''")
+    )
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="open", server_default=text("'open'")
+    )
+    priority: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="normal", server_default=text("'normal'")
+    )
+    escalation_reason: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="other", server_default=text("'other'")
+    )
+    source: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="manual", server_default=text("'manual'")
+    )
+    assigned_to: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    customer_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    conversation_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    confirmed_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
