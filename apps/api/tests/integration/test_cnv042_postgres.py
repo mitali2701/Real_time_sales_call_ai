@@ -115,7 +115,7 @@ def test_cnv042_postgres_workflow_replay_idempotency_and_rls() -> None:
                 assert exe1 == 1 and rep1 == 0
                 assert exe2 == 0 and rep2 == 1
 
-                tasks, _ = await crm_repo.list_tasks(
+                tasks = await crm_repo.list_tasks(
                     org_id=org_a, assigned_to=None, status=None, limit=50, offset=0
                 )
                 assert len(tasks) == 1
