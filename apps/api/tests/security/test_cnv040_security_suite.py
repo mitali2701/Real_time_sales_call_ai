@@ -357,12 +357,19 @@ def test_s08_s09_dependency_and_secret_scan_gates_configured_and_repo_clean() ->
             )
 
 
-def test_s10_compose_binds_internal_ports_only_to_loopback() -> None:
-    """S-10: Local Compose never binds Postgres (5432) or internal model/API ports on 0.0.0.0."""
+def test_s10_compose_and_render_keep_internal_ports_private() -> None:
+    """S-10: Compose and Render never expose Postgres (5432) or Ollama (11434) publicly."""
     compose = (REPO_ROOT / "infra" / "docker-compose.yml").read_text(encoding="utf-8")
     assert '"127.0.0.1:5432:5432"' in compose
     assert '"127.0.0.1:8000:8000"' in compose
     assert '"0.0.0.0:' not in compose
+
+    render_yaml = (REPO_ROOT / "infra" / "render.yaml").read_text(encoding="utf-8")
+    assert "healthCheckPath: /ready" in render_yaml
+    assert "plan: free" in render_yaml
+    assert "type: pserv" not in render_yaml
+    assert ":5432" not in render_yaml
+    assert "sync: false" in render_yaml
 
 
 def test_s11_webhook_replay_and_idempotency_key_protection(auth_harness: AuthTestHarness) -> None:

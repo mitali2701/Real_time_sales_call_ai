@@ -1136,6 +1136,12 @@ export interface NotificationOut {
   created_at: string;
 }
 
+export interface ReadyStatusOut {
+  status: string;
+  database: string;
+  model_adapter: string;
+}
+
 
 
 

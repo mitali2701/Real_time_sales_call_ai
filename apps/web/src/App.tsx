@@ -3,6 +3,7 @@ import { useState } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { PublicOnlyRoute, RequireAuth, RequirePermission } from "./components/guards/RouteGuards";
 import { AppShell } from "./components/layout/AppShell";
+import { DemoStatusBanner } from "./components/layout/DemoStatusBanner";
 import { AuthProvider } from "./features/auth/AuthProvider";
 import { AcceptInvitePage } from "./pages/AcceptInvitePage";
 import { AnalyticsPage } from "./pages/analytics/AnalyticsPage";
@@ -107,6 +108,7 @@ export default function App() {
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <BrowserRouter>
+          <DemoStatusBanner />
           <AppRoutes />
         </BrowserRouter>
       </AuthProvider>
