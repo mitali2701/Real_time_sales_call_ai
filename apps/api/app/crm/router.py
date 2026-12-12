@@ -322,6 +322,7 @@ async def create_customer(
         target_id=created.id,
         diff={"source": created.source},
     )
+    await repo.commit()
     return _customer_out(created)
 
 
@@ -451,6 +452,7 @@ async def update_customer(
         target_id=updated.id,
         diff={"fields": sorted(fields.keys())},
     )
+    await repo.commit()
     return _customer_out(updated)
 
 
@@ -611,6 +613,7 @@ async def create_lead(
         target_id=created.id,
         diff={"stage": created.stage, "source": created.source},
     )
+    await repo.commit()
     return _lead_out(created, customer_name=customer.full_name)
 
 
@@ -698,6 +701,7 @@ async def update_lead(
         target_id=updated.id,
         diff={"fields": sorted(fields.keys())},
     )
+    await repo.commit()
     return _lead_out(updated, customer_name=customer.full_name if customer else None)
 
 
@@ -807,6 +811,7 @@ async def create_task(
         target_type="task",
         target_id=created.id,
     )
+    await repo.commit()
     return _task_out(created)
 
 
@@ -879,6 +884,7 @@ async def update_task(
         target_id=updated.id,
         diff={"fields": sorted(fields.keys())},
     )
+    await repo.commit()
     return _task_out(updated)
 
 
@@ -909,11 +915,11 @@ async def create_tag(
         expected_csrf_hash=auth.session.csrf_token_hash,
         settings=settings,
     )
-    return _tag_out(
-        await repo.create_tag(
-            org_id=_require_org_id(auth), name=payload.name, color=payload.color
-        )
+    created_tag = await repo.create_tag(
+        org_id=_require_org_id(auth), name=payload.name, color=payload.color
     )
+    await repo.commit()
+    return _tag_out(created_tag)
 
 
 @crm_router.post("/tags/attach", status_code=status.HTTP_204_NO_CONTENT)
@@ -936,3 +942,4 @@ async def attach_tag(
         entity_type=payload.entity_type,
         entity_id=payload.entity_id,
     )
+    await repo.commit()
