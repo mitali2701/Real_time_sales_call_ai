@@ -1,8 +1,15 @@
 # API Documentation (`docs/api/`)
 
-Interactive OpenAPI schema documentation for implemented endpoints is served at `/docs` and `/openapi.json`. Unimplemented blueprint endpoints (e.g. audio upload and AI inference routes) are **not** active until their respective M2/M3 issues land.
+Interactive OpenAPI schema documentation for implemented endpoints is served at `/docs` and `/openapi.json`.
 
 ---
+
+## System & Readiness Endpoints (`CNV-001`, `CNV-043`, `CNV-044`)
+
+| Method | Path (Alias) | Auth / Guards | Success | Notes |
+|---|---|---|---|---|
+| `GET` | `/health` (`/api/v1/health`) | Public | `200` | Liveness probe returning `service`, `version`, and `environment`. |
+| `GET` | `/ready` (`/api/v1/ready`) | Public | `200` / `503` | Verifies PostgreSQL `SELECT 1` (`503` if unconfigured/unavailable) and probes LLM adapter (`ollama_primary`, `ollama_secondary`, or `deterministic_fallback`). |
 
 ## Implemented Authentication Endpoints (`CNV-009` + `CNV-010`)
 
@@ -188,8 +195,62 @@ Provider-neutral [`LLMAdapter`](../../apps/api/app/ai/adapters/base.py) protocol
 | `GET` | `/api/v1/conversations/{conversation_id}/speakers` | `conv:read` | `200 SpeakersResponseOut` | Lists diarized speaker labels and roles (`CNV-030`). |
 | `PATCH` | `/api/v1/conversations/{conversation_id}/speakers` | `conv:write` + CSRF | `200 SpeakersResponseOut` | Confirms or reassigns speaker roles (`salesperson`/`customer`) and syncs segments (`CNV-030`). |
 
+## CRM, Pipeline, Tasks & Tags (`CNV-033`, `CNV-034`)
+
+| Method | Path | Auth / Permission | Success | Notes |
+|---|---|---|---|---|
+| `GET` | `/api/v1/crm/stages` | `crm:read` | `200` | Returns tenant template pipeline stages and transition metadata. |
+| `GET` | `/api/v1/customers` | `crm:read` | `200` | Searches/paginates tenant-scoped customers. |
+| `POST` | `/api/v1/customers` | `crm:write` + CSRF | `201` | Creates customer record with email/phone validation. |
+| `GET` | `/api/v1/customers/{customer_id}` | `crm:read` | `200` | Retrieves customer timeline, conversations, leads, tasks, and tags. |
+| `PATCH` | `/api/v1/customers/{customer_id}` | `crm:write` + CSRF | `200` | Updates customer details and preferences. |
+| `GET` | `/api/v1/leads` | `crm:read` | `200` | Lists leads filtered by stage, assignee, or query. |
+| `POST` | `/api/v1/leads` | `crm:write` + CSRF | `201` | Creates lead (supports `idempotency_key` for duplicate-safe creation). |
+| `PATCH` | `/api/v1/leads/{lead_id}` | `crm:write` + CSRF | `200` | Updates lead stage/score/assignee; dispatches workflow triggers where applicable. |
+| `GET` | `/api/v1/tasks` | `crm:read` | `200` | Lists follow-up tasks within active org. |
+| `POST` | `/api/v1/tasks` | `crm:write` + CSRF | `201` | Creates follow-up task linked to customer/lead. |
+| `PATCH` | `/api/v1/tasks/{task_id}` | `crm:write` + CSRF | `200` | Updates task status, assignee, or due date. |
+| `GET` | `/api/v1/tags` | `crm:read` | `200` | Lists tenant tags. |
+| `POST` | `/api/v1/tags` | `crm:write` + CSRF | `201` | Creates tag within active org. |
+| `POST` | `/api/v1/tags/attach` | `crm:write` + CSRF | `204` | Attaches tag to a same-org customer/lead/conversation. |
+
+## Analytics & Exports (`CNV-034`, `CNV-039`)
+
+| Method | Path | Auth / Permission | Success | Notes |
+|---|---|---|---|---|
+| `GET` | `/api/v1/analytics/summary` | `analytics:read` | `200` | Computes live PostgreSQL counts (`conversations`, `leads`, `open_tickets`, `follow_up_tasks`) filtered by date/branch. |
+| `GET` | `/api/v1/analytics/{metric}` | `analytics:read` | `200` | Returns time-series/breakdown data for `conversations`, `leads`, `tickets`, `intents`, `objections`, `popular_products`. |
+| `POST` | `/api/v1/exports` | `export:run` + CSRF | `202` | Queues/generates metadata-audited CSV analytics export. |
+| `GET` | `/api/v1/exports/{export_id}` | `export:run` | `200` | Checks export job metadata within active org. |
+| `GET` | `/api/v1/exports/{export_id}/download` | `export:run` | `200 text/csv` | Downloads formula-neutralized CSV export (`sanitize_csv_cell`). |
+
+## Support Tickets & AI Customer Assistant (`CNV-036`, `CNV-037`)
+
+| Method | Path | Auth / Permission | Success | Notes |
+|---|---|---|---|---|
+| `GET` | `/api/v1/tickets` | `support:read` | `200` | Lists tenant support tickets filtered by status/priority/search. |
+| `POST` | `/api/v1/tickets` | `support:write` + CSRF | `201` | Creates support ticket; dispatches `ticket.escalated` workflow hook on escalation. |
+| `GET` | `/api/v1/tickets/{ticket_id}` | `support:read` | `200` | Reads support ticket detail and SLA fields. |
+| `PATCH` | `/api/v1/tickets/{ticket_id}` | `support:write` + CSRF | `200` | Updates status, assignee, priority, or resolution notes. |
+| `POST` | `/api/v1/tickets/{ticket_id}/confirm` | `support:write` + CSRF | `200` | Confirms/edits AI-drafted reply before customer release (`human-in-the-loop`). |
+| `POST` | `/api/v1/assistant/ask` | `assistant:use` + CSRF + `ai` rate limit | `200` | Answers customer question grounded in KB + catalogue with citations & refusal-to-draft escalation. |
+
+## Automation Workflows, Approvals & Notifications (`CNV-042`)
+
+| Method | Path | Auth / Permission | Success | Notes |
+|---|---|---|---|---|
+| `GET` | `/api/v1/workflows` | `wf:read` | `200` | Lists tenant automation workflow rules. |
+| `POST` | `/api/v1/workflows` | `wf:write` + CSRF | `201` | Creates automation rule (`lead.created`, `ticket.escalated`). |
+| `PATCH` | `/api/v1/workflows/{workflow_id}` | `wf:write` + CSRF | `200` | Enables/disables rule or updates retry budget. |
+| `GET` | `/api/v1/workflows/{workflow_id}/executions` | `wf:read` | `200` | Lists idempotent workflow execution history and retry counts. |
+| `POST` | `/api/v1/workflows/events/dispatch` | `wf:write` + CSRF | `200` | Dispatches trigger event with unique `(org_id, workflow_id, idempotency_key)` replay guard. |
+| `GET` | `/api/v1/approvals` | `wf:read` | `200` | Lists pending/decided human approval requests. |
+| `POST` | `/api/v1/approvals/{approval_id}/decision` | `wf:approve` + CSRF | `200` | Approves or rejects sensitive workflow action (non-human AI callers rejected `403`). |
+| `GET` | `/api/v1/notifications` | Cookie session | `200` | Lists operator notifications scoped to active user & org. |
+| `POST` | `/api/v1/notifications/{notification_id}/read` | Cookie session + CSRF | `200` | Marks notification read cleanly within tenant boundary. |
+
 ## Migrations (`apps/api/`)
 ```powershell
-alembic upgrade head   # applies 0001 -> 0002 -> ... -> 0018
+alembic upgrade head   # applies 0001 -> 0002 -> ... -> 0021
 alembic check          # verifies zero ORM/schema drift
 ```
