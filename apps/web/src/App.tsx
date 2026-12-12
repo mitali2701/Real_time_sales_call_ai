@@ -5,6 +5,7 @@ import { PublicOnlyRoute, RequireAuth, RequirePermission } from "./components/gu
 import { AppShell } from "./components/layout/AppShell";
 import { AuthProvider } from "./features/auth/AuthProvider";
 import { AcceptInvitePage } from "./pages/AcceptInvitePage";
+import { AssistantPage } from "./pages/assistant/AssistantPage";
 import { AuditLogsPage } from "./pages/AuditLogsPage";
 import { ConversationDetailPage } from "./pages/conversations/ConversationDetailPage";
 import { ConversationsPage } from "./pages/conversations/ConversationsPage";
@@ -64,6 +65,9 @@ export function AppRoutes() {
           </Route>
           <Route element={<RequirePermission permission="support:read" />}>
             <Route path="/tickets" element={<TicketsPage />} />
+          </Route>
+          <Route element={<RequirePermission permission="assistant:use" />}>
+            <Route path="/assistant" element={<AssistantPage />} />
           </Route>
           <Route element={<RequirePermission permission="audit:read" />}>
             <Route path="/settings/audit" element={<AuditLogsPage />} />
