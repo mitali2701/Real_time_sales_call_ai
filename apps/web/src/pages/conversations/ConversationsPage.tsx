@@ -212,7 +212,7 @@ export function ConversationsPage() {
       ) : (
         <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
           <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
-            <thead className="bg-slate-50 text-xs font-semibold tracking-wider text-slate-500 uppercase">
+            <thead className="bg-slate-50 text-xs font-semibold tracking-wider text-slate-600 uppercase">
               <tr>
                 <th className="px-4 py-3">Conversation</th>
                 <th className="px-4 py-3">Channel</th>
