@@ -82,6 +82,7 @@ import type {
   ProductStatus,
   ProductUpdateIn,
   RegisterIn,
+  ReadyStatusOut,
   SessionOut,
   WorkflowExecutionOut,
   WorkflowIn,
@@ -758,6 +759,33 @@ export async function decideApproval(
     method: "POST",
     body: payload,
   });
+}
+
+export async function getReadyStatus(signal?: AbortSignal): Promise<ReadyStatusOut | null> {
+  try {
+    const base = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "/api/v1";
+    const trimmed = base.replace(/\/$/, "");
+    const res = await fetch(`${trimmed}/ready`, {
+      method: "GET",
+      credentials: "same-origin",
+      signal,
+    });
+    const text = await res.text();
+    if (!text) {
+      return null;
+    }
+    const parsed = JSON.parse(text) as Partial<ReadyStatusOut>;
+    if (typeof parsed.status !== "string" || typeof parsed.model_adapter !== "string") {
+      return null;
+    }
+    return {
+      status: parsed.status,
+      database: typeof parsed.database === "string" ? parsed.database : "unknown",
+      model_adapter: parsed.model_adapter,
+    };
+  } catch {
+    return null;
+  }
 }
 
 

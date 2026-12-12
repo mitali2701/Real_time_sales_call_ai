@@ -1,0 +1,83 @@
+import { useEffect, useState } from "react";
+import { getReadyStatus } from "../../api/endpoints";
+import type { ReadyStatusOut } from "../../api/types";
+
+export interface DemoStatusBannerProps {
+  demoMode?: boolean;
+  initialStatus?: ReadyStatusOut | null;
+}
+
+function describeAiMode(modelAdapter: string): string {
+  switch (modelAdapter) {
+    case "ollama_primary":
+      return "AI mode: Primary local/tunneled model active";
+    case "ollama_secondary":
+      return "AI mode: Secondary fallback model active";
+    case "deterministic_fallback":
+      return "AI mode: Deterministic rule-based fallback active (Ollama offline)";
+    case "not_configured":
+      return "AI mode: Standby (database not yet connected)";
+    default:
+      return "AI mode: Checking readiness";
+  }
+}
+
+export function DemoStatusBanner({
+  demoMode = import.meta.env.VITE_DEMO_MODE === "true",
+  initialStatus,
+}: DemoStatusBannerProps) {
+  const [readyStatus, setReadyStatus] = useState<ReadyStatusOut | null>(initialStatus ?? null);
+
+  useEffect(() => {
+    if (initialStatus !== undefined) {
+      setReadyStatus(initialStatus);
+      return;
+    }
+    const controller = new AbortController();
+    void getReadyStatus(controller.signal).then((result) => {
+      if (!controller.signal.aborted && result !== null) {
+        setReadyStatus(result);
+      }
+    });
+    return () => controller.abort();
+  }, [initialStatus]);
+
+  const isFallbackOrDegraded =
+    readyStatus !== null &&
+    (readyStatus.model_adapter === "deterministic_fallback" ||
+      readyStatus.model_adapter === "ollama_secondary" ||
+      readyStatus.status !== "ready");
+
+  if (!demoMode && !isFallbackOrDegraded) {
+    return null;
+  }
+
+  const aiLabel = readyStatus
+    ? describeAiMode(readyStatus.model_adapter)
+    : "AI mode: Waking free-tier backend";
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-950"
+    >
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {demoMode ? (
+            <span>
+              <strong>Demo environment:</strong> Hosted on free-tier infrastructure that may sleep
+              when idle (first request can take 30–50s to wake).
+            </span>
+          ) : null}
+          <span>{aiLabel}.</span>
+        </div>
+        {readyStatus ? (
+          <span className="rounded bg-amber-100 px-2 py-0.5 font-mono text-[11px] text-amber-900">
+            /ready: {readyStatus.status} · db: {readyStatus.database}
+          </span>
+        ) : null}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,47 @@
+# Render Blueprint for CONVORA AI free-tier demo / staging API (CNV-043, Section 14).
+# Security invariants (S-10):
+# - Never expose PostgreSQL (5432) or Ollama (11434) publicly.
+# - Managed PostgreSQL (Neon) and external secrets live strictly in Render secret stores.
+# - Frontend is served via Cloudflare Pages proxying /api/* under the same origin so
+#   __Host-convora_sid (SameSite=Lax, HttpOnly, Secure) stays first-party same-site.
+
+services:
+  - type: web
+    name: convora-api
+    runtime: docker
+    plan: free
+    rootDir: apps/api
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /ready
+    autoDeploy: false
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: SESSION_COOKIE_SECURE
+        value: "true"
+      - key: ALLOW_CLOUD_INFERENCE
+        value: "false"
+      - key: KB_PROCESS_INLINE
+        value: "true"
+      - key: SPEECH_PROCESS_INLINE
+        value: "true"
+      - key: EMAIL_TRANSPORT
+        value: console
+      - key: APP_BASE_URL
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_URL_MIGRATIONS
+        sync: false
+      - key: SECRET_KEY
+        sync: false
+      - key: DATA_ENCRYPTION_KEY
+        sync: false
+      - key: OLLAMA_BASE_URL
+        value: http://127.0.0.1:11434
+      - key: OLLAMA_ALLOWED_PRIVATE_HOSTS
+        value: ollama,ollama-local
+      - key: TRUSTED_PROXIES
+        sync: false
