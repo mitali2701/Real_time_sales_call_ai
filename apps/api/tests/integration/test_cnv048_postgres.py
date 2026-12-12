@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import secrets
 import uuid
@@ -74,9 +75,9 @@ def test_cnv048_postgres_scratch_restore_and_key_rotation_drill() -> None:
                     "INSERT INTO mfa_credentials "
                     "(user_id, secret_ciphertext, key_id, recovery_code_hashes, enabled_at, "
                     "created_at, updated_at) "
-                    "VALUES (:u, :ct, 'dek-v1', :hashes, :now, :now, :now)"
+                    "VALUES (:u, :ct, 'dek-v1', CAST(:hashes AS jsonb), :now, :now, :now)"
                 ),
-                {"u": user_id, "ct": ct_v1, "hashes": ["h1"], "now": now},
+                {"u": user_id, "ct": ct_v1, "hashes": json.dumps(["h1"]), "now": now},
             )
 
         async with admin_engine.connect() as conn:
