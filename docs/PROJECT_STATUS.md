@@ -9,17 +9,17 @@
 |---|---|
 | **Current Project Phase** | Phase 0 — Repository Audit, Foundation & Tracking Setup |
 | **Current Milestone** | M6 Release 0.1.0 |
-| **Git Branch / Latest Commit** | `feature/CNV-046-docs-release` (`2bd17c3`) |
+| **Git Branch / Latest Commit** | `feature/CNV-047-release-0-1-0` (`870ff61`) |
 | **Total Planned Tasks** | 48 |
-| **Completed Tasks** | 45 |
+| **Completed Tasks** | 47 |
 | **In-Progress Tasks** | 0 |
 | **Blocked Tasks** | 0 |
-| **Not-Started Tasks** | 3 |
-| **Completion Percentage** | 93.8% (45/48) |
-| **Latest Completed Task** | #81 — [CNV-045] Bug burn-down and accessibility pass |
+| **Not-Started Tasks** | 1 |
+| **Completion Percentage** | 97.9% (47/48) |
+| **Latest Completed Task** | #88 — [CNV-048] Backup and restore rehearsal, key rotation drill |
 | **Current Blocker** | Baseline prototype import defect (`CNV-003` — `codebase/app.py` fails with `ModuleNotFoundError` on missing `stt`/`utils`/`nlp` packages); GitHub CLI token requires `project` scope (`gh auth refresh -s project,read:project`) for automated Project v2 Board API setup. |
-| **Next Recommended Task** | #83 — [CNV-046] Documentation and release notes |
-| **Last Updated** | 2026-12-12 17:53 UTC |
+| **Next Recommended Task** | #85 — [CNV-047] Release checklist and v0.1.0 tag |
+| **Last Updated** | 2026-12-12 18:18 UTC |
 
 ---
 
@@ -33,7 +33,7 @@
 | M3 AI and Speech | 8 | 8 | 0 | 100.0% |
 | M4 UI and CRM | 5 | 5 | 0 | 100.0% |
 | M5 Workflows and Security | 7 | 7 | 0 | 100.0% |
-| M6 Release 0.1.0 | 6 | 3 | 3 | 50.0% |
+| M6 Release 0.1.0 | 6 | 5 | 1 | 83.3% |
 
 ---
 
