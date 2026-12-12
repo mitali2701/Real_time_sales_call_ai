@@ -26,6 +26,7 @@ import { SecurityPage } from "./pages/SecurityPage";
 import { TeamSettingsPage } from "./pages/TeamSettingsPage";
 import { TicketsPage } from "./pages/tickets/TicketsPage";
 import { VerifyEmailPage } from "./pages/VerifyEmailPage";
+import { WorkflowsPage } from "./pages/workflows/WorkflowsPage";
 
 export function AppRoutes() {
   return (
@@ -72,6 +73,9 @@ export function AppRoutes() {
           </Route>
           <Route element={<RequirePermission permission="analytics:read" />}>
             <Route path="/analytics" element={<AnalyticsPage />} />
+          </Route>
+          <Route element={<RequirePermission permission="wf:read" />}>
+            <Route path="/workflows" element={<WorkflowsPage />} />
           </Route>
           <Route element={<RequirePermission permission="audit:read" />}>
             <Route path="/settings/audit" element={<AuditLogsPage />} />

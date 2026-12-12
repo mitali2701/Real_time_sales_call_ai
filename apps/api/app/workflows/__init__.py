@@ -1,1 +1,1 @@
-﻿"""Package stub for app.workflows."""
+"""Package stub for app.workflows."""

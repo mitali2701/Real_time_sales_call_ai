@@ -1046,6 +1046,96 @@ export interface AssistantAskOut {
   injection_flagged: boolean;
 }
 
+export type WorkflowTrigger = "lead.created" | "ticket.escalated";
+export type WorkflowActionType =
+  | "create_follow_up_task"
+  | "notify_assignee"
+  | "request_status_approval";
+
+export interface WorkflowActionSpec {
+  type: WorkflowActionType;
+  title_template?: string;
+  description_template?: string;
+  due_in_hours?: number;
+  target_stage?: string;
+  approval_action?: string;
+}
+
+export interface WorkflowIn {
+  name: string;
+  trigger_event: WorkflowTrigger;
+  conditions?: {
+    min_score?: number | null;
+    stages?: string[];
+    priorities?: string[];
+  };
+  actions: WorkflowActionSpec[];
+  is_enabled?: boolean;
+  retry_max?: number;
+}
+
+export interface WorkflowOut {
+  id: string;
+  org_id: string;
+  name: string;
+  trigger_event: WorkflowTrigger;
+  conditions: Record<string, unknown>;
+  actions: Record<string, unknown>[];
+  is_enabled: boolean;
+  retry_max: number;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WorkflowExecutionOut {
+  id: string;
+  org_id: string;
+  workflow_id: string;
+  trigger_event: string;
+  idempotency_key: string;
+  status: string;
+  attempts: number;
+  max_attempts: number;
+  last_error: string;
+  context_json: Record<string, unknown>;
+  result_json: Record<string, unknown>;
+  finished_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ApprovalOut {
+  id: string;
+  org_id: string;
+  execution_id: string | null;
+  action_type: string;
+  target_type: string;
+  target_id: string | null;
+  requested_by: string;
+  requested_by_user_id: string | null;
+  payload_json: Record<string, unknown>;
+  status: "pending" | "approved" | "rejected";
+  decided_by: string | null;
+  decision_reason: string;
+  decided_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NotificationOut {
+  id: string;
+  org_id: string;
+  user_id: string | null;
+  title: string;
+  body: string;
+  kind: string;
+  resource_type: string;
+  resource_id: string | null;
+  is_read: boolean;
+  created_at: string;
+}
+
 
 
 

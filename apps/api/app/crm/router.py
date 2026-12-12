@@ -44,6 +44,8 @@ from app.crm.schemas import (
 )
 from app.deps import get_app_settings, get_request_id
 from app.errors import ProblemError
+from app.workflows.repository import WorkflowRepository, get_workflow_repository
+from app.workflows.service import TriggerEventContext, WorkflowEngineService
 
 crm_router = APIRouter(tags=["crm"])
 
@@ -504,6 +506,7 @@ async def create_lead(
     repo: CrmRepository = Depends(get_crm_repository),
     template_repo: TemplateRepository = Depends(get_template_repository),
     audit_repo: AuditRepository = Depends(get_audit_repository),
+    wf_repo: WorkflowRepository = Depends(get_workflow_repository),
 ) -> LeadOut:
     """Create a lead with template stage validation, idempotency, and AI confirmation gate."""
     verify_csrf_and_origin(
@@ -613,6 +616,21 @@ async def create_lead(
         target_id=created.id,
         diff={"stage": created.stage, "source": created.source},
     )
+    await WorkflowEngineService(wf_repo=wf_repo, crm_repo=repo).dispatch_event(
+        TriggerEventContext(
+            org_id=org_id,
+            trigger_event="lead.created",
+            idempotency_key=f"lead.created:{created.id}",
+            resource_type="lead",
+            resource_id=created.id,
+            actor_user_id=auth.user.id,
+            customer_id=created.customer_id,
+            assigned_to=created.assigned_to,
+            title=created.title,
+            score=created.score,
+            stage=created.stage,
+        )
+    )
     await repo.commit()
     return _lead_out(created, customer_name=customer.full_name)
 
@@ -627,6 +645,7 @@ async def update_lead(
     repo: CrmRepository = Depends(get_crm_repository),
     template_repo: TemplateRepository = Depends(get_template_repository),
     audit_repo: AuditRepository = Depends(get_audit_repository),
+    wf_repo: WorkflowRepository = Depends(get_workflow_repository),
 ) -> LeadOut:
     """Update lead stage, score, assignment, or notes."""
     verify_csrf_and_origin(

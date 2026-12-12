@@ -116,6 +116,7 @@ from app.speech.repository import ConversationSegmentRecord
 from app.speech.router import get_speech_repository
 from app.speech.transcriber import TranscribedSegment
 from app.support.repository import InMemorySupportRepository, get_support_repository
+from app.workflows.repository import InMemoryWorkflowRepository, get_workflow_repository
 
 
 @dataclass
@@ -328,8 +329,7 @@ class InMemoryRateLimitBackend:
         expired = [
             key
             for key, row in self.buckets.items()
-            if row.window_expires_at < now
-            and (row.locked_until is None or row.locked_until < now)
+            if row.window_expires_at < now and (row.locked_until is None or row.locked_until < now)
         ][:batch_limit]
         for key in expired:
             del self.buckets[key]
@@ -818,9 +818,7 @@ class InMemoryOrgRepository:
             return None
         return inv
 
-    async def has_pending_invitation(
-        self, *, org_id: uuid.UUID, email: str, now: datetime
-    ) -> bool:
+    async def has_pending_invitation(self, *, org_id: uuid.UUID, email: str, now: datetime) -> bool:
         for inv_id, inv in list(self._auth.invitations.items()):
             if inv.org_id == org_id and inv.email == email and inv.status == "pending":
                 if inv.expires_at <= now:
@@ -867,9 +865,7 @@ class InMemoryOrgRepository:
         self._auth.invitations[inv.id] = updated
         return updated
 
-    async def lookup_invitation_by_token_hash(
-        self, token_hash: str
-    ) -> InvitationRecord | None:
+    async def lookup_invitation_by_token_hash(self, token_hash: str) -> InvitationRecord | None:
         for inv in self._auth.invitations.values():
             if inv.token_hash == token_hash:
                 return inv
@@ -893,9 +889,7 @@ class InMemoryOrgRepository:
                 and inv.status == "pending"
                 and inv.expires_at > now
             ):
-                self._auth.invitations[inv_id] = replace(
-                    inv, status="accepted", accepted_at=now
-                )
+                self._auth.invitations[inv_id] = replace(inv, status="accepted", accepted_at=now)
                 for m in self._auth.memberships:
                     if m.org_id == org_id and m.user_id == user_id:
                         m.role = inv.role
@@ -1314,15 +1308,11 @@ class InMemoryTemplateRepository:
             custom_overrides=dict(custom_overrides),
             business_profile=dict(existing.business_profile) if existing is not None else {},
             ai_settings=(
-                dict(existing.ai_settings)
-                if existing is not None
-                else {"cloud_opt_in": False}
+                dict(existing.ai_settings) if existing is not None else {"cloud_opt_in": False}
             ),
             enabled_modules=list(existing.enabled_modules) if existing is not None else [],
             setup_state=(
-                dict(existing.setup_state)
-                if existing is not None
-                else {"completed_steps": []}
+                dict(existing.setup_state) if existing is not None else {"completed_steps": []}
             ),
             created_at=existing.created_at if existing is not None else now,
             updated_at=now,
@@ -1644,11 +1634,7 @@ class InMemoryJobQueueRepository:
             if (job_type is None or j.job_type == job_type)
             and (
                 (j.state == "queued" and j.run_after <= now)
-                or (
-                    j.state == "running"
-                    and j.locked_at is not None
-                    and j.locked_at < stale_cutoff
-                )
+                or (j.state == "running" and j.locked_at is not None and j.locked_at < stale_cutoff)
             )
             and j.attempts < j.max_attempts
         ]
@@ -2155,9 +2141,7 @@ class InMemoryRetrievalRepository:
     ) -> list[RankedCandidate]:
         import re
 
-        q_terms = {
-            t for t in re.findall(r"[a-z0-9]{2,}", query.lower()) if t not in _STOPWORDS
-        }
+        q_terms = {t for t in re.findall(r"[a-z0-9]{2,}", query.lower()) if t not in _STOPWORDS}
         if not q_terms:
             return []
         scored: list[tuple[float, DocumentChunkRecord]] = []
@@ -2325,9 +2309,7 @@ class InMemorySetupRepository(SetupRepository):
         products = sum(1 for p in self._auth.products.values() if p.org_id == org_id)
         kb_docs = sum(1 for d in self._auth.knowledge_docs.values() if d.org_id == org_id)
         members = sum(
-            1
-            for m in self._auth.memberships
-            if m.org_id == org_id and m.status == "active"
+            1 for m in self._auth.memberships if m.org_id == org_id and m.status == "active"
         )
         invites = sum(
             1
@@ -2657,10 +2639,7 @@ class InMemoryConsentRepository:
             f
             for f in list(self._auth.file_objects.values())
             if f.org_id == org_id
-            and (
-                (f.expires_at is not None and f.expires_at <= now)
-                or f.created_at <= audio_cutoff
-            )
+            and ((f.expires_at is not None and f.expires_at <= now) or f.created_at <= audio_cutoff)
         ]
         for f in expired_files:
             self._auth.file_objects.pop(f.id, None)
@@ -2937,6 +2916,7 @@ class AuthTestHarness:
     crm_repo: InMemoryCrmRepository
     analytics_repo: InMemoryAnalyticsRepository
     support_repo: InMemorySupportRepository
+    workflow_repo: InMemoryWorkflowRepository
     storage: LocalFileStorageBackend
 
     def new_client(self, *, cookies: dict[str, str] | None = None) -> TestClient:
@@ -2984,6 +2964,7 @@ def auth_harness(tmp_path: Path) -> AuthTestHarness:
     participant_repo = InMemoryParticipantRepository(speech_repo)
     ai_usage_repo = InMemoryAiUsageRepository()
     support_repo = InMemorySupportRepository()
+    workflow_repo = InMemoryWorkflowRepository()
     analytics_repo = InMemoryAnalyticsRepository(
         consent_repo=consent_repo,
         crm_repo=crm_repo,
@@ -3029,6 +3010,7 @@ def auth_harness(tmp_path: Path) -> AuthTestHarness:
     )
     app.dependency_overrides[get_crm_repository] = lambda: crm_repo
     app.dependency_overrides[get_support_repository] = lambda: support_repo
+    app.dependency_overrides[get_workflow_repository] = lambda: workflow_repo
     app.dependency_overrides[get_analytics_repository] = lambda: analytics_repo
     app.dependency_overrides[get_file_storage_backend] = lambda: storage
     app.dependency_overrides[get_rate_limit_backend] = lambda: rate_limits
@@ -3054,6 +3036,7 @@ def auth_harness(tmp_path: Path) -> AuthTestHarness:
         crm_repo=crm_repo,
         analytics_repo=analytics_repo,
         support_repo=support_repo,
+        workflow_repo=workflow_repo,
         storage=storage,
         rate_limits=rate_limits,
         email_sink=email_sink,

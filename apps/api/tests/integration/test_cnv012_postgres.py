@@ -33,6 +33,7 @@ from app.core.db import (
 from app.core.models import (
     AiQuota,
     AiUsageLog,
+    ApprovalRequest,
     AuditLog,
     BackgroundJob,
     Branch,
@@ -50,12 +51,15 @@ from app.core.models import (
     Invitation,
     KnowledgeDocument,
     Lead,
+    Notification,
     Offer,
     Product,
     RetentionPolicy,
     SupportTicket,
     Tag,
     Tagging,
+    Workflow,
+    WorkflowExecution,
 )
 from app.core.tenancy import (
     TENANT_TABLE_CATALOGUE,
@@ -215,9 +219,7 @@ def test_cnv012_postgres_catalogue_rls_and_pool_reset() -> None:
                         diff_summary={},
                     )
                 )
-                await seed_default_org_settings_row(
-                    s, org_id=org_a, industry="general", now=now
-                )
+                await seed_default_org_settings_row(s, org_id=org_a, industry="general", now=now)
                 prod_a = Product(
                     id=uuid.uuid4(),
                     org_id=org_a,
@@ -439,6 +441,50 @@ def test_cnv012_postgres_catalogue_rls_and_pool_reset() -> None:
                         customer_id=cust_a.id,
                         conversation_id=conv_a.id,
                         created_by=user_a,
+                    )
+                )
+                wf_a_id = uuid.uuid4()
+                exec_a_id = uuid.uuid4()
+                s.add(
+                    Workflow(
+                        id=wf_a_id,
+                        org_id=org_a,
+                        name="RLS Workflow A",
+                        trigger_event="lead.created",
+                        actions_json=[{"type": "create_follow_up_task"}],
+                        created_by=user_a,
+                    )
+                )
+                await s.flush()
+                s.add(
+                    WorkflowExecution(
+                        id=exec_a_id,
+                        org_id=org_a,
+                        workflow_id=wf_a_id,
+                        trigger_event="lead.created",
+                        idempotency_key="rls-a-1",
+                        status="succeeded",
+                        attempts=1,
+                        max_attempts=3,
+                    )
+                )
+                await s.flush()
+                s.add(
+                    ApprovalRequest(
+                        org_id=org_a,
+                        execution_id=exec_a_id,
+                        action_type="lead_status_change",
+                        target_type="lead",
+                        requested_by="workflow",
+                        status="pending",
+                    )
+                )
+                s.add(
+                    Notification(
+                        org_id=org_a,
+                        user_id=user_a,
+                        title="RLS Notification A",
+                        body="Tenant A alert",
                     )
                 )
                 await s.flush()
@@ -701,6 +747,50 @@ def test_cnv012_postgres_catalogue_rls_and_pool_reset() -> None:
                         created_by=user_b,
                     )
                 )
+                wf_b_id = uuid.uuid4()
+                exec_b_id = uuid.uuid4()
+                s.add(
+                    Workflow(
+                        id=wf_b_id,
+                        org_id=org_b,
+                        name="RLS Workflow B",
+                        trigger_event="lead.created",
+                        actions_json=[{"type": "create_follow_up_task"}],
+                        created_by=user_b,
+                    )
+                )
+                await s.flush()
+                s.add(
+                    WorkflowExecution(
+                        id=exec_b_id,
+                        org_id=org_b,
+                        workflow_id=wf_b_id,
+                        trigger_event="lead.created",
+                        idempotency_key="rls-b-1",
+                        status="succeeded",
+                        attempts=1,
+                        max_attempts=3,
+                    )
+                )
+                await s.flush()
+                s.add(
+                    ApprovalRequest(
+                        org_id=org_b,
+                        execution_id=exec_b_id,
+                        action_type="lead_status_change",
+                        target_type="lead",
+                        requested_by="workflow",
+                        status="pending",
+                    )
+                )
+                s.add(
+                    Notification(
+                        org_id=org_b,
+                        user_id=user_b,
+                        title="RLS Notification B",
+                        body="Tenant B alert",
+                    )
+                )
                 await s.commit()
 
             # 3. Unset context returns ZERO rows across EVERY table in TENANT_TABLE_CATALOGUE.
@@ -712,9 +802,7 @@ def test_cnv012_postgres_catalogue_rls_and_pool_reset() -> None:
                 assert cur_org is None
                 for spec in TENANT_TABLE_CATALOGUE:
                     tbl = Base.metadata.tables[spec.table_name]
-                    cnt = (
-                        await s.execute(select(func.count()).select_from(tbl))
-                    ).scalar_one()
+                    cnt = (await s.execute(select(func.count()).select_from(tbl))).scalar_one()
                     assert cnt == 0, f"Unset context leaked {cnt} rows from {spec.table_name}"
 
             # 4. Tenant A context returns ONLY Tenant A rows across ALL catalogue tables.
@@ -736,8 +824,7 @@ def test_cnv012_postgres_catalogue_rls_and_pool_reset() -> None:
                 org_repo_a = SqlOrgRepository(s)
                 assert [inv.id for inv in await org_repo_a.list_invitations(org_a)] == [inv_a]
                 assert (
-                    await org_repo_a.get_invitation_by_id(org_id=org_a, invitation_id=inv_b)
-                    is None
+                    await org_repo_a.get_invitation_by_id(org_id=org_a, invitation_id=inv_b) is None
                 )
                 assert [m.user_id for m in await org_repo_a.list_members(org_a)] == [user_a]
 
