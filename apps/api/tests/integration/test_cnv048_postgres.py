@@ -121,13 +121,13 @@ def test_cnv048_postgres_scratch_restore_and_key_rotation_drill() -> None:
                         "INSERT INTO mfa_credentials "
                         "(user_id, secret_ciphertext, key_id, recovery_code_hashes, enabled_at, "
                         "created_at, updated_at) "
-                        "VALUES (:u, :ct, 'dek-v1', :hashes, :now, :now, :now)"
+                        "VALUES (:u, :ct, 'dek-v1', CAST(:hashes AS jsonb), :now, :now, :now)"
                     ),
-                    {"u": user_id, "ct": ct_v1, "hashes": ["h1"], "now": now},
+                    {"u": user_id, "ct": ct_v1, "hashes": json.dumps(["h1"]), "now": now},
                 )
 
                 # Compare counts on the restored slice between source and scratch DB.
-                scratch_mfa = (
+                scratch_mfa: int = (
                     await s_conn.execute(
                         text("SELECT COUNT(*) FROM mfa_credentials WHERE user_id = :u"),
                         {"u": user_id},
