@@ -316,6 +316,8 @@ class CrmRepository(Protocol):
         entity_ids: list[uuid.UUID],
     ) -> dict[uuid.UUID, list[CrmTagRecord]]: ...
 
+    async def commit(self) -> None: ...
+
 
 def _to_customer(row: Customer) -> CrmCustomerRecord:
     return CrmCustomerRecord(
@@ -927,6 +929,10 @@ class SqlCrmRepository:
             result.setdefault(eid, []).append(_to_tag(tag_row))
         return result
 
+    async def commit(self) -> None:
+        """Persist buffered CRM and audit writes in the active SQLAlchemy session."""
+        await self.session.commit()
+
 
 @dataclass
 class InMemoryCrmRepository:
@@ -1340,6 +1346,10 @@ class InMemoryCrmRepository:
                 if tag is not None:
                     result.setdefault(tg.entity_id, []).append(tag)
         return result
+
+    async def commit(self) -> None:
+        """No-op commit for in-memory repository."""
+        return None
 
 
 def get_crm_repository(

@@ -1,0 +1,110 @@
+name: e2e
+
+on:
+  pull_request:
+    branches: [dev, main]
+    paths:
+      - "apps/**"
+      - "infra/**"
+      - ".github/workflows/e2e.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  vertical-slice-e2e:
+    runs-on: ubuntu-latest
+    env:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ci-e2e-pg-password
+      POSTGRES_DB: convora
+      APP_ENV: test
+      APP_BASE_URL: http://127.0.0.1:4173
+      ALLOWED_ORIGINS: http://127.0.0.1:4173
+      SESSION_COOKIE_SECURE: "false"
+      EMAIL_TRANSPORT: console
+      EMAIL_CONSOLE_OUTBOX_PATH: /tmp/convora-outbox/outbox.jsonl
+      CONVORA_OUTBOX_HOST_DIR: /tmp/convora-e2e-outbox
+      LLM_CONNECT_TIMEOUT_SECONDS: "0.2"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Prepare Compose outbox directory & start PostgreSQL 16
+        run: |
+          set -euo pipefail
+          echo "SECRET_KEY=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          echo "DATA_ENCRYPTION_KEY=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          mkdir -p /tmp/convora-e2e-outbox
+          chmod 1777 /tmp/convora-e2e-outbox
+          touch /tmp/convora-e2e-outbox/outbox.jsonl
+          chmod 0666 /tmp/convora-e2e-outbox/outbox.jsonl
+          docker compose -f infra/docker-compose.yml up -d db
+          docker compose -f infra/docker-compose.yml build api
+
+      - name: Run Alembic migrations and configure convora_app RLS role
+        run: |
+          set -euo pipefail
+          docker compose -f infra/docker-compose.yml run --rm api alembic upgrade head
+          docker compose -f infra/docker-compose.yml exec -T db \
+            psql -U postgres -d convora -c "ALTER ROLE convora_app WITH PASSWORD 'ci-e2e-app-password';"
+
+      - name: Start CONVORA API service under convora_app RLS role with stub AI
+        env:
+          DATABASE_URL: postgresql+asyncpg://convora_app:ci-e2e-app-password@db:5432/convora
+        run: |
+          set -euo pipefail
+          docker compose -f infra/docker-compose.yml up -d api
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/api/v1/health; then
+              exit 0
+            fi
+            sleep 1
+          done
+          docker compose -f infra/docker-compose.yml logs api
+          exit 1
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: Install frontend dependencies & build production bundle
+        working-directory: apps/web
+        run: |
+          npm ci
+          npm run build
+
+      - name: Install Playwright Chromium
+        working-directory: apps/web
+        run: npx playwright install --with-deps chromium
+
+      - name: Run vertical-slice Playwright E2E against Compose stack
+        working-directory: apps/web
+        env:
+          E2E_OUTBOX_FILE: /tmp/convora-e2e-outbox/outbox.jsonl
+        run: npm run test:e2e:vertical
+
+      - name: Dump Compose logs on failure
+        if: failure()
+        run: docker compose -f infra/docker-compose.yml logs
+
+      - name: Upload Playwright failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: playwright-e2e-results
+          path: apps/web/test-results/
+          if-no-files-found: ignore
+
+      - name: Tear down Compose stack
+        if: always()
+        run: docker compose -f infra/docker-compose.yml down -v
