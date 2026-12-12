@@ -14,7 +14,7 @@ interface NavItem {
   visible: boolean;
 }
 
-const UPCOMING_MODULES = ["Analytics"] as const;
+const UPCOMING_MODULES = ["Automation Workflows"] as const;
 
 export function AppShell() {
   const { user, logout, logoutAll, switchOrganization } = useAuth();
@@ -78,6 +78,11 @@ export function AppShell() {
       to: "/assistant",
       label: "AI Assistant",
       visible: hasPermission(user?.role, "assistant:use"),
+    },
+    {
+      to: "/analytics",
+      label: "Analytics",
+      visible: hasPermission(user?.role, "analytics:read"),
     },
     {
       to: "/settings/audit",

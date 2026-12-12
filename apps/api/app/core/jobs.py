@@ -337,7 +337,12 @@ async def get_job_status(
             detail="Background job not found in active organization.",
             problem_type="not-found",
         )
-    required_perm = "conv:read" if rec.resource_type == "conversation" else "kb:read"
+    if rec.resource_type == "conversation":
+        required_perm = "conv:read"
+    elif rec.resource_type == "analytics_export":
+        required_perm = "analytics:export"
+    else:
+        required_perm = "kb:read"
     if not can(auth, required_perm):
         raise ProblemError(
             status=403,

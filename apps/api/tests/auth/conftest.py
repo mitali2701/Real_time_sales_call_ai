@@ -2988,6 +2988,8 @@ def auth_harness(tmp_path: Path) -> AuthTestHarness:
         consent_repo=consent_repo,
         crm_repo=crm_repo,
         support_repo=support_repo,
+        analysis_repo=analysis_repo,
+        catalog_repo=catalog_repo,
     )
     offline_adapter: LLMAdapter = _OfflineStubLLMAdapter()  # type: ignore[assignment]
     default_model_router = ModelRouter(

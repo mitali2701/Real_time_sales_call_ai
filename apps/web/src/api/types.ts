@@ -855,6 +855,56 @@ export interface AnalyticsSummaryOut {
   has_any_data: boolean;
 }
 
+export type AnalyticsMetric =
+  | "conversations"
+  | "leads"
+  | "tickets"
+  | "intents"
+  | "objections"
+  | "popular_products";
+
+export interface TimeSeriesPointOut {
+  bucket: string;
+  count: number;
+}
+
+export interface BreakdownItemOut {
+  key: string;
+  label: string;
+  count: number;
+}
+
+export interface AnalyticsSeriesOut {
+  org_id: string;
+  metric: AnalyticsMetric;
+  from_date: string | null;
+  to_date: string | null;
+  branch_id: string | null;
+  total: number;
+  series: TimeSeriesPointOut[];
+  breakdown: BreakdownItemOut[];
+}
+
+export interface ExportCreateIn {
+  metric: AnalyticsMetric;
+  format?: "csv";
+  from_date?: string | null;
+  to_date?: string | null;
+  branch_id?: string | null;
+}
+
+export interface ExportJobOut {
+  id: string;
+  org_id: string;
+  metric: AnalyticsMetric;
+  format: string;
+  state: string;
+  row_count: number;
+  download_url: string;
+  created_at: string;
+  finished_at: string | null;
+}
+
 export interface ProductRecommendationOut {
   product_id: string;
   sku: string;

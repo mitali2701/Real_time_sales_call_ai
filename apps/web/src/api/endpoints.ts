@@ -1,7 +1,11 @@
 import { clearCsrfToken, setCsrfToken } from "../lib/csrf";
-import { apiRequest } from "./client";
+import { apiDownloadText, apiRequest } from "./client";
 import type {
+  AnalyticsMetric,
+  AnalyticsSeriesOut,
   AnalyticsSummaryOut,
+  ExportCreateIn,
+  ExportJobOut,
   AssistantAskIn,
   AssistantAskOut,
   AuditPageOut,
@@ -680,6 +684,31 @@ export async function askAssistant(payload: AssistantAskIn): Promise<AssistantAs
     method: "POST",
     body: payload,
   });
+}
+
+export async function getAnalyticsSeries(
+  metric: AnalyticsMetric,
+  params?: {
+    from_date?: string;
+    to_date?: string;
+    branch_id?: string;
+  },
+): Promise<AnalyticsSeriesOut> {
+  return apiRequest<AnalyticsSeriesOut>(`/analytics/${encodeURIComponent(metric)}`, {
+    method: "GET",
+    query: params,
+  });
+}
+
+export async function createAnalyticsExport(payload: ExportCreateIn): Promise<ExportJobOut> {
+  return apiRequest<ExportJobOut>("/exports", {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export async function downloadAnalyticsExportCsv(exportId: string): Promise<string> {
+  return apiDownloadText(`/exports/${encodeURIComponent(exportId)}/download`);
 }
 
 

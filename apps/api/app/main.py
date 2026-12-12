@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse
 from app.ai.adapters.health import ai_health_router
 from app.ai.agents.sales_copilot import sales_copilot_router
 from app.ai.agents.support import assistant_router
-from app.analytics.router import analytics_router
+from app.analytics.router import analytics_router, exports_router
 from app.auth.email import build_email_sender
 from app.auth.mfa import me_mfa_router, mfa_auth_router
 from app.auth.router import auth_router, me_router
@@ -162,6 +162,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(assistant_router, prefix=resolved.api_v1_prefix)
     application.include_router(crm_router, prefix=resolved.api_v1_prefix)
     application.include_router(analytics_router, prefix=resolved.api_v1_prefix)
+    application.include_router(exports_router, prefix=resolved.api_v1_prefix)
     application.include_router(support_router, prefix=resolved.api_v1_prefix)
 
     @application.get("/health", tags=["system"])

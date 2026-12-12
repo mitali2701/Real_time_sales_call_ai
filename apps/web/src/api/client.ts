@@ -130,3 +130,47 @@ export async function apiRequest<T>(
   }
   return (await response.json()) as T;
 }
+
+export async function apiDownloadText(path: string): Promise<string> {
+  const targetUrl = buildApiUrl(path);
+  let response: Response;
+  try {
+    response = await fetch(targetUrl, {
+      method: "GET",
+      credentials: "include",
+    });
+  } catch (err) {
+    throw new ApiError({
+      type: "about:blank",
+      title: "Network error",
+      status: 0,
+      detail: err instanceof Error ? err.message : "Unable to download export from CONVORA AI API.",
+    });
+  }
+  const reqHeader = response.headers.get("X-Request-ID") ?? undefined;
+  if (!response.ok) {
+    if (response.status === 401) {
+      clearCsrfToken();
+    }
+    let parsed: Partial<ProblemDetail> = {};
+    try {
+      const text = await response.text();
+      if (text) {
+        parsed = JSON.parse(text) as Partial<ProblemDetail>;
+      }
+    } catch {
+      parsed = {};
+    }
+    throw new ApiError(
+      {
+        type: parsed.type ?? "about:blank",
+        title: parsed.title ?? response.statusText ?? "Download failed",
+        status: parsed.status ?? response.status,
+        detail: parsed.detail ?? `Download failed with status ${response.status}.`,
+        request_id: parsed.request_id ?? reqHeader,
+      },
+      response.headers.get("Retry-After"),
+    );
+  }
+  return response.text();
+}
