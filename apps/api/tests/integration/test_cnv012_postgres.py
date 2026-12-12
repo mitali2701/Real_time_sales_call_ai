@@ -53,6 +53,7 @@ from app.core.models import (
     Offer,
     Product,
     RetentionPolicy,
+    SupportTicket,
     Tag,
     Tagging,
 )
@@ -426,6 +427,20 @@ def test_cnv012_postgres_catalogue_rls_and_pool_reset() -> None:
                         entity_id=lead_a.id,
                     )
                 )
+                s.add(
+                    SupportTicket(
+                        org_id=org_a,
+                        subject="RLS Ticket A",
+                        description="Tenant A support issue",
+                        status="open",
+                        priority="normal",
+                        escalation_reason="other",
+                        source="manual",
+                        customer_id=cust_a.id,
+                        conversation_id=conv_a.id,
+                        created_by=user_a,
+                    )
+                )
                 await s.flush()
 
                 await set_tenant_context(s, org_b)
@@ -670,6 +685,20 @@ def test_cnv012_postgres_catalogue_rls_and_pool_reset() -> None:
                         tag_id=tag_b.id,
                         entity_type="lead",
                         entity_id=lead_b.id,
+                    )
+                )
+                s.add(
+                    SupportTicket(
+                        org_id=org_b,
+                        subject="RLS Ticket B",
+                        description="Tenant B support issue",
+                        status="open",
+                        priority="normal",
+                        escalation_reason="other",
+                        source="manual",
+                        customer_id=cust_b.id,
+                        conversation_id=conv_b.id,
+                        created_by=user_b,
                     )
                 )
                 await s.commit()

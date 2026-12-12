@@ -70,6 +70,11 @@ export function AppShell() {
       visible: hasPermission(user?.role, "crm:read"),
     },
     {
+      to: "/tickets",
+      label: "Support Tickets",
+      visible: hasPermission(user?.role, "support:read"),
+    },
+    {
       to: "/settings/audit",
       label: "Audit Logs",
       visible: hasPermission(user?.role, "audit:read"),

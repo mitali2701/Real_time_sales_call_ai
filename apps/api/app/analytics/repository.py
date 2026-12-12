@@ -12,9 +12,10 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import set_tenant_context
-from app.core.models import Conversation, FollowUpTask, Lead
+from app.core.models import Conversation, FollowUpTask, Lead, SupportTicket
 from app.crm.repository import InMemoryCrmRepository
 from app.deps import get_db_session
+from app.support.repository import InMemorySupportRepository
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,8 +125,27 @@ class SqlAnalyticsRepository:
             or 0
         )
 
-        # Support tickets count (will be populated once CNV-036 adds support_tickets table)
-        tickets_count = 0
+        # Active support tickets count (excludes resolved/closed)
+        ticket_filters: list[Any] = [
+            SupportTicket.org_id == org_id,
+            SupportTicket.status.in_(["draft", "open", "in_progress"]),
+        ]
+        if role == "sales":
+            ticket_filters.append(
+                (SupportTicket.assigned_to == user_id) | (SupportTicket.created_by == user_id)
+            )
+        if from_date is not None:
+            ticket_filters.append(SupportTicket.created_at >= from_date)
+        if to_date is not None:
+            ticket_filters.append(SupportTicket.created_at <= to_date)
+        ticket_stmt = select(func.count(SupportTicket.id)).where(*ticket_filters)
+        if branch_id is not None:
+            ticket_stmt = ticket_stmt.join(
+                Conversation,
+                (Conversation.org_id == SupportTicket.org_id)
+                & (Conversation.id == SupportTicket.conversation_id),
+            ).where(Conversation.branch_id == branch_id)
+        tickets_count = int((await self.session.execute(ticket_stmt)).scalar_one() or 0)
 
         return SummaryCounts(
             conversations_count=conversations_count,
@@ -145,9 +165,11 @@ class InMemoryAnalyticsRepository:
         *,
         consent_repo: Any,
         crm_repo: InMemoryCrmRepository,
+        support_repo: InMemorySupportRepository | None = None,
     ) -> None:
         self._consent = consent_repo
         self._crm = crm_repo
+        self._support = support_repo
 
     async def get_summary_counts(
         self,
@@ -210,12 +232,39 @@ class InMemoryAnalyticsRepository:
 
         overdue = sum(1 for t in tasks if t.due_at is not None and t.due_at < now)
 
+        tickets_count = 0
+        if self._support is not None:
+            active_tickets = [
+                t
+                for t in self._support.tickets.values()
+                if t.org_id == org_id and t.status in {"draft", "open", "in_progress"}
+            ]
+            if role == "sales":
+                active_tickets = [
+                    t
+                    for t in active_tickets
+                    if t.assigned_to == user_id or t.created_by == user_id
+                ]
+            if from_date is not None:
+                active_tickets = [t for t in active_tickets if t.created_at >= from_date]
+            if to_date is not None:
+                active_tickets = [t for t in active_tickets if t.created_at <= to_date]
+            if branch_id is not None:
+                active_tickets = [
+                    t
+                    for t in active_tickets
+                    if t.conversation_id is not None
+                    and conv_by_id.get(t.conversation_id) is not None
+                    and conv_by_id[t.conversation_id].branch_id == branch_id
+                ]
+            tickets_count = len(active_tickets)
+
         return SummaryCounts(
             conversations_count=len(convs),
             leads_count=len(leads),
             open_tasks_count=len(tasks),
             overdue_tasks_count=overdue,
-            tickets_count=0,
+            tickets_count=tickets_count,
             leads_by_stage=leads_by_stage,
         )
 

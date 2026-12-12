@@ -6,6 +6,8 @@ import type {
   AuditResult,
   BranchCreateIn,
   BranchOut,
+  ConfirmTicketPayload,
+  CreateTicketPayload,
   IndustryTemplateDetailOut,
   IndustryTemplateSummaryOut,
   InvitationAcceptIn,
@@ -40,8 +42,10 @@ import type {
   SalesCopilotOut,
   SpeakersResponseOut,
   SpeakersUpdateIn,
+  SupportTicketOut,
   UpdateLeadPayload,
   UpdateTaskPayload,
+  UpdateTicketPayload,
   LoginIn,
   MemberOut,
   MemberUpdateIn,
@@ -631,5 +635,43 @@ export async function getConversationSuggestions(
     { method: "GET" },
   );
 }
+
+export async function listTickets(params?: {
+  status?: string;
+  assigned_to?: string;
+}): Promise<SupportTicketOut[]> {
+  return apiRequest<SupportTicketOut[]>("/tickets", {
+    method: "GET",
+    query: params,
+  });
+}
+
+export async function createTicket(payload: CreateTicketPayload): Promise<SupportTicketOut> {
+  return apiRequest<SupportTicketOut>("/tickets", {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export async function confirmTicketDraft(
+  ticketId: string,
+  payload: ConfirmTicketPayload = {},
+): Promise<SupportTicketOut> {
+  return apiRequest<SupportTicketOut>(`/tickets/${encodeURIComponent(ticketId)}/confirm`, {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export async function updateTicket(
+  ticketId: string,
+  payload: UpdateTicketPayload,
+): Promise<SupportTicketOut> {
+  return apiRequest<SupportTicketOut>(`/tickets/${encodeURIComponent(ticketId)}`, {
+    method: "PATCH",
+    body: payload,
+  });
+}
+
 
 
