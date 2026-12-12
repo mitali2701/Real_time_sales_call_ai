@@ -243,7 +243,7 @@ export function OrgSettingsPage() {
             <div className="grid gap-3 md:grid-cols-2">
               <div>
                 <label className="block text-sm font-medium text-slate-700">
-                  <span>Select Industry Template</span>
+                  <span>Industry template selector</span>
                   <select
                     aria-label="Industry template selector"
                     className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none disabled:bg-slate-100"
