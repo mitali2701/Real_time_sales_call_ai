@@ -5,13 +5,17 @@ from __future__ import annotations
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from typing import cast
 
 from fastapi import Depends, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.ai.adapters.health import ai_health_router
+from app.ai.adapters.base import LLMUnsafeUrlError
+from app.ai.adapters.health import ai_health_router, get_llm_adapter
 from app.ai.agents.sales_copilot import sales_copilot_router
 from app.ai.agents.support import assistant_router
 from app.analytics.router import analytics_router, exports_router
@@ -24,7 +28,7 @@ from app.config import Settings, get_settings
 from app.consent.router import consent_router
 from app.conversations.analysis import conversations_analysis_router
 from app.core.audit import audit_router
-from app.core.db import create_async_db_engine, create_session_factory
+from app.core.db import create_async_db_engine, create_session_factory, session_scope
 from app.core.jobs import jobs_router
 from app.core.tenancy import TenantContextMiddleware
 from app.crm.router import crm_router
@@ -188,14 +192,68 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @application.get("/ready", tags=["system"])
     @application.get(f"{resolved.api_v1_prefix}/ready", tags=["system"])
-    async def ready() -> JSONResponse:
-        """Readiness probe fails closed (503) until database and model checks are wired."""
+    async def ready(
+        request: Request,
+        app_settings: Settings = Depends(get_app_settings),
+    ) -> JSONResponse:
+        """Readiness probe checking PostgreSQL connectivity and AI adapter mode (AC-21)."""
+        factory = getattr(request.app.state, "db_session_factory", None)
+        if factory is None:
+            return JSONResponse(
+                status_code=503,
+                content={
+                    "status": "not_ready",
+                    "database": "not_configured",
+                    "model_adapter": "not_configured",
+                },
+            )
+
+        typed_factory = cast(async_sessionmaker[AsyncSession], factory)
+        try:
+            async with session_scope(typed_factory) as session:
+                await session.execute(text("SELECT 1"))
+        except Exception:
+            return JSONResponse(
+                status_code=503,
+                content={
+                    "status": "not_ready",
+                    "database": "unavailable",
+                    "model_adapter": "unknown",
+                },
+            )
+
+        model_adapter_state = "deterministic_fallback"
+        try:
+            adapter = get_llm_adapter(request, app_settings)
+            connect_to = min(1.5, app_settings.llm_connect_timeout_seconds)
+            first_token_to = min(2.0, app_settings.llm_first_token_timeout_seconds)
+            total_to = min(3.0, app_settings.llm_total_timeout_seconds)
+            primary_status = await adapter.health_check(
+                model=app_settings.llm_primary_model,
+                connect_timeout_seconds=connect_to,
+                first_token_timeout_seconds=first_token_to,
+                total_timeout_seconds=total_to,
+            )
+            if primary_status.healthy:
+                model_adapter_state = "ollama_primary"
+            else:
+                secondary_status = await adapter.health_check(
+                    model=app_settings.llm_secondary_model,
+                    connect_timeout_seconds=connect_to,
+                    first_token_timeout_seconds=first_token_to,
+                    total_timeout_seconds=total_to,
+                )
+                if secondary_status.healthy:
+                    model_adapter_state = "ollama_secondary"
+        except (LLMUnsafeUrlError, Exception):
+            model_adapter_state = "deterministic_fallback"
+
         return JSONResponse(
-            status_code=503,
+            status_code=200,
             content={
-                "status": "not_ready",
-                "database": "not_configured",
-                "model_adapter": "not_configured",
+                "status": "ready",
+                "database": "ok",
+                "model_adapter": model_adapter_state,
             },
         )
 

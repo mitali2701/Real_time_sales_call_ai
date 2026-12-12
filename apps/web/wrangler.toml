@@ -1,0 +1,9 @@
+name = "convora-web"
+compatibility_date = "2026-12-01"
+pages_build_output_dir = "dist"
+
+[vars]
+# Same-origin proxy keeps __Host-convora_sid (SameSite=Lax, HttpOnly, Secure) first-party.
+# Set API_ORIGIN (e.g. https://convora-api.onrender.com) in Cloudflare Pages environment settings.
+VITE_API_BASE_URL = "/api/v1"
+VITE_DEMO_MODE = "true"
