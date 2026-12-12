@@ -1,0 +1,60 @@
+name: zap-baseline
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_url:
+        description: "Staging base URL to scan (defaults to repository var STAGING_URL)"
+        required: false
+        type: string
+  push:
+    branches:
+      - dev
+
+permissions: {}
+
+jobs:
+  zap-baseline:
+    name: OWASP ZAP baseline scan
+    if: github.event_name == 'workflow_dispatch' || vars.STAGING_URL != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Run OWASP ZAP baseline scan against staging
+        env:
+          INPUT_TARGET: ${{ inputs.target_url }}
+          VAR_TARGET: ${{ vars.STAGING_URL }}
+        run: |
+          set -euo pipefail
+          target="${INPUT_TARGET:-${VAR_TARGET:-}}"
+          if [ -z "$target" ]; then
+            echo "ERROR: No target_url input or STAGING_URL variable provided." >&2
+            exit 1
+          fi
+          mkdir -p zap-reports
+          chmod 777 zap-reports
+          set +e
+          docker run --rm \
+            -v "${PWD}/zap-reports:/zap/wrk:rw" \
+            -t ghcr.io/zaproxy/zaproxy:stable \
+            zap-baseline.py -t "$target" -r zap_report.html -J zap_report.json -I
+          rc=$?
+          set -e
+          echo "ZAP baseline exited with code $rc"
+          if [ "$rc" -eq 1 ] || [ "$rc" -eq 3 ]; then
+            echo "ZAP detected high-severity issues or execution failure." >&2
+            exit "$rc"
+          fi
+
+      - name: Upload ZAP scan report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: zap-baseline-report
+          path: zap-reports/
+          if-no-files-found: warn
+          retention-days: 30
