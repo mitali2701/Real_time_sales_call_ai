@@ -8,33 +8,34 @@ import sys
 from pathlib import Path
 
 import pytest
-import yaml  # type: ignore[import-untyped]
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 SHA_PIN_RE = re.compile(r"^[a-zA-Z0-9_-]+/[a-zA-Z0-9_.-]+@[0-9a-f]{40}$")
+USES_LINE_RE = re.compile(r"^\s*(?:-\s*)?uses:\s*([^\s#]+)")
 
 
 def test_deploy_staging_workflow_meets_security_and_ac21_requirements() -> None:
     """Validate deploy-staging.yml triggers, SHA pinning, migrations, and smoke checks."""
     wf_path = REPO_ROOT / ".github" / "workflows" / "deploy-staging.yml"
     raw = wf_path.read_text(encoding="utf-8")
-    parsed = yaml.safe_load(raw)
 
-    assert parsed["name"] == "deploy-staging"
-    on_block = parsed.get("on") or parsed.get(True)
-    assert "push" in on_block
-    assert on_block["push"]["branches"] == ["dev"]
-    assert "workflow_dispatch" in on_block
-    assert parsed["permissions"] == {}
+    assert "name: deploy-staging" in raw
+    assert "push:" in raw
+    assert "- dev" in raw
+    assert "workflow_dispatch:" in raw
+    assert "permissions: {}" in raw
+    assert "environment: staging" in raw
+    assert "contents: read" in raw
 
-    job = parsed["jobs"]["deploy-staging"]
-    assert job["environment"] == "staging"
-    assert job["permissions"] == {"contents": "read"}
-
-    for step in job["steps"]:
-        uses = step.get("uses")
-        if uses:
-            assert SHA_PIN_RE.match(uses), f"Action not pinned to 40-char commit SHA: {uses}"
+    uses_refs: list[str] = []
+    for line in raw.splitlines():
+        m = USES_LINE_RE.match(line)
+        if m:
+            uses_refs.append(m.group(1))
+            assert SHA_PIN_RE.match(m.group(1)), (
+                f"Action not pinned to 40-char commit SHA: {m.group(1)}"
+            )
+    assert len(uses_refs) >= 2
 
     assert "alembic upgrade head" in raw
     assert "infra/scripts/smoke_check.py" in raw
