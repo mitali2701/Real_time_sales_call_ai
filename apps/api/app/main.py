@@ -132,6 +132,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         request.state.request_id = req_id
         response = await call_next(request)
         response.headers["X-Request-ID"] = req_id
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault("Permissions-Policy", "camera=(), geolocation=()")
+        if request.url.path.startswith(resolved.api_v1_prefix):
+            response.headers.setdefault("Cache-Control", "no-store")
         return response
 
     application.add_exception_handler(ProblemError, handle_problem_error)
