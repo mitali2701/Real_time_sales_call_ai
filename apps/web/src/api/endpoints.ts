@@ -6,6 +6,7 @@ import type {
   AnalyticsSummaryOut,
   ExportCreateIn,
   ExportJobOut,
+  ApprovalOut,
   AssistantAskIn,
   AssistantAskOut,
   AuditPageOut,
@@ -82,6 +83,9 @@ import type {
   ProductUpdateIn,
   RegisterIn,
   SessionOut,
+  WorkflowExecutionOut,
+  WorkflowIn,
+  WorkflowOut,
 } from "./types";
 
 export async function registerAccount(payload: RegisterIn): Promise<MessageOut> {
@@ -709,6 +713,51 @@ export async function createAnalyticsExport(payload: ExportCreateIn): Promise<Ex
 
 export async function downloadAnalyticsExportCsv(exportId: string): Promise<string> {
   return apiDownloadText(`/exports/${encodeURIComponent(exportId)}/download`);
+}
+
+export async function listWorkflows(triggerEvent?: string): Promise<WorkflowOut[]> {
+  return apiRequest<WorkflowOut[]>("/workflows", {
+    method: "GET",
+    query: triggerEvent ? { trigger_event: triggerEvent } : undefined,
+  });
+}
+
+export async function createWorkflow(payload: WorkflowIn): Promise<WorkflowOut> {
+  return apiRequest<WorkflowOut>("/workflows", { method: "POST", body: payload });
+}
+
+export async function updateWorkflow(
+  workflowId: string,
+  payload: { is_enabled?: boolean; retry_max?: number },
+): Promise<WorkflowOut> {
+  return apiRequest<WorkflowOut>(`/workflows/${encodeURIComponent(workflowId)}`, {
+    method: "PATCH",
+    body: payload,
+  });
+}
+
+export async function listWorkflowExecutions(workflowId: string): Promise<WorkflowExecutionOut[]> {
+  return apiRequest<WorkflowExecutionOut[]>(
+    `/workflows/${encodeURIComponent(workflowId)}/executions`,
+    { method: "GET" },
+  );
+}
+
+export async function listApprovals(statusFilter?: string): Promise<ApprovalOut[]> {
+  return apiRequest<ApprovalOut[]>("/approvals", {
+    method: "GET",
+    query: statusFilter ? { status: statusFilter } : undefined,
+  });
+}
+
+export async function decideApproval(
+  approvalId: string,
+  payload: { decision: "approve" | "reject"; reason?: string },
+): Promise<ApprovalOut> {
+  return apiRequest<ApprovalOut>(`/approvals/${encodeURIComponent(approvalId)}/decision`, {
+    method: "POST",
+    body: payload,
+  });
 }
 
 

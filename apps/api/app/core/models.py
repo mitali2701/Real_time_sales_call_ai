@@ -93,9 +93,7 @@ class Organization(Base):
     """Tenant root organization."""
 
     __tablename__ = "organizations"
-    __table_args__ = (
-        CheckConstraint("status IN ('active', 'suspended')", name="status_valid"),
-    )
+    __table_args__ = (CheckConstraint("status IN ('active', 'suspended')", name="status_valid"),)
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
@@ -107,9 +105,7 @@ class Organization(Base):
     industry: Mapped[str] = mapped_column(
         String(100), nullable=False, server_default=text("'general'")
     )
-    status: Mapped[str] = mapped_column(
-        String(32), nullable=False, server_default=text("'active'")
-    )
+    status: Mapped[str] = mapped_column(String(32), nullable=False, server_default=text("'active'"))
     plan: Mapped[str] = mapped_column(String(64), nullable=False, server_default=text("'free'"))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
@@ -123,9 +119,7 @@ class User(Base):
     """Global user identity (lowercased unique email)."""
 
     __tablename__ = "users"
-    __table_args__ = (
-        CheckConstraint("email = lower(email)", name="email_lowercase"),
-    )
+    __table_args__ = (CheckConstraint("email = lower(email)", name="email_lowercase"),)
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
@@ -138,9 +132,7 @@ class User(Base):
     email_verified_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
-    mfa_enabled: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, server_default=text("false")
-    )
+    mfa_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
     is_platform_admin: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("false")
     )
@@ -170,9 +162,7 @@ class Role(Base):
         server_default=text("gen_random_uuid()"),
     )
     name: Mapped[str] = mapped_column(String(50), nullable=False, unique=True)
-    description: Mapped[str] = mapped_column(
-        String(255), nullable=False, server_default=text("''")
-    )
+    description: Mapped[str] = mapped_column(String(255), nullable=False, server_default=text("''"))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -210,9 +200,7 @@ class OrganizationMembership(Base):
         nullable=False,
     )
     branch_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
-    status: Mapped[str] = mapped_column(
-        String(32), nullable=False, server_default=text("'active'")
-    )
+    status: Mapped[str] = mapped_column(String(32), nullable=False, server_default=text("'active'"))
     invited_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="SET NULL"),
@@ -349,13 +337,9 @@ class RateLimitBucket(Base):
 
     bucket_key: Mapped[str] = mapped_column(String(128), primary_key=True)
     policy_name: Mapped[str] = mapped_column(String(64), nullable=False)
-    request_count: Mapped[int] = mapped_column(
-        Integer, nullable=False, server_default=text("0")
-    )
+    request_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
     window_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    failure_count: Mapped[int] = mapped_column(
-        Integer, nullable=False, server_default=text("0")
-    )
+    failure_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
@@ -1063,9 +1047,7 @@ class ModelConfig(Base):
         UniqueConstraint("task_type", name="uq_model_configs_task_type"),
         CheckConstraint("num_ctx >= 512 AND num_ctx <= 262144", name="num_ctx_bounds"),
         CheckConstraint("connect_timeout_seconds > 0", name="connect_timeout_positive"),
-        CheckConstraint(
-            "first_token_timeout_seconds > 0", name="first_token_timeout_positive"
-        ),
+        CheckConstraint("first_token_timeout_seconds > 0", name="first_token_timeout_positive"),
         CheckConstraint("total_timeout_seconds > 0", name="total_timeout_positive"),
     )
 
@@ -1551,6 +1533,7 @@ class ConversationAnalysis(Base):
         DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
     )
 
+
 class ConversationParticipant(Base):
     """Speaker diarization label-to-role mapping scoped to a single tenant (CNV-030)."""
 
@@ -1599,9 +1582,7 @@ class ConversationParticipant(Base):
         ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True,
     )
-    mapped_customer_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True), nullable=True
-    )
+    mapped_customer_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -1877,7 +1858,6 @@ class Tagging(Base):
     )
 
 
-
 class SupportTicket(Base):
     """Tenant-scoped support ticket with escalation reason and human handoff (CNV-036)."""
 
@@ -1962,5 +1942,249 @@ class SupportTicket(Base):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
     updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class Workflow(Base):
+    """Tenant-scoped automation rule with trigger, conditions, actions & retry cap (CNV-042)."""
+
+    __tablename__ = "workflows"
+    __table_args__ = (
+        UniqueConstraint("org_id", "id", name="uq_workflows_org_id_id"),
+        CheckConstraint(
+            "trigger_event IN ('lead.created', 'ticket.escalated')",
+            name="workflows_trigger_valid",
+        ),
+        CheckConstraint("retry_max >= 1 AND retry_max <= 10", name="workflows_retry_range"),
+        Index("ix_workflows_org_trigger_enabled", "org_id", "trigger_event", "is_enabled"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    trigger_event: Mapped[str] = mapped_column(String(64), nullable=False)
+    condition_json: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    actions_json: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    is_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
+    retry_max: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=3, server_default=text("3")
+    )
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class WorkflowExecution(Base):
+    """Idempotent execution log per workflow & replay key (CNV-042)."""
+
+    __tablename__ = "workflow_executions"
+    __table_args__ = (
+        UniqueConstraint("org_id", "id", name="uq_workflow_executions_org_id_id"),
+        UniqueConstraint(
+            "org_id",
+            "workflow_id",
+            "idempotency_key",
+            name="uq_workflow_executions_org_wf_idem",
+        ),
+        ForeignKeyConstraint(
+            ["org_id", "workflow_id"],
+            ["workflows.org_id", "workflows.id"],
+            ondelete="CASCADE",
+            name="fk_workflow_executions_org_workflow",
+        ),
+        CheckConstraint(
+            "status IN ('pending', 'succeeded', 'failed', 'awaiting_approval')",
+            name="workflow_executions_status_valid",
+        ),
+        Index(
+            "ix_workflow_executions_org_wf_created",
+            "org_id",
+            "workflow_id",
+            "created_at",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    workflow_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    trigger_event: Mapped[str] = mapped_column(String(64), nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="pending", server_default=text("'pending'")
+    )
+    attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default=text("0")
+    )
+    max_attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=3, server_default=text("3")
+    )
+    last_error: Mapped[str] = mapped_column(
+        Text, nullable=False, default="", server_default=text("''")
+    )
+    context_json: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    result_json: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class ApprovalRequest(Base):
+    """Human-in-the-loop approval task required before sensitive workflow/AI actions (CNV-042)."""
+
+    __tablename__ = "approvals"
+    __table_args__ = (
+        UniqueConstraint("org_id", "id", name="uq_approvals_org_id_id"),
+        ForeignKeyConstraint(
+            ["org_id", "execution_id"],
+            ["workflow_executions.org_id", "workflow_executions.id"],
+            ondelete="SET NULL",
+            name="fk_approvals_org_execution",
+        ),
+        CheckConstraint(
+            "action_type IN ('lead_status_change', 'ticket_escalate', "
+            "'outbound_message', 'data_export', 'record_delete')",
+            name="approvals_action_type_valid",
+        ),
+        CheckConstraint(
+            "requested_by IN ('workflow', 'ai', 'user')",
+            name="approvals_requested_by_valid",
+        ),
+        CheckConstraint(
+            "status IN ('pending', 'approved', 'rejected')",
+            name="approvals_status_valid",
+        ),
+        Index("ix_approvals_org_status", "org_id", "status", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    execution_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    action_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    target_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    target_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    requested_by: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="workflow", server_default=text("'workflow'")
+    )
+    requested_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    payload_json: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="pending", server_default=text("'pending'")
+    )
+    decided_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    decision_reason: Mapped[str] = mapped_column(
+        String(500), nullable=False, default="", server_default=text("''")
+    )
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class Notification(Base):
+    """Tenant-scoped in-app notification created by automation workflows (CNV-042)."""
+
+    __tablename__ = "notifications"
+    __table_args__ = (
+        Index(
+            "ix_notifications_org_user_read",
+            "org_id",
+            "user_id",
+            "is_read",
+            "created_at",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=True,
+    )
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default=text("''"))
+    kind: Mapped[str] = mapped_column(
+        String(48), nullable=False, default="workflow", server_default=text("'workflow'")
+    )
+    resource_type: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="", server_default=text("''")
+    )
+    resource_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    is_read: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

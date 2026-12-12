@@ -30,6 +30,8 @@ from app.support.schemas import (
     TicketSource,
     TicketStatus,
 )
+from app.workflows.repository import WorkflowRepository, get_workflow_repository
+from app.workflows.service import TriggerEventContext, WorkflowEngineService
 
 support_router = APIRouter(tags=["support"])
 
@@ -166,6 +168,7 @@ async def create_ticket(
     crm_repo: CrmRepository = Depends(get_crm_repository),
     org_repo: OrgRepository = Depends(get_org_repository),
     audit_repo: AuditRepository = Depends(get_audit_repository),
+    wf_repo: WorkflowRepository = Depends(get_workflow_repository),
 ) -> TicketOut:
     """Create a support ticket or an assistant escalation draft requiring human confirmation."""
     verify_csrf_and_origin(
@@ -238,8 +241,7 @@ async def create_ticket(
             ticket_id=created.id,
             interaction_type="ticket_created",
             summary=(
-                f"Support ticket created ({payload.escalation_reason}): "
-                f"{payload.subject[:120]}"
+                f"Support ticket created ({payload.escalation_reason}): {payload.subject[:120]}"
             ),
             actor_user_id=auth.user.id,
         )
@@ -258,6 +260,23 @@ async def create_ticket(
             "escalation_reason": created.escalation_reason,
         },
     )
+    if initial_status == "open" and (
+        payload.priority in {"high", "urgent"} or payload.source != "manual"
+    ):
+        await WorkflowEngineService(wf_repo=wf_repo, crm_repo=crm_repo).dispatch_event(
+            TriggerEventContext(
+                org_id=org_id,
+                trigger_event="ticket.escalated",
+                idempotency_key=f"ticket.escalated:{created.id}",
+                resource_type="ticket",
+                resource_id=created.id,
+                actor_user_id=auth.user.id,
+                customer_id=created.customer_id,
+                assigned_to=created.assigned_to,
+                title=created.subject,
+                priority=created.priority,
+            )
+        )
     await repo.commit()
     return _ticket_out(created)
 
@@ -274,6 +293,7 @@ async def confirm_ticket_draft(
     crm_repo: CrmRepository = Depends(get_crm_repository),
     org_repo: OrgRepository = Depends(get_org_repository),
     audit_repo: AuditRepository = Depends(get_audit_repository),
+    wf_repo: WorkflowRepository = Depends(get_workflow_repository),
 ) -> TicketOut:
     """Confirm an assistant escalation draft and open it in the support queue."""
     verify_csrf_and_origin(
@@ -340,6 +360,20 @@ async def confirm_ticket_draft(
         action="support.ticket.confirmed",
         target_id=updated.id,
         diff={"priority": updated.priority, "assigned_to": str(updated.assigned_to or "")},
+    )
+    await WorkflowEngineService(wf_repo=wf_repo, crm_repo=crm_repo).dispatch_event(
+        TriggerEventContext(
+            org_id=org_id,
+            trigger_event="ticket.escalated",
+            idempotency_key=f"ticket.escalated:{updated.id}",
+            resource_type="ticket",
+            resource_id=updated.id,
+            actor_user_id=auth.user.id,
+            customer_id=updated.customer_id,
+            assigned_to=updated.assigned_to,
+            title=updated.subject,
+            priority=updated.priority,
+        )
     )
     await repo.commit()
     return _ticket_out(updated)

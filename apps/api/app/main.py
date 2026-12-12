@@ -38,6 +38,7 @@ from app.orgs.setup import setup_router
 from app.speech.diarization import diarization_router
 from app.speech.router import speech_router
 from app.support.router import support_router
+from app.workflows.router import workflows_router
 
 
 async def _handle_validation_error(
@@ -170,6 +171,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(analytics_router, prefix=resolved.api_v1_prefix)
     application.include_router(exports_router, prefix=resolved.api_v1_prefix)
     application.include_router(support_router, prefix=resolved.api_v1_prefix)
+    application.include_router(workflows_router, prefix=resolved.api_v1_prefix)
 
     @application.get("/health", tags=["system"])
     @application.get(f"{resolved.api_v1_prefix}/health", tags=["system"])
