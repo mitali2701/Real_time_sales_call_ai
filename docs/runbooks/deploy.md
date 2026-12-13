@@ -34,3 +34,65 @@
    python infra/scripts/smoke_check.py --base-url https://<your-host> --wait-seconds 90
    ```
    Confirm `/health` returns `200`, `/ready` returns `200` (`database: ok`), and security headers match `apps/web/public/_headers`.
+
+---
+
+## Staging Environment, E2E & OWASP ZAP Setup
+
+Both `.github/workflows/deploy-staging.yml` and `.github/workflows/zap-baseline.yml` target the GitHub **`staging`** environment. Do **not** point `STAGING_URL` at a live production site with real customer data.
+
+### Required GitHub `staging` Environment Variables & Secrets
+
+| Name | Kind | Purpose |
+|---|---|---|
+| `STAGING_URL` | Environment Variable | Staging Cloudflare Pages HTTPS origin (e.g. `https://staging.convora-ai-web.pages.dev`). |
+| `CLOUDFLARE_PAGES_PROJECT` | Environment Variable (optional) | Defaults to `convora-ai-web`. |
+| `DATABASE_URL_MIGRATIONS` | Environment Secret | Neon staging owner DSN used exclusively for `alembic upgrade head`. |
+| `RENDER_DEPLOY_HOOK_URL` | Environment Secret | Render deploy hook URL for the staging API service. |
+| `CLOUDFLARE_API_TOKEN` | Environment Secret (optional) | Scoped Cloudflare Pages edit token for publishing the `staging` branch bundle. |
+| `CLOUDFLARE_ACCOUNT_ID` | Environment Secret (optional) | Cloudflare account ID paired with `CLOUDFLARE_API_TOKEN`. |
+
+### Running Staging Verification & OWASP ZAP
+
+1. After configuring the `staging` environment above, trigger `.github/workflows/deploy-staging.yml` (via `workflow_dispatch` or push to `dev`) to apply migrations, deploy, and run `infra/scripts/smoke_check.py`.
+2. Trigger `.github/workflows/zap-baseline.yml` (automatically on `dev` push once `STAGING_URL` is set, or via `workflow_dispatch`) and inspect the uploaded `zap-baseline-report` artifact.
+3. Authenticated Playwright E2E against staging (`apps/web/e2e/vertical-slice.spec.ts`) must run only against an isolated staging database/environment, never against production.
+
+### Cloudflare Pages vs. Unrelated Worker Integration
+
+- Production & preview frontend deploys are served by **Cloudflare Pages** project `convora-ai-web` (`apps/web/wrangler.toml`, build root `apps/web`, output `dist`, Node `22.12.0`).
+- This repository has **no** root `wrangler.toml` / `wrangler.json` / `wrangler.jsonc`. If a non-required `Workers Builds: real-time-sales-call-ai` check appears on PRs, it originates from a separate Cloudflare Dashboard Git integration and does not affect `convora-ai-web` Pages builds; removing or disconnecting it is an owner-only Dashboard action.
+
+---
+
+## Resend Production Email Domain Setup
+
+By default, Resend's sandbox sender (`EMAIL_FROM=onboarding@resend.dev`) only permits delivery to the Resend account owner's verified email address and returns HTTP `403` for all other recipients. To enable registration verification, password reset, and teammate invitations for general users:
+
+1. **Add a custom domain in Resend Dashboard** (Domains -> Add Domain, e.g. `mail.yourdomain.com` or `yourdomain.com`).
+2. **Publish the exact DNS records issued by Resend** at your DNS provider (Resend generates domain-specific **SPF/MX**, **DKIM (`TXT`)**, and optional **DMARC (`TXT`)** records — never invent or hardcode record values).
+3. **Wait for Resend domain status = `Verified`**.
+4. **Update Render (`convora-api`) environment variable:**
+   - Set `EMAIL_FROM` to an address on the verified domain (e.g. `CONVORA AI <noreply@yourdomain.com>`).
+   - Keep `EMAIL_TRANSPORT=https`, `EMAIL_API_URL=https://api.resend.com/emails`, and `EMAIL_API_KEY` stored only in Render secrets.
+5. **Safe verification procedure:**
+   - Register a controlled test account, confirm `201` on `/api/v1/auth/register` and `Delivered` in Resend Events.
+   - Verify the email link points to the exact `APP_BASE_URL` HTTPS origin.
+   - Confirm single-use verification (second submission of the same token fails) and token expiry (`EMAIL_VERIFICATION_TTL_HOURS=24`, `EMAIL_RESET_TTL_MINUTES=15`).
+   - Confirm `apps/api/app/auth/email.py` logs only sanitized status/code/request_id without recipient email, API key, or verification tokens.
+
+---
+
+## Real AI Inference & Speech-to-Text Capabilities
+
+### AI Inference (`apps/api/app/ai/adapters/`)
+
+- **Current Render Free Deployment:** `ALLOW_CLOUD_INFERENCE=false`, `OLLAMA_BASE_URL=http://127.0.0.1:11434`. Because Render Free provides 512 MB RAM and no co-located Ollama daemon, `/ready` reports `model_adapter: "deterministic_fallback"` and `/api/v1/ai/health` reports `status: "fallback"`.
+- **Architecture:** `OllamaHttpLLMAdapter` enforces SSRF protection (`validate_private_ollama_url` allows loopback and explicit `OLLAMA_ALLOWED_PRIVATE_HOSTS` only), streaming connect/first-token/total timeouts (`LLM_CONNECT_TIMEOUT_SECONDS=3`, `LLM_FIRST_TOKEN_TIMEOUT_SECONDS=20`, `LLM_TOTAL_TIMEOUT_SECONDS=60`), circuit-breaker protection, and primary -> secondary -> deterministic fallback (`qwen3:8b` -> `gemma4:e4b` -> `phi3:mini`).
+- **Enabling Live Local/Private AI Inference:** Host Ollama on a private network node with >= 8–16 GB RAM (or GPU), pull the configured models, and set `OLLAMA_BASE_URL` + `OLLAMA_ALLOWED_PRIVATE_HOSTS` in the API environment. Cloud inference remains gated off (`ALLOW_CLOUD_INFERENCE=false`) until explicitly authorized.
+
+### Speech-to-Text (`apps/api/app/speech/transcriber.py`)
+
+- **Current Render Free Deployment:** `STT_BACKEND=stub` (`DeterministicStubTranscriber`) because `faster-whisper` weights (`small` ~500 MB / `tiny` ~75 MB) exceed Render Free 512 MB RAM limits.
+- **Audio & Privacy Controls:** `apps/api/app/speech/normalizer.py` normalizes uploads via `ffmpeg -protocol_whitelist file` to 16 kHz mono WAV (`MAX_AUDIO_BYTES=50 MB`, `MAX_AUDIO_MINUTES=45`, `FFMPEG_TIMEOUT_SECONDS=30`), offloaded via `asyncio.to_thread`. Consent (`recording` + `transcription`) is re-verified inside the worker, card/ID digits are masked in transcripts and word timestamps, and temporary audio is deleted immediately unless org retention is enabled.
+- **Enabling Real STT:** Deploy on a worker/container with >= 2 GB RAM, install `faster-whisper`, and set `STT_BACKEND=faster_whisper` (`WHISPER_MODEL_SIZE=small`, `WHISPER_FALLBACK_MODEL_SIZE=tiny`). Do not represent `STT_BACKEND=stub` as live speech transcription.
