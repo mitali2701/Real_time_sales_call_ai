@@ -123,6 +123,13 @@ def test_create_app_masks_unhandled_exceptions_with_rfc9457_and_sanitized_log(
 
     assert response.status_code == 500
     assert response.headers["content-type"].startswith("application/problem+json")
+    assert response.headers["x-request-id"] == "req-unhandled-1"
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["x-frame-options"] == "DENY"
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["content-security-policy"] == (
+        "default-src 'none'; frame-ancestors 'none'"
+    )
     assert response.json() == {
         "type": "https://api.convora.example/problems/internal",
         "title": "Internal server error",
@@ -138,19 +145,20 @@ def test_create_app_masks_unhandled_exceptions_with_rfc9457_and_sanitized_log(
 
 
 def test_async_services_offload_argon2_calls_to_thread() -> None:
-    """Async auth/org service methods must wrap Argon2id CPU calls in asyncio.to_thread."""
+    """Async functions across app/ must wrap Argon2id CPU calls in asyncio.to_thread."""
     import ast
     from pathlib import Path
 
-    api_root = Path(__file__).resolve().parents[2]
+    app_dir = Path(__file__).resolve().parents[2] / "app"
     argon2_methods = {"hash_password", "verify_password", "dummy_verify"}
-    for rel in ("app/auth/service.py", "app/orgs/service.py"):
-        tree = ast.parse((api_root / rel).read_text(encoding="utf-8"))
+    for py_file in sorted(app_dir.rglob("*.py")):
+        tree = ast.parse(py_file.read_text(encoding="utf-8-sig"))
         for node in ast.walk(tree):
             if isinstance(node, ast.AsyncFunctionDef):
                 for call in ast.walk(node):
                     if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute):
                         if call.func.attr in argon2_methods:
+                            rel = py_file.relative_to(app_dir.parent)
                             raise AssertionError(
                                 f"{rel}:{call.lineno} calls {call.func.attr}() synchronously "
                                 f"inside async def {node.name} without asyncio.to_thread"
