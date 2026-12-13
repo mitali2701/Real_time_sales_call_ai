@@ -109,11 +109,44 @@ def test_render_blueprint_and_cloudflare_proxy_configs_satisfy_security_invarian
     assert "healthCheckPath: /ready" in render_text
     assert "ALLOW_CLOUD_INFERENCE" in render_text
     assert "SESSION_COOKIE_SECURE" in render_text
+    assert "value: https" in render_text
+    assert "EMAIL_API_URL" in render_text
+    assert "EMBEDDING_BACKEND" in render_text
+    assert "STT_BACKEND" in render_text
+
+    dockerfile_text = (REPO_ROOT / "apps" / "api" / "Dockerfile").read_text(encoding="utf-8")
+    assert "ffmpeg" in dockerfile_text
+    assert "${PORT:-8000}" in dockerfile_text
+
+    # Verify production Render env defaults boot create_app() cleanly without startup errors
+    prod_settings = Settings(
+        app_env="production",
+        session_cookie_secure=True,
+        allow_cloud_inference=False,
+        kb_process_inline=True,
+        speech_process_inline=True,
+        embedding_backend="local",
+        stt_backend="stub",
+        email_transport="https",
+        email_api_url="https://mail.convora.invalid/send",
+        email_api_key="prod-test-mail-key-0123456789abcdef",
+        email_from="noreply@convora.invalid",
+        app_base_url="https://convora-web.pages.dev",
+        allowed_origins="https://convora-web.pages.dev",
+        database_url="postgresql+asyncpg://convora_app:pass@ep-demo.neon.tech/convora?sslmode=require&channel_binding=require",
+        database_url_migrations="postgresql+asyncpg://owner:pass@ep-demo.neon.tech/convora?sslmode=require&channel_binding=require",
+        secret_key="a" * 64,
+        data_encryption_key="b" * 64,
+    )
+    prod_app = create_app(prod_settings)
+    assert prod_app.openapi_url is None
 
     proxy_ts = (REPO_ROOT / "apps" / "web" / "functions" / "_proxy.ts").read_text(encoding="utf-8")
     assert "rewriteSetCookieForFirstParty" in proxy_ts
     assert "getSetCookie" in proxy_ts
     assert 'startsWith("domain=")' in proxy_ts
+    assert "cdn-loop" in proxy_ts
+    assert "cf-connecting-ip" in proxy_ts
 
     headers_cfg = (REPO_ROOT / "apps" / "web" / "public" / "_headers").read_text(encoding="utf-8")
     assert "Content-Security-Policy:" in headers_cfg

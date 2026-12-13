@@ -25,8 +25,18 @@ services:
         value: "true"
       - key: SPEECH_PROCESS_INLINE
         value: "true"
+      - key: EMBEDDING_BACKEND
+        value: local
+      - key: STT_BACKEND
+        value: stub
       - key: EMAIL_TRANSPORT
-        value: console
+        value: https
+      - key: EMAIL_API_URL
+        sync: false
+      - key: EMAIL_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
       - key: APP_BASE_URL
         sync: false
       - key: ALLOWED_ORIGINS
