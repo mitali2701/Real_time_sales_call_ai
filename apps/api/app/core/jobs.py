@@ -100,6 +100,16 @@ class JobQueueRepository(Protocol):
     ) -> list[JobRecord]:
         """Atomically claim queued or crashed-stale jobs via SKIP LOCKED."""
 
+    async def claim_job_by_id(
+        self,
+        *,
+        org_id: uuid.UUID,
+        job_id: uuid.UUID,
+        worker_id: str,
+        now: datetime,
+    ) -> JobRecord | None:
+        """Atomically claim a single queued job strictly within org_id for inline execution."""
+
     async def mark_succeeded(
         self, *, org_id: uuid.UUID, job_id: uuid.UUID, now: datetime
     ) -> JobRecord | None:
@@ -158,6 +168,36 @@ class SqlJobQueueRepository:
         scoped = self._jobs_repo(org_id)
         row = await scoped.get_scoped_by_id(BackgroundJob, job_id)
         return _to_job_record(row) if row is not None else None
+
+    async def claim_job_by_id(
+        self,
+        *,
+        org_id: uuid.UUID,
+        job_id: uuid.UUID,
+        worker_id: str,
+        now: datetime,
+    ) -> JobRecord | None:
+        await set_tenant_context(self._session, org_id)
+        row = (
+            await self._session.execute(
+                select(BackgroundJob)
+                .where(
+                    BackgroundJob.org_id == org_id,
+                    BackgroundJob.id == job_id,
+                    BackgroundJob.state == "queued",
+                )
+                .with_for_update(skip_locked=True)
+            )
+        ).scalar_one_or_none()
+        if row is None or row.attempts >= row.max_attempts:
+            return None
+        row.state = "running"
+        row.attempts += 1
+        row.locked_at = now
+        row.locked_by = worker_id
+        row.updated_at = now
+        await self._session.flush()
+        return _to_job_record(row)
 
     async def claim_next_jobs(
         self,

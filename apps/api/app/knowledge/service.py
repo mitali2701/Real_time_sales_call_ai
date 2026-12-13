@@ -195,11 +195,12 @@ class KnowledgeIngestionService:
             raise
 
         if self._settings.kb_process_inline:
-            await self.run_worker_once(
+            await self.run_inline_job(
                 repo=repo,
                 jobs=jobs,
+                org_id=org_id,
+                job_id=job_rec.id,
                 worker_id="inline-api",
-                limit=5,
             )
             refreshed_doc = await repo.get_document(org_id, doc_rec.id)
             refreshed_ver = await repo.get_version(org_id, ver_rec.id)
@@ -290,7 +291,13 @@ class KnowledgeIngestionService:
         )
         await repo.commit()
         if self._settings.kb_process_inline:
-            await self.run_worker_once(repo=repo, jobs=jobs, worker_id="inline-reindex", limit=5)
+            await self.run_inline_job(
+                repo=repo,
+                jobs=jobs,
+                org_id=org_id,
+                job_id=job_rec.id,
+                worker_id="inline-reindex",
+            )
             refreshed = await jobs.get_job(org_id, job_rec.id)
             if refreshed is not None:
                 job_rec = refreshed
@@ -342,6 +349,28 @@ class KnowledgeIngestionService:
                 self._storage.delete_object(org_id=org_id, storage_key=key)
             except FileStorageError:
                 pass
+
+    async def run_inline_job(
+        self,
+        *,
+        repo: KnowledgeRepository,
+        jobs: JobQueueRepository,
+        org_id: uuid.UUID,
+        job_id: uuid.UUID,
+        worker_id: str = "inline-api",
+    ) -> bool:
+        """Process ONLY the caller's single job within org_id (never drains other tenants)."""
+        claimed = await jobs.claim_job_by_id(
+            org_id=org_id,
+            job_id=job_id,
+            worker_id=worker_id,
+            now=datetime.now(UTC),
+        )
+        if claimed is None:
+            return False
+        await repo.commit()
+        await self._process_claimed_job(repo=repo, jobs=jobs, job=claimed)
+        return True
 
     async def run_worker_once(
         self,

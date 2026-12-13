@@ -240,38 +240,42 @@ async def create_analytics_export(
         "from_date": payload.from_date.isoformat() if payload.from_date is not None else None,
         "to_date": payload.to_date.isoformat() if payload.to_date is not None else None,
     }
-    enqueued = await jobs.enqueue_job(
-        org_id=org_id,
-        job_type="analytics_export",
-        resource_type="analytics_export",
-        resource_id=export_resource_id,
-        payload=job_payload,
-        max_attempts=1,
-        now=now,
-    )
-    completed = await jobs.mark_succeeded(org_id=org_id, job_id=enqueued.id, now=now)
-    final_job = completed or enqueued
+    try:
+        enqueued = await jobs.enqueue_job(
+            org_id=org_id,
+            job_type="analytics_export",
+            resource_type="analytics_export",
+            resource_id=export_resource_id,
+            payload=job_payload,
+            max_attempts=1,
+            now=now,
+        )
+        completed = await jobs.mark_succeeded(org_id=org_id, job_id=enqueued.id, now=now)
+        final_job = completed or enqueued
 
-    audit_svc = AuditService(settings=settings)
-    await audit_svc.record_security_event(
-        audit_repo,
-        org_id=org_id,
-        actor_user_id=auth.user.id,
-        action="analytics.exported",
-        target_type="analytics_export",
-        target_id=str(final_job.id),
-        result="success",
-        request_id=request_id,
-        client_ip=_resolved_ip(request, settings),
-        diff_summary={
-            "metric": payload.metric,
-            "format": payload.format,
-            "row_count": len(dataset.rows),
-            "branch_id": str(payload.branch_id) if payload.branch_id is not None else None,
-        },
-    )
-    await repo.commit()
-    await audit_repo.commit()
+        audit_svc = AuditService(settings=settings)
+        await audit_svc.record_security_event(
+            audit_repo,
+            org_id=org_id,
+            actor_user_id=auth.user.id,
+            action="analytics.exported",
+            target_type="analytics_export",
+            target_id=str(final_job.id),
+            result="success",
+            request_id=request_id,
+            client_ip=_resolved_ip(request, settings),
+            diff_summary={
+                "metric": payload.metric,
+                "format": payload.format,
+                "row_count": len(dataset.rows),
+                "branch_id": str(payload.branch_id) if payload.branch_id is not None else None,
+            },
+        )
+        await repo.commit()
+        await audit_repo.commit()
+    except Exception:
+        storage.delete_object(org_id=org_id, storage_key=stored.storage_key)
+        raise
     return _to_export_out(final_job)
 
 

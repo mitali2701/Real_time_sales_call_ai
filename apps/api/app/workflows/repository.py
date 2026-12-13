@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Protocol
@@ -271,6 +273,8 @@ class WorkflowRepository(Protocol):
 
     async def commit(self) -> None: ...
 
+    def attempt_savepoint(self) -> Any: ...
+
 
 class SqlWorkflowRepository:
     """PostgreSQL RLS-enforced repository for workflows, executions, approvals & notifications."""
@@ -280,6 +284,11 @@ class SqlWorkflowRepository:
 
     async def commit(self) -> None:
         await self._session.commit()
+
+    @asynccontextmanager
+    async def attempt_savepoint(self) -> AsyncIterator[None]:
+        async with self._session.begin_nested():
+            yield
 
     async def list_workflows(
         self,
@@ -502,8 +511,17 @@ class SqlWorkflowRepository:
         reason: str,
         now: datetime,
     ) -> ApprovalRecord | None:
-        scoped = TenantScopedRepository[ApprovalRequest](self._session, org_id)
-        row = await scoped.get_scoped_by_id(ApprovalRequest, approval_id)
+        await set_tenant_context(self._session, org_id)
+        row = (
+            await self._session.execute(
+                select(ApprovalRequest)
+                .where(
+                    ApprovalRequest.org_id == org_id,
+                    ApprovalRequest.id == approval_id,
+                )
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
         if row is None or row.status != "pending":
             return None
         row.status = status
@@ -589,6 +607,10 @@ class InMemoryWorkflowRepository:
 
     async def commit(self) -> None:
         return None
+
+    @asynccontextmanager
+    async def attempt_savepoint(self) -> AsyncIterator[None]:
+        yield
 
     async def list_workflows(
         self,

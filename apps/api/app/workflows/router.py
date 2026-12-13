@@ -11,10 +11,13 @@ from fastapi import APIRouter, Depends, Query, Request, status
 from app.auth.csrf import verify_csrf_and_origin
 from app.auth.router import _resolved_ip, get_current_session
 from app.auth.service import AuthenticatedSession
+from app.business.templates.repository import TemplateRepository
+from app.business.templates.router import get_template_repository
 from app.config import Settings
 from app.core.audit import AuditRepository, AuditService, get_audit_repository
 from app.core.permissions import require_permission
 from app.crm.repository import CrmRepository, get_crm_repository
+from app.crm.router import _resolve_org_pipeline_stages
 from app.deps import get_app_settings, get_request_id
 from app.errors import ProblemError
 from app.orgs.repository import OrgRepository
@@ -354,6 +357,7 @@ async def decide_approval(
     settings: Settings = Depends(get_app_settings),
     repo: WorkflowRepository = Depends(get_workflow_repository),
     crm_repo: CrmRepository = Depends(get_crm_repository),
+    template_repo: TemplateRepository = Depends(get_template_repository),
     audit_repo: AuditRepository = Depends(get_audit_repository),
     request_id: str = Depends(get_request_id),
 ) -> ApprovalOut:
@@ -364,6 +368,7 @@ async def decide_approval(
         settings=settings,
     )
     org_id = _require_org_id(auth)
+    allowed_stages = await _resolve_org_pipeline_stages(org_id, template_repo)
     svc = WorkflowEngineService(wf_repo=repo, crm_repo=crm_repo)
     decided = await svc.decide_approval(
         org_id=org_id,
@@ -372,6 +377,7 @@ async def decide_approval(
         reason=payload.reason.strip(),
         actor_user_id=auth.user.id,
         is_ai_caller=False,
+        allowed_lead_stages=allowed_stages,
     )
     await AuditService(settings=settings).record_security_event(
         audit_repo,

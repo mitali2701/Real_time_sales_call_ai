@@ -77,6 +77,7 @@ class SupportRepository(Protocol):
         org_id: uuid.UUID,
         ticket_id: uuid.UUID,
         fields: dict[str, Any],
+        expected_status: str | None = None,
     ) -> TicketRecord | None: ...
 
     async def count_active(self, *, org_id: uuid.UUID, assigned_to: uuid.UUID | None) -> int: ...
@@ -200,16 +201,18 @@ class SqlSupportRepository:
         org_id: uuid.UUID,
         ticket_id: uuid.UUID,
         fields: dict[str, Any],
+        expected_status: str | None = None,
     ) -> TicketRecord | None:
         await self._bind(org_id)
-        row = (
-            await self.session.execute(
-                select(SupportTicket).where(
-                    and_(SupportTicket.org_id == org_id, SupportTicket.id == ticket_id)
-                )
-            )
-        ).scalar_one_or_none()
+        stmt = (
+            select(SupportTicket)
+            .where(and_(SupportTicket.org_id == org_id, SupportTicket.id == ticket_id))
+            .with_for_update()
+        )
+        row = (await self.session.execute(stmt)).scalar_one_or_none()
         if row is None:
+            return None
+        if expected_status is not None and row.status != expected_status:
             return None
         resolved = _apply_resolution(row.status, row.resolved_at, fields)
         for key, value in fields.items():
@@ -305,9 +308,12 @@ class InMemorySupportRepository:
         org_id: uuid.UUID,
         ticket_id: uuid.UUID,
         fields: dict[str, Any],
+        expected_status: str | None = None,
     ) -> TicketRecord | None:
         existing = await self.get_ticket(org_id=org_id, ticket_id=ticket_id)
         if existing is None:
+            return None
+        if expected_status is not None and existing.status != expected_status:
             return None
         resolved = _apply_resolution(existing.status, existing.resolved_at, fields)
         updated = replace(existing, **fields, resolved_at=resolved, updated_at=datetime.now(UTC))

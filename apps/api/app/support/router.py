@@ -326,13 +326,18 @@ async def confirm_ticket_draft(
     fields["confirmed_by"] = auth.user.id
     fields["confirmed_at"] = now
 
-    updated = await repo.update_ticket(org_id=org_id, ticket_id=ticket_id, fields=fields)
+    updated = await repo.update_ticket(
+        org_id=org_id,
+        ticket_id=ticket_id,
+        fields=fields,
+        expected_status="draft",
+    )
     if updated is None:
         raise ProblemError(
-            status=404,
-            title="Ticket not found",
-            detail="Support ticket does not exist in this organization.",
-            problem_type="not-found",
+            status=409,
+            title="Already confirmed",
+            detail="Only draft escalation tickets can be confirmed.",
+            problem_type="conflict",
         )
     if updated.conversation_id is not None:
         await consent_repo.flag_handoff(
