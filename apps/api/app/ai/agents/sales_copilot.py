@@ -566,8 +566,8 @@ class SalesCopilotService:
 )
 async def get_conversation_suggestions(
     conversation_id: uuid.UUID,
-    _rate: RateLimitDecision = Depends(rate_limit_dependency("ai", scope="org_or_ip")),
     auth: AuthenticatedSession = Depends(require_permission("conv:read")),
+    _rate: RateLimitDecision = Depends(rate_limit_dependency("ai", scope="org_or_ip")),
     consent_repo: ConsentRepository = Depends(get_consent_repository),
     speech_repo: SpeechRepository = Depends(get_speech_repository),
     analysis_repo: ConversationAnalysisRepository = Depends(get_conversation_analysis_repository),
@@ -579,7 +579,7 @@ async def get_conversation_suggestions(
     request_id: str = Depends(get_request_id),
 ) -> SalesCopilotOut:
     """Return grounded, draft-only Sales Copilot suggestions for a conversation."""
-    if auth.session.active_org_id is None:
+    if auth.active_org_id is None:
         raise ProblemError(
             status=403,
             title="Active organization required",
@@ -594,9 +594,8 @@ async def get_conversation_suggestions(
             detail="Sales Copilot requires conv:read, catalog:read, and kb:read permissions.",
             problem_type="auth/forbidden",
         )
-    conv = await consent_repo.get_conversation(
-        org_id=auth.session.active_org_id, conversation_id=conversation_id
-    )
+    org_id = auth.active_org_id
+    conv = await consent_repo.get_conversation(org_id=org_id, conversation_id=conversation_id)
     if conv is None:
         raise ProblemError(
             status=404,
@@ -613,7 +612,7 @@ async def get_conversation_suggestions(
         )
     service = SalesCopilotService(model_router=model_router, settings=settings)
     return await service.generate_suggestions(
-        org_id=auth.session.active_org_id,
+        org_id=org_id,
         actor_user_id=auth.user.id,
         conversation_id=conversation_id,
         request_id=request_id,

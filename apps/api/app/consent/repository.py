@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from typing import Any, Literal, Protocol
 
 from fastapi import Depends
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import set_tenant_context
@@ -16,9 +16,14 @@ from app.core.models import (
     ConsentRecord,
     Conversation,
     Customer,
+    CustomerInteraction,
+    DocumentVersion,
     FileObject,
+    Lead,
     Organization,
     RetentionPolicy,
+    SupportTicket,
+    Tagging,
 )
 from app.core.tenancy import TenantScopedRepository
 from app.deps import get_db_session
@@ -26,7 +31,9 @@ from app.deps import get_db_session
 ConsentType = Literal[
     "recording", "transcription", "ai_analysis", "cloud_processing", "follow_up"
 ]
-LawfulBasis = Literal["customer_affirmative", "uploader_attestation", "withdrawal"]
+LawfulBasis = Literal[
+    "customer_affirmative", "contractual_notice", "uploader_attestation", "withdrawal"
+]
 ConversationChannel = Literal["upload", "live", "phone", "web"]
 
 
@@ -508,13 +515,57 @@ class SqlConsentRepository:
         ).scalars().all()
         keys = [f.storage_key for f in file_rows]
         if file_rows:
+            target_ids = [f.id for f in file_rows]
+            # Detach audio_file_object_id before deletion for defense-in-depth with composite FKs
+            await self._session.execute(
+                update(Conversation)
+                .where(
+                    Conversation.org_id == org_id,
+                    Conversation.audio_file_object_id.in_(target_ids),
+                )
+                .values(audio_file_object_id=None)
+            )
             await self._session.execute(
                 delete(FileObject).where(
                     FileObject.org_id == org_id,
-                    FileObject.id.in_([f.id for f in file_rows]),
+                    FileObject.id.in_(target_ids),
                 )
             )
         return keys
+
+    async def _detach_conversation_references(
+        self, org_id: uuid.UUID, conv_ids: list[uuid.UUID]
+    ) -> None:
+        if not conv_ids:
+            return
+        await self._session.execute(
+            update(Lead)
+            .where(Lead.org_id == org_id, Lead.created_from_conversation.in_(conv_ids))
+            .values(created_from_conversation=None)
+        )
+        await self._session.execute(
+            update(CustomerInteraction)
+            .where(
+                CustomerInteraction.org_id == org_id,
+                CustomerInteraction.conversation_id.in_(conv_ids),
+            )
+            .values(conversation_id=None)
+        )
+        await self._session.execute(
+            update(SupportTicket)
+            .where(
+                SupportTicket.org_id == org_id,
+                SupportTicket.conversation_id.in_(conv_ids),
+            )
+            .values(conversation_id=None)
+        )
+        await self._session.execute(
+            delete(Tagging).where(
+                Tagging.org_id == org_id,
+                Tagging.entity_type == "conversation",
+                Tagging.entity_id.in_(conv_ids),
+            )
+        )
 
     async def delete_conversation_cascade(
         self, org_id: uuid.UUID, conversation_id: uuid.UUID
@@ -531,6 +582,7 @@ class SqlConsentRepository:
         if conv is None:
             return False, []
         file_ids = [conv.audio_file_object_id] if conv.audio_file_object_id is not None else []
+        await self._detach_conversation_references(org_id, [conversation_id])
         await self._session.execute(
             delete(Conversation).where(
                 Conversation.org_id == org_id,
@@ -563,7 +615,22 @@ class SqlConsentRepository:
                 )
             )
         ).scalars().all()
+        conv_ids = [c.id for c in convs]
         file_ids = [c.audio_file_object_id for c in convs if c.audio_file_object_id is not None]
+        await self._detach_conversation_references(org_id, conv_ids)
+        # Detach support tickets referencing the customer and delete polymorphic customer tags
+        await self._session.execute(
+            update(SupportTicket)
+            .where(SupportTicket.org_id == org_id, SupportTicket.customer_id == customer_id)
+            .values(customer_id=None)
+        )
+        await self._session.execute(
+            delete(Tagging).where(
+                Tagging.org_id == org_id,
+                Tagging.entity_type == "customer",
+                Tagging.entity_id == customer_id,
+            )
+        )
         await self._session.execute(
             delete(Customer).where(
                 Customer.org_id == org_id,
@@ -602,6 +669,7 @@ class SqlConsentRepository:
         ]
 
         if conv_ids:
+            await self._detach_conversation_references(org_id, conv_ids)
             await self._session.execute(
                 delete(Conversation).where(
                     Conversation.org_id == org_id,
@@ -609,14 +677,21 @@ class SqlConsentRepository:
                 )
             )
 
-        # Purge expired audio objects independently of conversation transcript expiry
+        # Purge ONLY expired audio/temporary file objects; NEVER purge Knowledge Base files.
+        kb_file_ids_subq = select(DocumentVersion.file_object_id).where(
+            DocumentVersion.org_id == org_id
+        )
         expired_audio_files = (
             await self._session.execute(
                 select(FileObject).where(
                     FileObject.org_id == org_id,
+                    FileObject.id.notin_(kb_file_ids_subq),
                     (
                         (FileObject.expires_at.is_not(None) & (FileObject.expires_at <= now))
-                        | (FileObject.created_at <= audio_cutoff)
+                        | (
+                            FileObject.content_type.like("audio/%")
+                            & (FileObject.created_at <= audio_cutoff)
+                        )
                     ),
                 )
             )

@@ -2635,11 +2635,20 @@ class InMemoryConsentRepository:
             _, keys = await self.delete_conversation_cascade(org_id, conv.id)
             blob_keys.extend(keys)
 
+        kb_file_ids = {
+            v.file_object_id
+            for v in self._auth.document_versions.values()
+            if v.org_id == org_id
+        }
         expired_files = [
             f
             for f in list(self._auth.file_objects.values())
             if f.org_id == org_id
-            and ((f.expires_at is not None and f.expires_at <= now) or f.created_at <= audio_cutoff)
+            and f.id not in kb_file_ids
+            and (
+                (f.expires_at is not None and f.expires_at <= now)
+                or (f.content_type.startswith("audio/") and f.created_at <= audio_cutoff)
+            )
         ]
         for f in expired_files:
             self._auth.file_objects.pop(f.id, None)

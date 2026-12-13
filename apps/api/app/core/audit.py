@@ -380,7 +380,7 @@ class AuditService:
     ) -> int | None:
         """Sanitize and record an audit event; fail closed when `critical` is True."""
         is_critical = is_security_critical_action(event.action) if critical is None else critical
-        req_id = event.request_id.strip() or "unknown"
+        req_id = (event.request_id.strip() or "unknown")[:128]
         sanitized_event = replace(
             event,
             request_id=req_id,

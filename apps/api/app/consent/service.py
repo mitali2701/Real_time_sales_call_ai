@@ -190,6 +190,13 @@ class ConsentService:
         )
         if auth.active_org_id is None:
             raise AssertionError("active_org_id verified")
+        if not granted and delete_derived_data and not can(auth, "conv:delete"):
+            raise ProblemError(
+                status=403,
+                title="Forbidden",
+                detail="Deleting derived conversation data requires conv:delete permission.",
+                problem_type="forbidden",
+            )
         org_id = auth.active_org_id
         now = datetime.now(UTC)
         bounds = await repo.get_retention_bounds(org_id)

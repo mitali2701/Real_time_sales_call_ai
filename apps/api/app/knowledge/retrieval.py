@@ -10,7 +10,6 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal, Protocol
-from urllib.parse import urlparse
 
 import httpx
 from fastapi import Depends
@@ -18,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Float, cast, column, func, or_, select, table
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.adapters.base import LLMUnsafeUrlError, validate_private_ollama_url
 from app.auth.repository import AuditEventInput, SqlAuthRepository
 from app.auth.security import hash_metadata
 from app.auth.service import AuthenticatedSession
@@ -172,12 +172,16 @@ class OllamaEmbeddingAdapter:
         model_name: str = "bge-m3",
         dimensions: int = 1024,
         timeout_seconds: float = 20.0,
+        allowed_service_hosts: tuple[str, ...] = ("ollama", "ollama-local"),
         client: httpx.AsyncClient | None = None,
     ) -> None:
-        cleaned = base_url.strip().rstrip("/")
-        parsed = urlparse(cleaned)
-        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-            raise EmbeddingError("OLLAMA_BASE_URL must be a valid http(s) URL.")
+        try:
+            cleaned = validate_private_ollama_url(
+                base_url,
+                allowed_service_hosts=allowed_service_hosts,
+            )
+        except LLMUnsafeUrlError as exc:
+            raise EmbeddingError(str(exc)) from exc
         if dimensions < 1:
             raise EmbeddingError("Embedding dimensions must be >= 1.")
         self._endpoint = f"{cleaned}/api/embed"
@@ -196,7 +200,9 @@ class OllamaEmbeddingAdapter:
                     self._endpoint, json=payload, timeout=self._timeout
                 )
             else:
-                async with httpx.AsyncClient(timeout=self._timeout) as client:
+                async with httpx.AsyncClient(
+                    timeout=self._timeout, follow_redirects=False
+                ) as client:
                     resp = await client.post(self._endpoint, json=payload)
         except httpx.HTTPError as exc:
             raise EmbeddingError(
@@ -234,17 +240,20 @@ class OllamaEmbeddingAdapter:
 def build_embedding_adapter(settings: Settings) -> EmbeddingAdapter:
     """Resolve configured embedding backend without remote HuggingFace runtime downloads."""
     mode = settings.embedding_backend.strip().lower()
+    allowed_hosts = settings.allowed_ollama_hosts
     if mode == "ollama":
         return OllamaEmbeddingAdapter(
             base_url=settings.ollama_base_url,
             model_name=settings.embedding_model,
             dimensions=settings.embedding_dimensions,
+            allowed_service_hosts=allowed_hosts,
         )
     if mode == "auto" and not settings.is_local_or_test and settings.ollama_base_url.strip():
         return OllamaEmbeddingAdapter(
             base_url=settings.ollama_base_url,
             model_name=settings.embedding_model,
             dimensions=settings.embedding_dimensions,
+            allowed_service_hosts=allowed_hosts,
         )
     return LocalDeterministicEmbeddingAdapter(
         model_name=settings.embedding_model,

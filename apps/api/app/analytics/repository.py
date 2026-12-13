@@ -38,7 +38,10 @@ def sanitize_csv_cell(value: Any) -> str:
     text = str(value)
     if not text:
         return ""
-    if text[0] in _CSV_RISKY_PREFIXES or text.lstrip(" \t\r\n").startswith(_CSV_RISKY_PREFIXES):
+    stripped = text.lstrip()
+    while stripped and (ord(stripped[0]) <= 32 or stripped[0].isspace()):
+        stripped = stripped[1:]
+    if text[0] in _CSV_RISKY_PREFIXES or stripped.startswith(_CSV_RISKY_PREFIXES):
         return f"'{text}"
     return text
 

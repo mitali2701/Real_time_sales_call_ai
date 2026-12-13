@@ -586,14 +586,14 @@ def get_model_router(
 
 
 def _require_active_org_id(auth: AuthenticatedSession) -> uuid.UUID:
-    if auth.session.active_org_id is None:
+    if auth.active_org_id is None:
         raise ProblemError(
             status=403,
             title="Active organization required",
             detail="Select an active organization before accessing conversations.",
             problem_type="tenancy/active-org-required",
         )
-    return auth.session.active_org_id
+    return auth.active_org_id
 
 
 def _assert_conversation_access(
@@ -616,8 +616,8 @@ def _assert_conversation_access(
 async def analyze_conversation_route(
     conversation_id: uuid.UUID,
     request: Request,
-    _rate: RateLimitDecision = Depends(rate_limit_dependency("ai", scope="org_or_ip")),
     auth: AuthenticatedSession = Depends(require_permission("conv:write")),
+    _rate: RateLimitDecision = Depends(rate_limit_dependency("ai", scope="org_or_ip")),
     consent_repo: ConsentRepository = Depends(get_consent_repository),
     speech_repo: SpeechRepository = Depends(get_speech_repository),
     template_repo: TemplateRepository = Depends(get_template_repository),

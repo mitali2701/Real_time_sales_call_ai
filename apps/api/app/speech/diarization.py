@@ -29,6 +29,8 @@ from app.core.models import ConversationParticipant, ConversationSegment
 from app.core.permissions import can, require_permission
 from app.deps import get_app_settings, get_db_session
 from app.errors import ProblemError
+from app.orgs.repository import OrgRepository
+from app.orgs.router import get_org_repository
 from app.speech.repository import ConversationSegmentRecord, SpeechRepository
 from app.speech.router import get_speech_repository
 from app.speech.transcriber import TranscribedSegment
@@ -499,14 +501,14 @@ def _to_participant_out(rec: ParticipantRecord) -> ParticipantOut:
 
 
 def _require_org(auth: AuthenticatedSession) -> uuid.UUID:
-    if auth.session.active_org_id is None:
+    if auth.active_org_id is None:
         raise ProblemError(
             status=403,
             title="Active organization required",
             detail="Select an active organization before managing conversation speakers.",
             problem_type="tenancy/active-org-required",
         )
-    return auth.session.active_org_id
+    return auth.active_org_id
 
 
 def _assert_speaker_access(
@@ -568,6 +570,7 @@ async def update_conversation_speakers(
     consent_repo: ConsentRepository = Depends(get_consent_repository),
     speech_repo: SpeechRepository = Depends(get_speech_repository),
     participant_repo: ParticipantRepository = Depends(get_participant_repository),
+    org_repo: OrgRepository = Depends(get_org_repository),
     settings: Settings = Depends(get_app_settings),
 ) -> SpeakersResponseOut:
     """Confirm or reassign speaker roles (e.g. salesperson/customer) and sync segments (R-05)."""
@@ -586,6 +589,28 @@ async def update_conversation_speakers(
             problem_type="conversations/not-found",
         )
     _assert_speaker_access(auth, conv, "conv:write")
+
+    for item in payload.speakers:
+        if item.mapped_user_id is not None:
+            member = await org_repo.get_member_by_user(
+                org_id=org_id, user_id=item.mapped_user_id
+            )
+            if member is None or member.status != "active":
+                raise ProblemError(
+                    status=422,
+                    title="Invalid speaker user mapping",
+                    detail="mapped_user_id must belong to an active member of this organization.",
+                    problem_type="validation-error",
+                )
+        if item.mapped_customer_id is not None:
+            cust = await consent_repo.get_customer(org_id, item.mapped_customer_id)
+            if cust is None:
+                raise ProblemError(
+                    status=422,
+                    title="Invalid speaker customer mapping",
+                    detail="mapped_customer_id does not exist in this organization.",
+                    problem_type="validation-error",
+                )
 
     now = datetime.now(UTC)
     updates: list[tuple[str, SpeakerRole, bool, uuid.UUID | None, uuid.UUID | None]] = [

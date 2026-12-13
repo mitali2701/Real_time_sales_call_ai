@@ -176,6 +176,7 @@ class OrganizationMembership(Base):
         UniqueConstraint("org_id", "user_id", name="org_user"),
         CheckConstraint("status IN ('active', 'invited', 'suspended')", name="status_valid"),
         Index("ix_organization_memberships_org_created", "org_id", "created_at"),
+        Index("ix_org_memberships_user_id", "user_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -600,6 +601,7 @@ class Offer(Base):
         ),
         CheckConstraint("valid_until > valid_from", name="valid_window_ordered"),
         Index("ix_offers_org_window", "org_id", "valid_from", "valid_until"),
+        Index("ix_offers_org_product", "org_id", "product_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -1256,13 +1258,13 @@ class Conversation(Base):
             ["org_id", "branch_id"],
             ["branches.org_id", "branches.id"],
             name="fk_conversations_org_branch_branches",
-            ondelete="SET NULL",
+            ondelete="SET NULL (branch_id)",
         ),
         ForeignKeyConstraint(
             ["org_id", "audio_file_object_id"],
             ["file_objects.org_id", "file_objects.id"],
             name="fk_conversations_org_file_objects",
-            ondelete="SET NULL",
+            ondelete="SET NULL (audio_file_object_id)",
         ),
         CheckConstraint(
             "channel IN ('upload', 'live', 'phone', 'web')",
@@ -1274,6 +1276,8 @@ class Conversation(Base):
         ),
         Index("ix_conversations_org_created", "org_id", "created_at"),
         Index("ix_conversations_org_expires", "org_id", "expires_at"),
+        Index("ix_conversations_org_customer", "org_id", "customer_id"),
+        Index("ix_conversations_org_owner", "org_id", "owner_user_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -1356,7 +1360,8 @@ class ConsentRecord(Base):
             name="consent_type_valid",
         ),
         CheckConstraint(
-            "lawful_basis IN ('customer_affirmative', 'uploader_attestation', 'withdrawal')",
+            "lawful_basis IN ('customer_affirmative', 'contractual_notice', "
+            "'uploader_attestation', 'withdrawal')",
             name="lawful_basis_valid",
         ),
         Index(
@@ -1486,7 +1491,12 @@ class ConversationAnalysis(Base):
         Index("ix_conversation_analysis_org_conv", "org_id", "conversation_id"),
     )
 
-    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
     org_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("organizations.id", ondelete="CASCADE"),
@@ -1562,7 +1572,12 @@ class ConversationParticipant(Base):
         Index("ix_conversation_participants_org_conv", "org_id", "conversation_id"),
     )
 
-    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
     org_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("organizations.id", ondelete="CASCADE"),
@@ -1606,12 +1621,14 @@ class Lead(Base):
         ForeignKeyConstraint(
             ["org_id", "created_from_conversation"],
             ["conversations.org_id", "conversations.id"],
-            ondelete="SET NULL",
+            ondelete="SET NULL (created_from_conversation)",
             name="fk_leads_org_conversation",
         ),
         CheckConstraint("score >= 0 AND score <= 100", name="leads_score_range"),
         Index("ix_leads_org_stage", "org_id", "stage"),
         Index("ix_leads_org_assigned", "org_id", "assigned_to"),
+        Index("ix_leads_org_customer", "org_id", "customer_id"),
+        Index("ix_leads_org_conversation", "org_id", "created_from_conversation"),
         Index(
             "uq_leads_org_idempotency_key",
             "org_id",
@@ -1678,13 +1695,13 @@ class CustomerInteraction(Base):
         ForeignKeyConstraint(
             ["org_id", "lead_id"],
             ["leads.org_id", "leads.id"],
-            ondelete="SET NULL",
+            ondelete="SET NULL (lead_id)",
             name="fk_customer_interactions_org_lead",
         ),
         ForeignKeyConstraint(
             ["org_id", "conversation_id"],
             ["conversations.org_id", "conversations.id"],
-            ondelete="SET NULL",
+            ondelete="SET NULL (conversation_id)",
             name="fk_customer_interactions_org_conversation",
         ),
         Index("ix_customer_interactions_org_customer", "org_id", "customer_id", "created_at"),
@@ -1733,7 +1750,7 @@ class FollowUpTask(Base):
         ForeignKeyConstraint(
             ["org_id", "lead_id"],
             ["leads.org_id", "leads.id"],
-            ondelete="SET NULL",
+            ondelete="SET NULL (lead_id)",
             name="fk_follow_up_tasks_org_lead",
         ),
         CheckConstraint(
@@ -1742,6 +1759,8 @@ class FollowUpTask(Base):
         ),
         Index("ix_follow_up_tasks_org_due", "org_id", "status", "due_at"),
         Index("ix_follow_up_tasks_org_assigned", "org_id", "assigned_to"),
+        Index("ix_follow_up_tasks_org_customer", "org_id", "customer_id"),
+        Index("ix_follow_up_tasks_org_lead", "org_id", "lead_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -1867,13 +1886,13 @@ class SupportTicket(Base):
         ForeignKeyConstraint(
             ["org_id", "customer_id"],
             ["customers.org_id", "customers.id"],
-            ondelete="SET NULL",
+            ondelete="SET NULL (customer_id)",
             name="fk_support_tickets_org_customer",
         ),
         ForeignKeyConstraint(
             ["org_id", "conversation_id"],
             ["conversations.org_id", "conversations.id"],
-            ondelete="SET NULL",
+            ondelete="SET NULL (conversation_id)",
             name="fk_support_tickets_org_conversation",
         ),
         CheckConstraint(
@@ -1890,6 +1909,8 @@ class SupportTicket(Base):
         ),
         Index("ix_support_tickets_org_status", "org_id", "status", "created_at"),
         Index("ix_support_tickets_org_assigned", "org_id", "assigned_to"),
+        Index("ix_support_tickets_org_customer", "org_id", "customer_id"),
+        Index("ix_support_tickets_org_conversation", "org_id", "conversation_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -2078,7 +2099,7 @@ class ApprovalRequest(Base):
         ForeignKeyConstraint(
             ["org_id", "execution_id"],
             ["workflow_executions.org_id", "workflow_executions.id"],
-            ondelete="SET NULL",
+            ondelete="SET NULL (execution_id)",
             name="fk_approvals_org_execution",
         ),
         CheckConstraint(
@@ -2095,6 +2116,7 @@ class ApprovalRequest(Base):
             name="approvals_status_valid",
         ),
         Index("ix_approvals_org_status", "org_id", "status", "created_at"),
+        Index("ix_approvals_org_execution", "org_id", "execution_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
