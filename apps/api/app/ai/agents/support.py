@@ -460,8 +460,8 @@ class SupportAssistantService:
 async def ask_customer_assistant(
     payload: AskIn,
     request: Request,
-    _rate: RateLimitDecision = Depends(rate_limit_dependency("ai", scope="org_or_ip")),
     auth: AuthenticatedSession = Depends(require_permission("assistant:use")),
+    _rate: RateLimitDecision = Depends(rate_limit_dependency("ai", scope="org_or_ip")),
     consent_repo: ConsentRepository = Depends(get_consent_repository),
     retrieval_repo: RetrievalRepository = Depends(get_retrieval_repository),
     catalog_repo: CatalogRepository = Depends(get_catalog_repository),

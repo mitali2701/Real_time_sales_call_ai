@@ -43,6 +43,7 @@ from app.knowledge.storage import (
     LocalFileStorageBackend,
     resolve_local_storage_root,
 )
+from app.orgs.setup import SetupRepository, get_setup_repository
 
 knowledge_router = APIRouter(prefix="/knowledge", tags=["knowledge"])
 
@@ -208,9 +209,10 @@ async def upload_knowledge_document(
     language: Annotated[str, Form()] = "en",
     document_id: Annotated[uuid.UUID | None, Form()] = None,
     branch_id: Annotated[uuid.UUID | None, Form()] = None,
-    _rate: RateLimitDecision = Depends(rate_limit_dependency("upload", scope="org_or_ip")),
     auth: AuthenticatedSession = Depends(require_permission("kb:write")),
+    _rate: RateLimitDecision = Depends(rate_limit_dependency("upload", scope="org_or_ip")),
     repo: KnowledgeRepository = Depends(get_knowledge_repository),
+    setup_repo: SetupRepository = Depends(get_setup_repository),
     jobs: JobQueueRepository = Depends(get_job_repository),
     service: KnowledgeIngestionService = Depends(get_knowledge_service),
     settings: Settings = Depends(get_app_settings),
@@ -221,6 +223,15 @@ async def upload_knowledge_document(
         expected_csrf_hash=auth.session.csrf_token_hash,
         settings=settings,
     )
+    if branch_id is not None and auth.active_org_id is not None:
+        branches = await setup_repo.list_branches(auth.active_org_id)
+        if not any(b.id == branch_id for b in branches):
+            raise ProblemError(
+                status=422,
+                title="Invalid branch",
+                detail="Referenced branch does not exist in active organization.",
+                problem_type="validation",
+            )
     raw_bytes = await file.read(settings.max_kb_file_bytes + 1)
     resolved_title = title.strip() or (file.filename or "Document").rsplit(".", 1)[0]
     doc_rec, ver_rec, job_rec = await service.upload_document(
@@ -289,6 +300,7 @@ async def reindex_knowledge_document(
     document_id: uuid.UUID,
     request: Request,
     auth: AuthenticatedSession = Depends(require_permission("kb:write")),
+    _rate: RateLimitDecision = Depends(rate_limit_dependency("upload", scope="org_or_ip")),
     repo: KnowledgeRepository = Depends(get_knowledge_repository),
     jobs: JobQueueRepository = Depends(get_job_repository),
     service: KnowledgeIngestionService = Depends(get_knowledge_service),
@@ -354,8 +366,8 @@ async def delete_knowledge_document(
 async def search_knowledge_base(
     payload: KnowledgeSearchIn,
     request: Request,
-    _rate: RateLimitDecision = Depends(rate_limit_dependency("ai", scope="org_or_ip")),
     auth: AuthenticatedSession = Depends(require_permission("kb:read")),
+    _rate: RateLimitDecision = Depends(rate_limit_dependency("ai", scope="org_or_ip")),
     repo: RetrievalRepository = Depends(get_retrieval_repository),
     settings: Settings = Depends(get_app_settings),
 ) -> KnowledgeSearchOut:

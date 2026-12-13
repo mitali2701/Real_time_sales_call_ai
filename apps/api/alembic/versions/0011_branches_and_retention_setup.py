@@ -186,8 +186,6 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id", name=op.f("pk_retention_policies")),
         sa.UniqueConstraint("org_id", name="uq_retention_policies_org_id"),
     )
-    _enable_tenant_rls("retention_policies")
-
     op.execute(
         """
         INSERT INTO retention_policies (org_id)
@@ -195,6 +193,7 @@ def upgrade() -> None:
         ON CONFLICT (org_id) DO NOTHING
         """
     )
+    _enable_tenant_rls("retention_policies")
     op.create_foreign_key(
         "fk_kdocs_org_branch_branches",
         "knowledge_documents",

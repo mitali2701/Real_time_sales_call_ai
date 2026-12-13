@@ -30,6 +30,15 @@ def _read_zip_member_bounded(zf: zipfile.ZipFile, name: str, remaining_budget: i
 def _assert_safe_xml_bytes(xml_bytes: bytes) -> None:
     if _DOCTYPE_ENTITY_RE.search(xml_bytes):
         raise DocumentParseError("XML DTD or entity declarations are not permitted inside DOCX.")
+    if xml_bytes.startswith((b"\xff\xfe", b"\xfe\xff")) or b"\x00<\x00!" in xml_bytes:
+        try:
+            decoded = xml_bytes.decode("utf-16", errors="ignore").encode("utf-8", errors="ignore")
+        except Exception:
+            decoded = b""
+        if _DOCTYPE_ENTITY_RE.search(decoded):
+            raise DocumentParseError(
+                "XML DTD or entity declarations are not permitted inside DOCX."
+            )
 
 
 def _extract_paragraph_text(elem: ET.Element) -> str:

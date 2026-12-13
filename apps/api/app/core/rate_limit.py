@@ -7,7 +7,7 @@ import hashlib
 import hmac
 import logging
 import math
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Literal, Protocol
@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.security import extract_client_ip
 from app.config import Settings
+from app.core.db import session_scope
 from app.deps import get_app_settings, get_db_session
 from app.errors import ProblemError
 
@@ -550,6 +551,16 @@ def policy_for(name: str, settings: Settings) -> RateLimitPolicy:
             limit=settings.rate_limit_upload_limit,
             window_seconds=settings.rate_limit_upload_window_seconds,
         ),
+        "export": RateLimitPolicy(
+            name="export",
+            limit=settings.rate_limit_upload_limit,
+            window_seconds=settings.rate_limit_upload_window_seconds,
+        ),
+        "auth_verify": RateLimitPolicy(
+            name="auth_verify",
+            limit=30,
+            window_seconds=60,
+        ),
         "ai": RateLimitPolicy(
             name="ai",
             limit=settings.rate_limit_ai_limit,
@@ -696,11 +707,17 @@ class RateLimitService:
         await self._backend.reset_bucket(bucket_key=acct_key)
 
 
-def get_rate_limit_backend(
+async def get_rate_limit_backend(
+    request: Request,
     session: AsyncSession = Depends(get_db_session),
-) -> RateLimitBackend:
-    """Provide PostgreSQL-backed atomic rate-limit storage."""
-    return PostgresRateLimitBackend(session)
+) -> AsyncIterator[RateLimitBackend]:
+    """Provide PostgreSQL-backed atomic rate-limit storage on an isolated DB session."""
+    factory = getattr(request.app.state, "db_session_factory", None)
+    if factory is not None:
+        async with session_scope(factory) as iso_session:
+            yield PostgresRateLimitBackend(iso_session)
+        return
+    yield PostgresRateLimitBackend(session)
 
 
 def get_rate_limit_service(

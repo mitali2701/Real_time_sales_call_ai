@@ -81,6 +81,8 @@ def normalize_audio_to_16k_mono_wav(
             "-loglevel",
             "error",
             "-y",
+            "-protocol_whitelist",
+            "file",
             "-i",
             str(in_path),
             "-vn",

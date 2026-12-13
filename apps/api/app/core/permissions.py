@@ -189,6 +189,9 @@ USER_SESSION_ROUTES: Final[frozenset[tuple[str, str]]] = frozenset(
         ("POST", "/api/v1/orgs"),
         ("GET", "/api/v1/industry-templates"),
         ("GET", "/api/v1/industry-templates/{slug}"),
+        ("GET", "/api/v1/jobs/{job_id}"),
+        ("GET", "/api/v1/notifications"),
+        ("POST", "/api/v1/notifications/{notification_id}/read"),
     }
 )
 
@@ -402,6 +405,19 @@ def iter_route_dependencies(route: APIRoute) -> Iterable[Any]:
         stack.extend(dep.dependencies)
 
 
+def _iter_api_routes(routes: Iterable[Any], prefix: str = "") -> Iterable[tuple[str, APIRoute]]:
+    """Recursively yield `(full_path, APIRoute)` including FastAPI 0.165+ `_IncludedRouter`s."""
+    for route in routes:
+        if isinstance(route, APIRoute):
+            yield f"{prefix}{route.path}", route
+            continue
+        inner_router = getattr(route, "original_router", None)
+        if inner_router is not None:
+            ctx = getattr(route, "include_context", None)
+            sub_prefix = f"{prefix}{getattr(ctx, 'prefix', '')}"
+            yield from _iter_api_routes(getattr(inner_router, "routes", ()), sub_prefix)
+
+
 def find_unprotected_routes(
     application: FastAPI,
     *,
@@ -415,14 +431,12 @@ def find_unprotected_routes(
     user_routes = USER_SESSION_ROUTES | extra_user_routes
     unprotected: list[str] = []
 
-    for route in application.routes:
-        if not isinstance(route, APIRoute):
-            continue
+    for full_path, route in _iter_api_routes(application.routes):
         methods = route.methods or {"GET"}
         for method in sorted(methods):
             if method in {"HEAD", "OPTIONS"}:
                 continue
-            key = (method, route.path)
+            key = (method, full_path)
             if key in public:
                 continue
 
@@ -438,10 +452,10 @@ def find_unprotected_routes(
 
             if key in user_routes:
                 if not has_session:
-                    unprotected.append(f"{method} {route.path} (missing session dependency)")
+                    unprotected.append(f"{method} {full_path} (missing session dependency)")
                 continue
 
             if not has_permission:
-                unprotected.append(f"{method} {route.path} (missing require_permission)")
+                unprotected.append(f"{method} {full_path} (missing require_permission)")
 
     return unprotected

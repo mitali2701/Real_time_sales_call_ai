@@ -13,7 +13,7 @@ def test_cnv033_customers_duplicates_leads_idempotency_tasks_and_timeline(
     auth_harness: AuthTestHarness,
 ) -> None:
     """Verify customer duplicate detection, AI lead confirmation, idempotency, and timeline."""
-    client, csrf, _org_id, owner_id = _register_and_login(
+    client, csrf, owner_id, _org_id = _register_and_login(
         auth_harness, email="owner-crm@example.com", org_name="Acme CRM"
     )
     headers = _csrf(csrf)
@@ -161,7 +161,7 @@ def test_cnv033_sales_assigned_only_and_cross_tenant_isolation(
     auth_harness: AuthTestHarness,
 ) -> None:
     """Verify B-08 (Sales sees assigned leads only) and B-10 (cross-tenant isolation)."""
-    owner_client, owner_csrf, org_a_id, owner_id = _register_and_login(
+    owner_client, owner_csrf, owner_id, org_a_id = _register_and_login(
         auth_harness, email="owner-a@example.com", org_name="Org Alpha"
     )
     owner_headers = _csrf(owner_csrf)

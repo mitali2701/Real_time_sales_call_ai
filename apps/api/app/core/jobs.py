@@ -7,19 +7,21 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Literal, Protocol
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.router import get_current_session
+from app.auth.repository import AuthRepository
+from app.auth.router import get_auth_repository, get_current_session
 from app.auth.service import AuthenticatedSession
+from app.config import Settings
 from app.consent.repository import ConsentRepository, get_consent_repository
 from app.core.db import set_tenant_context
 from app.core.models import BackgroundJob
-from app.core.permissions import can
+from app.core.permissions import can, record_denied_audit_event
 from app.core.tenancy import TenantScopedRepository
-from app.deps import get_db_session
+from app.deps import get_app_settings, get_db_session
 from app.errors import ProblemError
 
 JobState = Literal["queued", "running", "succeeded", "failed", "dead_letter"]
@@ -317,7 +319,10 @@ jobs_router = APIRouter(prefix="/jobs", tags=["jobs"])
 )
 async def get_job_status(
     job_id: uuid.UUID,
+    request: Request,
     auth: AuthenticatedSession = Depends(get_current_session),
+    auth_repo: AuthRepository = Depends(get_auth_repository),
+    settings: Settings = Depends(get_app_settings),
     repo: JobQueueRepository = Depends(get_job_repository),
     consent_repo: ConsentRepository = Depends(get_consent_repository),
 ) -> JobOut:
@@ -344,6 +349,17 @@ async def get_job_status(
     else:
         required_perm = "kb:read"
     if not can(auth, required_perm):
+        await record_denied_audit_event(
+            request=request,
+            auth_repo=auth_repo,
+            settings=settings,
+            org_id=auth.active_org_id,
+            actor_user_id=auth.user.id,
+            action="authz.denied",
+            target_type="job",
+            target_id=str(job_id),
+            diff_summary={"required_permission": required_perm, "role": auth.role},
+        )
         raise ProblemError(
             status=403,
             title="Forbidden",
@@ -353,6 +369,17 @@ async def get_job_status(
     if rec.resource_type == "conversation" and not can(auth, "conv:read_all"):
         conv = await consent_repo.get_conversation(auth.active_org_id, rec.resource_id)
         if conv is None or not can(auth, "conv:read", conv):
+            await record_denied_audit_event(
+                request=request,
+                auth_repo=auth_repo,
+                settings=settings,
+                org_id=auth.active_org_id,
+                actor_user_id=auth.user.id,
+                action="authz.denied",
+                target_type="job",
+                target_id=str(job_id),
+                diff_summary={"required_permission": "conv:read", "role": auth.role},
+            )
             raise ProblemError(
                 status=403,
                 title="Forbidden",
