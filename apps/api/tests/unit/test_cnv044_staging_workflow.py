@@ -133,3 +133,16 @@ def test_deploy_runbook_documents_staging_resend_ai_and_stt_prerequisites() -> N
         "faster_whisper",
     ):
         assert expected in deploy_md, f"Missing '{expected}' in docs/runbooks/deploy.md"
+
+
+def test_security_headers_and_codeql_lockstep_pins() -> None:
+    """Ensure Pages _headers sets COOP/CORP and all CodeQL sub-actions share one 40-char SHA."""
+    headers = (REPO_ROOT / "apps" / "web" / "public" / "_headers").read_text(encoding="utf-8")
+    assert "Cross-Origin-Opener-Policy: same-origin" in headers
+    assert "Cross-Origin-Resource-Policy: same-origin" in headers
+
+    sec_yml = (REPO_ROOT / ".github" / "workflows" / "security.yml").read_text(encoding="utf-8")
+    codeql_shas = set(
+        re.findall(r"github/codeql-action/(?:init|autobuild|analyze)@([0-9a-f]{40})", sec_yml)
+    )
+    assert len(codeql_shas) == 1, f"CodeQL sub-actions must share one SHA, got: {codeql_shas}"
