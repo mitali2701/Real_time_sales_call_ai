@@ -106,7 +106,7 @@ def test_audit_batch1_postgres_composite_fk_deletes_retention_and_roles_privs() 
                     title="Permanent Policy",
                     kind="policy",
                     language="en",
-                    status="ready",
+                    status="indexed",
                     created_at=old_ts,
                     updated_at=old_ts,
                 )
