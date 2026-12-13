@@ -10,6 +10,8 @@
 
 1. **Pre-flight checks:** Ensure all GitHub CI workflows (`ci-api`, `ci-web`, `e2e`, `security`, `CodeQL`) are green on `dev`.
 2. **Apply migrations (expand-before-deploy) & verify non-superuser RLS role on Neon:**
+   > [!CAUTION]
+   > Do **NOT** pre-create `convora_app` in the Neon Console UI: roles created through the Neon Console inherit `neon_superuser` (`BYPASSRLS`), which silently disables PostgreSQL Row-Level Security. Let `alembic upgrade head` create `convora_app` via SQL (`NOBYPASSRLS`) first, then set its password via SQL.
    ```bash
    cd apps/api
    alembic upgrade head
@@ -23,7 +25,8 @@
    ```
 3. **Configure Render & Cloudflare Pages secrets:**
    - Render (`convora-api`): set `DATABASE_URL`, `DATABASE_URL_MIGRATIONS`, `SECRET_KEY` (>=32 chars), `DATA_ENCRYPTION_KEY` (>=32 chars), `APP_BASE_URL` (exact Pages HTTPS origin), `ALLOWED_ORIGINS` (exact Pages HTTPS origin), `EMAIL_API_URL`, `EMAIL_API_KEY`, `EMAIL_FROM`, and `TRUSTED_PROXIES` (Render/Cloudflare ingress CIDRs).
-   - Cloudflare Pages (`convora-web`): set `API_ORIGIN` secret pointing to the Render HTTPS origin (`https://<service>.onrender.com`).
+   - **HTTPS Email Payload Contract (`apps/api/app/auth/email.py`):** `HttpsEmailSender` sends `Authorization: Bearer <EMAIL_API_KEY>` with JSON `{"from": "<EMAIL_FROM>", "to": ["<recipient>"], "subject": "...", "text": "..."}` — directly compatible with Resend (`EMAIL_API_URL=https://api.resend.com/emails`).
+   - Cloudflare Pages (`convora-web`): set `API_ORIGIN` secret pointing to the Render HTTPS origin (`https://<service>.onrender.com`). The Pages proxy (`apps/web/functions/_proxy.ts`) waits up to `55s` so Render Free cold starts succeed without premature `504` timeouts.
 4. **Deploy API (`convora-api`) & Web (`convora-web`):**
    - Automated via `.github/workflows/deploy-staging.yml` on merge to `dev` once `STAGING_URL` (repo or `staging` environment var) and secrets (`DATABASE_URL_MIGRATIONS`, `RENDER_DEPLOY_HOOK_URL`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`) are configured.
 5. **Verify readiness & headers (`AC-21`):**
