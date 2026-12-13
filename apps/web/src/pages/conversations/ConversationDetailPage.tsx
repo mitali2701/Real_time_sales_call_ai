@@ -906,8 +906,8 @@ export function ConversationDetailPage() {
                   <div key={label} className="flex items-center justify-between gap-2">
                     <span className="text-sm font-medium text-slate-800">{label}</span>
                     <select
-                      id={`speaker-role-${label}`}
-                      name={`speakerRole-${label}`}
+                      id={`speaker-role-${label.toLowerCase().replace(/[^a-z0-9_-]+/g, "-")}`}
+                      name={`speakerRole-${label.toLowerCase().replace(/[^a-z0-9_-]+/g, "-")}`}
                       aria-label={`Role for ${label}`}
                       value={getRoleForLabel(label)}
                       disabled={!canWrite}
