@@ -28,9 +28,10 @@ coverage/
 .env.*
 !.env.example
 
-# Runtime generated audio & report artifacts
+# Runtime generated audio, outbox & report artifacts
 audio/
 reports/
+infra/.outbox/
 call_report.txt
 *.wav
 *.mp3

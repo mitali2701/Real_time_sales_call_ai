@@ -7,19 +7,19 @@
 
 | Metric | Value |
 |---|---|
-| **Current Project Phase** | Phase 0 — Repository Audit, Foundation & Tracking Setup |
+| **Current Project Phase** | M6 Release 0.1.0 — Active Delivery |
 | **Current Milestone** | M6 Release 0.1.0 |
-| **Git Branch / Latest Commit** | `feature/CNV-047-release-0-1-0` (`870ff61`) |
+| **Git Branch / Latest Commit** | `fix/audit-deployment-ci-infra` (`12944f3`) |
 | **Total Planned Tasks** | 48 |
 | **Completed Tasks** | 47 |
-| **In-Progress Tasks** | 0 |
+| **In-Progress Tasks** | 1 |
 | **Blocked Tasks** | 0 |
-| **Not-Started Tasks** | 1 |
+| **Not-Started Tasks** | 0 |
 | **Completion Percentage** | 97.9% (47/48) |
 | **Latest Completed Task** | #88 — [CNV-048] Backup and restore rehearsal, key rotation drill |
-| **Current Blocker** | Baseline prototype import defect (`CNV-003` — `codebase/app.py` fails with `ModuleNotFoundError` on missing `stt`/`utils`/`nlp` packages); GitHub CLI token requires `project` scope (`gh auth refresh -s project,read:project`) for automated Project v2 Board API setup. |
+| **Current Blocker** | None labelled `status:blocked` (live cloud deployment & `main` release merge await external operator secrets/approval). |
 | **Next Recommended Task** | #85 — [CNV-047] Release checklist and v0.1.0 tag |
-| **Last Updated** | 2026-12-12 18:18 UTC |
+| **Last Updated** | 2026-12-13 07:19 UTC |
 
 ---
 
@@ -46,7 +46,7 @@
 
 ## Open Pull Requests
 
-- None
+- #157 — release(0.1.0): Promote CONVORA AI M0–M6 to main (https://github.com/mitali2701/Real_time_sales_call_ai/pull/157)
 
 ---
 

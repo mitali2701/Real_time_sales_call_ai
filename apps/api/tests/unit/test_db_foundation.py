@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import ssl
 import uuid
 from pathlib import Path
 from unittest import mock
@@ -56,7 +57,27 @@ def test_resolve_async_database_url_normalizes_postgres_and_enforces_tls() -> No
         "postgres://user:pw@db.example:5432/convora?sslmode=verify-full",
         app_env="staging",
     )
-    assert verify_args == {"ssl": "verify-full"}
+    assert isinstance(verify_args["ssl"], ssl.SSLContext)
+    assert verify_args["ssl"].verify_mode == ssl.CERT_REQUIRED
+    assert verify_args["ssl"].check_hostname is True
+
+    _, verify_ca_args = resolve_async_database_url(
+        "postgres://user:pw@db.example:5432/convora?sslmode=verify-ca",
+        app_env="staging",
+    )
+    assert isinstance(verify_ca_args["ssl"], ssl.SSLContext)
+    assert verify_ca_args["ssl"].verify_mode == ssl.CERT_REQUIRED
+    assert verify_ca_args["ssl"].check_hostname is False
+
+    neon_url, neon_args = resolve_async_database_url(
+        "postgresql://convora_app:pw@ep-demo-123.us-east-2.aws.neon.tech/convora"
+        "?sslmode=require&channel_binding=require&options=endpoint%3Dep-demo-123",
+        app_env="production",
+    )
+    assert neon_url == "postgresql+asyncpg://convora_app:pw@ep-demo-123.us-east-2.aws.neon.tech/convora"
+    assert "channel_binding" not in neon_url
+    assert neon_args["ssl"] == "require"
+    assert neon_args["server_settings"] == {"endpoint": "ep-demo-123"}
 
     _, local_tls_args = resolve_async_database_url(
         "postgresql://user:pw@db.example:5432/convora?ssl=true",

@@ -8,7 +8,7 @@ This guide covers setting up, migrating, running, and testing **CONVORA AI** (`a
 
 - **Git** (`git --version`)
 - **Python 3.12+** (CI runs Python 3.12; Windows local `.venv` verified on Python 3.13)
-- **Node.js 20+** and **npm**
+- **Node.js 22+** and **npm**
 - **Docker Desktop / Docker Engine** with Compose v2 (`docker compose`)
 - **FFmpeg** *(optional locally for `.mp3`/`.m4a`/`.webm` audio normalization; `.wav` files work directly)*
 - **Ollama** *(optional for local LLM inference; deterministic fallback runs cleanly when Ollama is absent)*
@@ -65,7 +65,7 @@ python -m venv .venv
 pip install -r apps/api/requirements.lock
 ```
 
-Apply all Alembic migrations (`0001` through `0021`) and verify ORM parity:
+Apply all Alembic migrations (`0001` through `0022`) and verify ORM parity:
 
 ```bash
 cd apps/api
@@ -99,7 +99,7 @@ npm ci
 npm run dev
 ```
 
-Navigate to `http://127.0.0.1:5173`. Vite proxies `/api/*` and `/health` to `http://127.0.0.1:8000`.
+Navigate to `http://127.0.0.1:5173`. Vite proxies `/api/*`, `/health`, and `/ready` to `http://127.0.0.1:8000`.
 
 ### Optional Full-Stack Docker Compose
 

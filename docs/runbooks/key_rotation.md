@@ -22,14 +22,13 @@ Execute `rotate_mfa_ciphertexts(session, settings=get_settings())` inside an asy
 cd apps/api
 python -c "
 import asyncio
-from sqlalchemy.ext.asyncio import create_async_engine
 from app.auth.mfa import rotate_mfa_ciphertexts
 from app.config import get_settings
-from app.core.db import create_session_factory, session_scope
+from app.core.db import create_async_db_engine, create_session_factory, session_scope
 
 async def main():
     s = get_settings()
-    eng = create_async_engine(s.database_url_migrations)
+    eng = create_async_db_engine(s.database_url_migrations, app_env=s.app_env)
     fac = create_session_factory(eng)
     async with session_scope(fac) as db:
         count = await rotate_mfa_ciphertexts(db, settings=s)

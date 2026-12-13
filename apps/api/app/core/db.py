@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import shlex
+import ssl
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -26,6 +28,42 @@ NAMING_CONVENTION: dict[str, str] = {
 }
 
 _DISALLOWED_NON_LOCAL_SSLMODES = {"disable", "allow", "prefer"}
+_UNSUPPORTED_ASYNCPG_PARAMS = ("channel_binding", "gssencmode", "target_session_attrs")
+
+
+def _build_verified_ssl_context(*, verify_hostname: bool) -> ssl.SSLContext:
+    """Create a strict TLS context using system CA certificates for asyncpg."""
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = verify_hostname
+    ctx.verify_mode = ssl.CERT_REQUIRED
+    return ctx
+
+
+def _parse_libpq_options(raw_options: str) -> dict[str, str]:
+    """Translate libpq ``options`` query strings (e.g. Neon endpoint routing) to server_settings."""
+    settings: dict[str, str] = {}
+    tokens = shlex.split(raw_options)
+    idx = 0
+    while idx < len(tokens):
+        tok = tokens[idx]
+        if tok == "-c" and idx + 1 < len(tokens):
+            pair = tokens[idx + 1]
+            idx += 2
+        elif tok.startswith("-c") and len(tok) > 2:
+            pair = tok[2:]
+            idx += 1
+        elif tok.startswith("--"):
+            pair = tok[2:]
+            idx += 1
+        else:
+            pair = tok
+            idx += 1
+        if "=" in pair:
+            key, val = pair.split("=", 1)
+            key = key.strip()
+            if key:
+                settings[key] = val.strip()
+    return settings
 
 
 class Base(DeclarativeBase):
@@ -54,18 +92,33 @@ def resolve_async_database_url(
     query_params = dict(parse_qsl(parsed.query, keep_blank_values=True))
     sslmode = query_params.pop("sslmode", "").strip().lower()
     ssl_flag = query_params.pop("ssl", "").strip().lower()
+    raw_options = query_params.pop("options", "").strip()
+    for unsupported in _UNSUPPORTED_ASYNCPG_PARAMS:
+        query_params.pop(unsupported, None)
     is_local_or_test = app_env.strip().lower() in {"local", "test"}
 
     connect_args: dict[str, Any] = {}
+    if raw_options:
+        server_settings = _parse_libpq_options(raw_options)
+        if server_settings:
+            connect_args["server_settings"] = server_settings
+
     if not is_local_or_test:
         if sslmode in _DISALLOWED_NON_LOCAL_SSLMODES or ssl_flag in {"false", "0", "disable"}:
             raise ValueError(
                 "Database TLS cannot be disabled or downgraded outside local/test environments."
             )
-        connect_args["ssl"] = sslmode if sslmode in {"verify-ca", "verify-full"} else "require"
-    elif sslmode in {"require", "verify-ca", "verify-full"}:
-        connect_args["ssl"] = sslmode
-    elif ssl_flag in {"true", "1", "require"}:
+        if sslmode == "verify-full":
+            connect_args["ssl"] = _build_verified_ssl_context(verify_hostname=True)
+        elif sslmode == "verify-ca":
+            connect_args["ssl"] = _build_verified_ssl_context(verify_hostname=False)
+        else:
+            connect_args["ssl"] = "require"
+    elif sslmode == "verify-full":
+        connect_args["ssl"] = _build_verified_ssl_context(verify_hostname=True)
+    elif sslmode == "verify-ca":
+        connect_args["ssl"] = _build_verified_ssl_context(verify_hostname=False)
+    elif sslmode == "require" or ssl_flag in {"true", "1", "require"}:
         connect_args["ssl"] = "require"
 
     normalized_query = urlencode(query_params)
@@ -79,12 +132,13 @@ def create_async_db_engine(
     app_env: str = "local",
     echo: bool = False,
 ) -> AsyncEngine:
-    """Create a configured SQLAlchemy AsyncEngine with pre-ping enabled."""
+    """Create a configured SQLAlchemy AsyncEngine with pre-ping and idle recycling enabled."""
     normalized_url, connect_args = resolve_async_database_url(raw_url, app_env=app_env)
     return create_async_engine(
         normalized_url,
         echo=echo,
         pool_pre_ping=True,
+        pool_recycle=300,
         connect_args=connect_args,
     )
 

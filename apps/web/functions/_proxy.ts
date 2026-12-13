@@ -20,6 +20,18 @@ const HOP_BY_HOP_HEADERS = new Set([
   "content-length",
 ]);
 
+const STRIPPED_REQUEST_HEADERS = new Set([
+  ...HOP_BY_HOP_HEADERS,
+  "cdn-loop",
+  "x-forwarded-for",
+  "x-forwarded-host",
+  "x-forwarded-proto",
+  "x-real-ip",
+  "x-org-id",
+]);
+
+const UPSTREAM_TIMEOUT_MS = 25_000;
+
 function resolveAllowedOrigin(rawOrigin: string | undefined): URL | null {
   const cleaned = (rawOrigin ?? "").trim();
   if (!cleaned) {
@@ -48,20 +60,29 @@ function rewriteSetCookieForFirstParty(cookieHeader: string): string {
     .join(";");
 }
 
+function problemResponse(status: number, problemType: string, title: string, detail: string): Response {
+  return new Response(
+    JSON.stringify({
+      type: problemType,
+      title,
+      status,
+      detail,
+    }),
+    {
+      status,
+      headers: { "content-type": "application/problem+json" },
+    },
+  );
+}
+
 export async function proxyToApi(context: ProxyContext): Promise<Response> {
   const origin = resolveAllowedOrigin(context.env.API_ORIGIN);
   if (origin === null) {
-    return new Response(
-      JSON.stringify({
-        type: "https://api.convora.example/problems/configuration-error",
-        title: "API proxy misconfigured",
-        status: 503,
-        detail: "API_ORIGIN is missing or not an HTTPS backend origin.",
-      }),
-      {
-        status: 503,
-        headers: { "content-type": "application/problem+json" },
-      },
+    return problemResponse(
+      503,
+      "https://api.convora.example/problems/configuration-error",
+      "API proxy misconfigured",
+      "API_ORIGIN is missing or not an HTTPS backend origin.",
     );
   }
 
@@ -76,21 +97,55 @@ export async function proxyToApi(context: ProxyContext): Promise<Response> {
 
   const upstreamHeaders = new Headers();
   context.request.headers.forEach((value, key) => {
-    if (!HOP_BY_HOP_HEADERS.has(key.toLowerCase())) {
+    const lower = key.toLowerCase();
+    if (!STRIPPED_REQUEST_HEADERS.has(lower) && !lower.startsWith("cf-")) {
       upstreamHeaders.set(key, value);
     }
   });
+  const cfIp = context.request.headers.get("cf-connecting-ip")?.trim();
+  if (cfIp) {
+    upstreamHeaders.set("x-forwarded-for", cfIp);
+  }
   upstreamHeaders.set("x-forwarded-host", incomingUrl.host);
   upstreamHeaders.set("x-forwarded-proto", incomingUrl.protocol.replace(":", ""));
 
   const method = context.request.method.toUpperCase();
   const hasBody = method !== "GET" && method !== "HEAD";
-  const upstreamResponse = await fetch(targetUrl.toString(), {
-    method,
-    headers: upstreamHeaders,
-    body: hasBody ? context.request.body : undefined,
-    redirect: "manual",
-  });
+  const timeoutSignal =
+    typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+      ? AbortSignal.timeout(UPSTREAM_TIMEOUT_MS)
+      : undefined;
+
+  let upstreamResponse: Response;
+  try {
+    upstreamResponse = await fetch(targetUrl.toString(), {
+      method,
+      headers: upstreamHeaders,
+      body: hasBody ? context.request.body : undefined,
+      redirect: "manual",
+      signal: timeoutSignal,
+    });
+  } catch (err) {
+    const isTimeout =
+      (typeof DOMException !== "undefined" &&
+        err instanceof DOMException &&
+        (err.name === "TimeoutError" || err.name === "AbortError")) ||
+      (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError"));
+    if (isTimeout) {
+      return problemResponse(
+        504,
+        "https://api.convora.example/problems/upstream-timeout",
+        "Upstream API timeout",
+        "The CONVORA AI backend took too long to respond. Retry shortly.",
+      );
+    }
+    return problemResponse(
+      502,
+      "https://api.convora.example/problems/upstream-unavailable",
+      "Upstream API unavailable",
+      "Unable to reach the CONVORA AI backend origin.",
+    );
+  }
 
   const responseHeaders = new Headers();
   upstreamResponse.headers.forEach((value, key) => {
@@ -99,6 +154,10 @@ export async function proxyToApi(context: ProxyContext): Promise<Response> {
       responseHeaders.set(key, value);
     }
   });
+
+  if (incomingUrl.protocol === "https:" && !responseHeaders.has("strict-transport-security")) {
+    responseHeaders.set("strict-transport-security", "max-age=31536000; includeSubDomains");
+  }
 
   const headerWithCookies = upstreamResponse.headers as Headers & {
     getSetCookie?: () => string[];

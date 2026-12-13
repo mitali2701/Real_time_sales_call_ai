@@ -118,17 +118,23 @@ def build_status_markdown(
     )
 
     ms_by_title = {m["title"]: m for m in milestones}
-    current_milestone = "M0 Foundation"
+    current_milestone = MILESTONE_ORDER[-1]
     for m_title in MILESTONE_ORDER:
         m = ms_by_title.get(m_title)
         if m and m.get("open_issues", 0) > 0:
             current_milestone = m_title
             break
 
+    phase_label = (
+        f"{current_milestone} — Active Delivery"
+        if open_issues
+        else "All Milestones Complete — Release Promoted"
+    )
+
     blocker_text = (
         ", ".join(f"#{i['number']} ({extract_cnv_id(i['title']) or i['title']})" for i in blocked)
         if blocked
-        else "Baseline prototype import defect (`CNV-003` — `codebase/app.py` fails with `ModuleNotFoundError` on missing `stt`/`utils`/`nlp` packages); GitHub CLI token requires `project` scope (`gh auth refresh -s project,read:project`) for automated Project v2 Board API setup."
+        else "None labelled `status:blocked` (live cloud deployment & `main` release merge await external operator secrets/approval)."
     )
 
     next_task = determine_next_recommended(issues)
@@ -174,7 +180,7 @@ def build_status_markdown(
 
 | Metric | Value |
 |---|---|
-| **Current Project Phase** | Phase 0 — Repository Audit, Foundation & Tracking Setup |
+| **Current Project Phase** | {phase_label} |
 | **Current Milestone** | {current_milestone} |
 | **Git Branch / Latest Commit** | `{branch}` (`{commit_sha}`) |
 | **Total Planned Tasks** | {total} |

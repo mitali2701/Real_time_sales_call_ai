@@ -28,7 +28,7 @@ Full platform prerequisites and Windows/Linux details: [`docs/DEVELOPMENT_SETUP.
 
 - **Docker & Docker Compose** (runs PostgreSQL 16 + `pgvector` and optional API container)
 - **Python 3.12+** (tested on Python 3.12 CI and Python 3.13 Windows)
-- **Node.js 20+** and `npm`
+- **Node.js 22+** and `npm`
 - **FFmpeg** (required for MP3/M4A/WebM audio decoding; synthetic WAV uploads work without it)
 - **Ollama** *(optional)* — pull `qwen3:8b`, `gemma4:e4b`, or `phi3:mini` for local LLM inference; if offline, CONVORA AI degrades cleanly to deterministic rule-based fallback (`GET /api/v1/ready` reports `model_adapter: deterministic_fallback`).
 
@@ -94,7 +94,7 @@ npm ci
 npm run dev
 ```
 
-Open `http://127.0.0.1:5173`. Vite proxies `/api` and `/health` to `http://127.0.0.1:8000` automatically.
+Open `http://127.0.0.1:5173`. Vite proxies `/api`, `/health`, and `/ready` to `http://127.0.0.1:8000` automatically.
 
 ### 4. Seed Synthetic Industry Demo Data *(Optional)*
 
@@ -152,8 +152,8 @@ Classification strictly reflects code and verification currently committed on `d
 | **CRM, Real Dashboard, Support Tickets, AI Assistant, Analytics & Workflows** (`CNV-033`–`CNV-039`, `CNV-042`) | **Class A** | Customers, leads, tasks, tags, SQL dashboard counts, CSV-injection-safe analytics exports, support tickets & handoff, KB+catalogue grounded assistant, replay-safe workflow engine & human-only approvals. |
 | **Security, Regression & Accessibility Suites** (`CNV-040`–`CNV-041`, `CNV-045`) | **Class A** | `S-01`–`S-12` security suite, `R-01`–`R-15` regression suite, Playwright vertical slice + `@axe-core/playwright` WCAG 2.0/2.1 AA scans (`F-08`–`F-10`), CodeQL, Gitleaks, dependency review, SBOM. |
 | **Deployment Config & Staging Workflow** (`CNV-043`–`CNV-044`) | **Class A** | `infra/render.yaml` Blueprint, Cloudflare Pages same-site `/api` proxy & `_headers`, `/ready` DB+AI probe, `DemoStatusBanner`, `.github/workflows/deploy-staging.yml`, `infra/scripts/smoke_check.py`. *(Live cloud target URLs await operator secrets).* |
-| **Seeded Class B Industry Templates** (`CNV-016`) | **Class B** | `ecommerce`, `education`, `real_estate`, `healthcare_admin`, `travel_hospitality`, `banking_finance`, `b2b_services` seeded with schema definitions and disclaimers (`healthcare_admin`, `banking_finance`); domain-specific custom workflows beyond core templates are not built. |
-| **Speaker Diarization Engine** (`CNV-030`) | **Class B** | Verified against AMI mini sample at `18.30%` DER (`docs/evidence/CNV-030-der-evaluation.md`); CI runs stub backend without gated `pyannote` weights / `HF_TOKEN`. |
+| **Seeded Class B Industry Templates** (`CNV-016`) | **Class B** | `ecommerce`, `education`, `real_estate`, `healthcare_admin`, `travel_hospitality`, `banking_support`, `b2b_services` seeded with schema definitions and disclaimers (`healthcare_admin`, `banking_support`); domain-specific custom workflows beyond core templates are not built. |
+| **Speaker Diarization Engine** (`CNV-030`) | **Class B** | Verified against AMI multi-speaker evaluation sample at `16.80%` DER (`0.25s` NIST collar; `20.81%` strict `0.0s` collar — see `docs/evidence/CNV-030-der-evaluation.md`); CI runs stub backend without gated `pyannote` weights / `HF_TOKEN`. |
 | **Live SIP Dialer & Email/Calendar Sync** (`AppShell` UI) | **Class C / D** | Intentionally disabled non-interactive roadmap rows labelled **`Not yet available`** (`F-10`). No telephony/SIP or external email/calendar OAuth integration exists. |
 | **Compliance Certifications (SOC 2 / ISO 27001 / HIPAA / PCI-DSS)** | **Class E** | **Not implemented / not claimed.** Only technical controls aligned with OWASP ASVS architectural hygiene are documented in [`docs/security/asvs.md`](docs/security/asvs.md). |
 
@@ -163,7 +163,7 @@ Classification strictly reflects code and verification currently committed on `d
 
 - **Architecture Overview:** [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) & Blueprint [`docs/blueprint/CONVORA_AI_Blueprint.md`](docs/blueprint/CONVORA_AI_Blueprint.md)
 - **Development Setup:** [`docs/DEVELOPMENT_SETUP.md`](docs/DEVELOPMENT_SETUP.md)
-- **API Route Reference:** [`docs/api/README.md`](docs/api/README.md) (`85` OpenAPI route paths)
+- **API Route Reference:** [`docs/api/README.md`](docs/api/README.md) (`86` OpenAPI route paths: `84` `/api/v1/*` + `/health` + `/ready`)
 - **Security Controls & ASVS Notes:** [`docs/security/asvs.md`](docs/security/asvs.md), [`docs/security/ci-gates.md`](docs/security/ci-gates.md)
 - **Operational Runbooks:** [`docs/runbooks/rollback.md`](docs/runbooks/rollback.md), [`docs/runbooks/README.md`](docs/runbooks/README.md)
 - **Live GitHub Status Tracker:** [`docs/PROJECT_STATUS.md`](docs/PROJECT_STATUS.md)
@@ -175,7 +175,7 @@ Classification strictly reflects code and verification currently committed on `d
 1. **Free-Tier Demo / Staging Secrets:** Repository configuration does not include live Render, Cloudflare Pages, or Neon credentials (`STAGING_URL` is unset). Automated staging deployment in `.github/workflows/deploy-staging.yml` activates automatically once environment secrets and `STAGING_URL` are supplied by the repository owner.
 2. **Offline / Fallback AI Mode:** Without a running Ollama instance or private HTTPS tunnel, AI generation routes (`analysis`, `copilot`, `assistant`) operate deterministically via `FallbackRules` and `/ready` reports `model_adapter: deterministic_fallback`.
 3. **Diarization in Container CI:** Real `pyannote` diarization requires an authorized `HF_TOKEN` and model download; default Compose/CI runs `DIARIZATION_BACKEND=stub` while preserving speaker role correction APIs.
-4. **In-App Notifications & Browser Audio:** Audio upload + MediaRecorder chunk capture works over HTTPS / localhost; external email delivery defaults to console JSONL outbox (`EMAIL_TRANSPORT=console`) unless an HTTP email provider is configured.
+4. **In-App Notifications & Browser Audio:** Audio upload + self-contained segmented MediaRecorder chunk capture works over HTTPS / localhost; external email delivery defaults to console JSONL outbox locally (`EMAIL_TRANSPORT=console`) and requires an HTTPS email provider (`EMAIL_TRANSPORT=https` + `EMAIL_API_URL`/`EMAIL_API_KEY`) outside `local`/`test`.
 5. **No Regulatory Certification Claimed:** CONVORA AI `0.1.0` makes no claim of HIPAA, PCI-DSS, GDPR formal certification, or SOC 2 compliance.
 
 ---

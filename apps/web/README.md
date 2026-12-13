@@ -1,45 +1,32 @@
 # CONVORA AI Web Application (`apps/web`)
 
-React 19 + TypeScript + Vite + Tailwind CSS v4 frontend for CONVORA AI.
+React 19 + TypeScript + Vite 8 + Tailwind CSS v4 frontend for CONVORA AI.
 
-## Current Milestone State (`CNV-021` in M2)
-- **Implemented:**
-  - Tailwind CSS v4 design tokens (`src/styles/index.css`) and accessible UI primitives (`Button`, `Input`, `Alert`, `Badge`, `LoadingState`, `EmptyState`, `PasswordStrengthMeter`).
-  - OpenAPI-aligned fetch client (`src/api/client.ts`, `src/api/types.ts`, `src/api/endpoints.ts`) handling HTTPOnly cookie auth (`credentials: "include"`), `FormData` multipart uploads with CSRF, RFC 9457 `application/problem+json` error parsing (`request_id`), and strictly in-memory CSRF tokens (`src/lib/csrf.ts` — zero tokens stored in `localStorage` or `sessionStorage`).
-  - Authentication & MFA flows: `/register`, `/verify-email`, `/login` (with TOTP / recovery code second-factor challenge), `/forgot-password`, `/reset-password`, `/accept-invite` (including MFA challenge when an invited existing user has MFA enabled), and `/settings/security` (`src/features/security/MfaSettingsPanel.tsx` with local SVG QR rendering).
-  - M2 Workspace & Configuration flows: `/settings/org` (industry templates & snapshot upgrades), `/onboarding` (7-step resumable wizard), `/products` (products, services & time-bound offers), and `/knowledge` (`.pdf`/`.txt`/`.docx`/`.csv` upload, job polling, immutable versions, XSS-safe hybrid RAG tester, confirmed deletion).
-  - Authenticated `AppShell` with `RequireAuth` & `RequirePermission` guards, active organization switcher (`removeQueries` on tenant switch/logout), RBAC-gated views, and honest `"Not yet available"` placeholders for upcoming M3–M5 modules (`Live Calls`, `Analytics`).
-  - Strict Content-Security-Policy & security headers configured in [`vite.config.ts`](vite.config.ts), [`index.html`](index.html), [`public/_headers`](public/_headers), and [`infra/nginx.web.conf`](../../infra/nginx.web.conf) (`script-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`).
-- **AI Copilot, Knowledge Base, Analytics (`M2`–`M5`):** Scheduled in subsequent milestones.
+## Implemented Capabilities (`0.1.0` — `M1`–`M6`)
 
-## Local Development
+- **Core UI & API Client (`src/api/`, `src/components/`, `src/features/auth/`):**
+  - OpenAPI-aligned fetch client (`src/api/client.ts`, `src/api/types.ts`, `src/api/endpoints.ts`) with HTTPOnly cookie auth (`credentials: "include"`), in-memory CSRF tokens (`src/lib/csrf.ts`), global 401 unauthorized session/cache eviction, RFC 9457 `application/problem+json` error parsing (`request_id`, `Retry-After`), and `AbortError` passthrough.
+  - `AppShell` with `RequireAuth` & `RequirePermission` guards, active organization switcher (`cancelQueries` + `<Outlet key>` + non-me cache eviction), responsive mobile sidebar, `DemoStatusBanner`, and non-interactive `"Not yet available"` labels for future Class C/D roadmap modules (`Cloud Dialer & SIP`, `Email & Calendar Sync`).
+- **Workspace Pages (`src/pages/`):**
+  - Auth & Security: `/register`, `/verify-email`, `/login` (with TOTP/recovery MFA), `/forgot-password`, `/reset-password`, `/accept-invite`, `/settings/security` (local QR TOTP MFA with per-user query cache), `/settings/team`, `/settings/audit`.
+  - Setup & Knowledge: `/settings/org` (10 industry templates), `/onboarding` (7-step resumable wizard), `/products` (catalogue & local-TZ time-bound offers), `/knowledge` (doc upload, job polling, versions, hybrid RAG tester).
+  - Conversations & Copilot: `/conversations`, `/conversations/:id` (mandatory consent gate, self-contained 4s segmented MediaRecorder live capture with MIME-matched extensions & retry, audio upload, XSS-safe transcript, speaker role correction, analysis, Sales Copilot with `verified_price` & confirm-to-create lead, human handoff).
+  - CRM, Support, Analytics & Automation: `/dashboard` (real SQL counts), `/crm` (leads board, customers, timeline, tasks, tags), `/tickets`, `/assistant`, `/analytics` (CSP-safe SVG bars & audited CSV export), `/workflows` (preset rules, execution history, approvals inbox).
+- **Cloudflare Pages Same-Site Proxy (`functions/_proxy.ts`):**
+  - Proxies `/api/*`, `/health`, and `/ready` to `API_ORIGIN`, strips upstream `Domain=` from `Set-Cookie`, strips spoofable headers (`cdn-loop`, `cf-*`, `x-forwarded-*`, `x-org-id`), forwards `cf-connecting-ip`, applies 25s timeout with RFC 9457 502/504 responses, and enforces HSTS.
+- **Security Headers:** Strict CSP (`script-src 'self'`, `style-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`) configured across [`vite.config.ts`](vite.config.ts), [`index.html`](index.html), [`public/_headers`](public/_headers), and [`infra/nginx.web.conf`](../../infra/nginx.web.conf).
+
+## Local Development & Verification (Node.js 22+)
 
 ```bash
 cd apps/web
 npm ci
-npm run dev
-```
+npm run dev      # http://127.0.0.1:5173 (proxies /api, /health, /ready -> http://127.0.0.1:8000)
 
-Default dev server runs on `http://127.0.0.1:5173` and proxies `/api` and `/health` to `http://127.0.0.1:8000`.
-
-## Environment Configuration
-
-- `VITE_API_BASE_URL` (optional): Override API origin when hosting the SPA separately from the FastAPI backend (for example, `https://api.example.com`). Leave unset when using same-origin hosting or the Vite dev proxy.
-
-## Security Headers & Production Deployment
-
-- `vite.config.ts` serves development-only `connect-src` (`'self' http://127.0.0.1:8000 http://localhost:8000`) on `npm run dev` and strict production headers (`connect-src 'self'`, `frame-ancestors 'none'`, no `'unsafe-inline'`) on `npm run preview`.
-- Static CDN hosts use `public/_headers`.
-- Reverse-proxy Nginx deployments use [`infra/nginx.web.conf`](../../infra/nginx.web.conf).
-
-## Verification
-
-```bash
 npm run lint
 npm run typecheck
-npm test
+npm test -- --run
 npm run build
 npx playwright install --with-deps chromium
-npm run test:e2e
-npm audit --audit-level=high
+npm run test:e2e:vertical
 ```
