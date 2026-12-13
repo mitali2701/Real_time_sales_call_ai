@@ -87,6 +87,12 @@ async def handle_problem_error(request: Request, exc: Exception) -> JSONResponse
             request_id=request_id,
             headers=exc.headers,
         )
+    safe_request_id = sanitize_log_token(request_id)
+    logger.error(
+        "Unhandled server exception (type=%s, request_id=%s).",
+        type(exc).__name__,
+        safe_request_id,
+    )
     return problem_response(
         status=500,
         title="Internal server error",

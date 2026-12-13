@@ -102,3 +102,56 @@ async def test_problem_response_helper_and_request_id_fallback() -> None:
     assert err_resp.status_code == 500
     assert b"internal secret traceback" not in err_resp.body
     assert b"req-500" in err_resp.body
+
+
+def test_create_app_masks_unhandled_exceptions_with_rfc9457_and_sanitized_log(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Unhandled exceptions return RFC 9457 500 JSON and log class/request_id without trace."""
+    app = create_app(Settings(app_env="test"))
+    router = APIRouter()
+
+    @router.get("/unhandled-boom")
+    async def unhandled_boom() -> None:
+        raise RuntimeError("postgresql://convora_app:secret@neon.tech/convora")
+
+    app.include_router(router)
+    client = TestClient(app, raise_server_exceptions=False)
+
+    with caplog.at_level("ERROR", logger="convora.errors"):
+        response = client.get("/unhandled-boom", headers={"X-Request-ID": "req-unhandled-1"})
+
+    assert response.status_code == 500
+    assert response.headers["content-type"].startswith("application/problem+json")
+    assert response.json() == {
+        "type": "https://api.convora.example/problems/internal",
+        "title": "Internal server error",
+        "status": 500,
+        "detail": "An unexpected error occurred.",
+        "request_id": "req-unhandled-1",
+    }
+    joined = "\n".join(rec.getMessage() for rec in caplog.records)
+    assert "type=RuntimeError" in joined
+    assert "request_id=req-unhandled-1" in joined
+    assert "neon.tech" not in joined
+    assert "secret" not in joined
+
+
+def test_async_services_offload_argon2_calls_to_thread() -> None:
+    """Async auth/org service methods must wrap Argon2id CPU calls in asyncio.to_thread."""
+    import ast
+    from pathlib import Path
+
+    api_root = Path(__file__).resolve().parents[2]
+    argon2_methods = {"hash_password", "verify_password", "dummy_verify"}
+    for rel in ("app/auth/service.py", "app/orgs/service.py"):
+        tree = ast.parse((api_root / rel).read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.AsyncFunctionDef):
+                for call in ast.walk(node):
+                    if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute):
+                        if call.func.attr in argon2_methods:
+                            raise AssertionError(
+                                f"{rel}:{call.lineno} calls {call.func.attr}() synchronously "
+                                f"inside async def {node.name} without asyncio.to_thread"
+                            )

@@ -296,9 +296,10 @@ class AuthService:
             raise _auth_failed_error()
 
         if self._password_service.needs_rehash(user.password_hash):
+            rehashed = await asyncio.to_thread(self._password_service.hash_password, password)
             await repo.update_user_password_hash(
                 user.id,
-                self._password_service.hash_password(password),
+                rehashed,
             )
 
         # Mitigate session fixation (S-06): revoke any session presented on login and rotate ID.
@@ -468,7 +469,7 @@ class AuthService:
         user = await repo.get_user_by_email(normalized_email)
         if user is None:
             # Equalize hashing/lookup timing and never dispatch email for unknown addresses.
-            self._password_service.dummy_verify(normalized_email)
+            await asyncio.to_thread(self._password_service.dummy_verify, normalized_email)
             await self._record_audit(
                 repo,
                 AuditEventInput(
@@ -544,7 +545,9 @@ class AuthService:
         ip_hash = hash_metadata(client_ip, self._settings.validated_secret_key)
         now = datetime.now(UTC)
 
-        new_password_hash = self._password_service.hash_password(new_password)
+        new_password_hash = await asyncio.to_thread(
+            self._password_service.hash_password, new_password
+        )
         user_id: uuid.UUID | None = None
         if cleaned_token:
             user_id = await repo.claim_password_reset_token_and_update_password(

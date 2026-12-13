@@ -161,6 +161,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     application.add_exception_handler(ProblemError, handle_problem_error)
     application.add_exception_handler(RequestValidationError, _handle_validation_error)
+    application.add_exception_handler(Exception, handle_problem_error)
 
     application.include_router(auth_router, prefix=resolved.api_v1_prefix)
     application.include_router(mfa_auth_router, prefix=resolved.api_v1_prefix)
