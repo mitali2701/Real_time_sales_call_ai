@@ -99,7 +99,11 @@ class WorkflowEngineService:
                 },
                 now=now,
             )
-            if not is_new and exec_rec.status in {"succeeded", "awaiting_approval"}:
+            max_attempts = max(1, wf.retry_max)
+            if not is_new and (
+                exec_rec.status in {"succeeded", "awaiting_approval"}
+                or (exec_rec.status == "failed" and exec_rec.attempts >= max_attempts)
+            ):
                 results.append(exec_rec)
                 replayed += 1
                 continue
@@ -118,16 +122,17 @@ class WorkflowEngineService:
         event: TriggerEventContext,
     ) -> WorkflowExecutionRecord:
         attempts = exec_rec.attempts
-        last_err = ""
+        last_err = exec_rec.last_error
         max_attempts = max(1, wf.retry_max)
         while attempts < max_attempts:
             attempts += 1
             try:
-                if self._pre_action_hook is not None:
-                    await self._pre_action_hook(wf, attempts)
-                awaiting_approval, outcomes = await self._execute_actions(
-                    wf=wf, exec_rec=exec_rec, event=event
-                )
+                async with self._wf.attempt_savepoint():
+                    if self._pre_action_hook is not None:
+                        await self._pre_action_hook(wf, attempts)
+                    awaiting_approval, outcomes = await self._execute_actions(
+                        wf=wf, exec_rec=exec_rec, event=event
+                    )
                 status = "awaiting_approval" if awaiting_approval else "succeeded"
                 updated = await self._wf.finish_execution(
                     org_id=event.org_id,
@@ -245,6 +250,7 @@ class WorkflowEngineService:
         reason: str,
         actor_user_id: uuid.UUID,
         is_ai_caller: bool = False,
+        allowed_lead_stages: list[str] | None = None,
     ) -> ApprovalRecord:
         """Apply human approve/reject decision cleanly; AI callers are strictly forbidden."""
         if is_ai_caller:
@@ -296,6 +302,22 @@ class WorkflowEngineService:
             ):
                 target_stage = str(decided.payload_json.get("target_stage") or "").strip()
                 if target_stage:
+                    if allowed_lead_stages:
+                        matched = next(
+                            (s for s in allowed_lead_stages if s.lower() == target_stage.lower()),
+                            None,
+                        )
+                        if matched is None:
+                            raise ProblemError(
+                                status=422,
+                                title="Invalid target stage",
+                                detail=(
+                                    f"Target stage '{target_stage}' is not valid for this "
+                                    f"organization ({', '.join(allowed_lead_stages)})."
+                                ),
+                                problem_type="validation-error",
+                            )
+                        target_stage = matched
                     await self._crm.update_lead(
                         org_id=org_id,
                         lead_id=decided.target_id,

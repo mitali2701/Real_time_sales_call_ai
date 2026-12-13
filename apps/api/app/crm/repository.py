@@ -9,7 +9,8 @@ from datetime import UTC, datetime
 from typing import Any, Protocol
 
 from fastapi import Depends
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import set_tenant_context
@@ -147,6 +148,13 @@ class CrmRepository(Protocol):
         org_id: uuid.UUID,
         customer_id: uuid.UUID,
     ) -> CrmCustomerRecord | None: ...
+
+    async def get_customers_by_ids(
+        self,
+        *,
+        org_id: uuid.UUID,
+        customer_ids: list[uuid.UUID],
+    ) -> dict[uuid.UUID, CrmCustomerRecord]: ...
 
     async def find_duplicate_customer(
         self,
@@ -448,6 +456,24 @@ class SqlCrmRepository:
         ).scalar_one_or_none()
         return _to_customer(row) if row is not None else None
 
+    async def get_customers_by_ids(
+        self,
+        *,
+        org_id: uuid.UUID,
+        customer_ids: list[uuid.UUID],
+    ) -> dict[uuid.UUID, CrmCustomerRecord]:
+        if not customer_ids:
+            return {}
+        await self.bind_tenant_context(org_id)
+        rows = (
+            await self.session.execute(
+                select(Customer).where(
+                    and_(Customer.org_id == org_id, Customer.id.in_(list(set(customer_ids))))
+                )
+            )
+        ).scalars().all()
+        return {r.id: _to_customer(r) for r in rows}
+
     async def find_duplicate_customer(
         self,
         *,
@@ -461,16 +487,18 @@ class SqlCrmRepository:
         norm_phone = normalize_phone_digits(phone)
         if not norm_email and not norm_phone:
             return None
-        stmt = select(Customer).where(Customer.org_id == org_id)
+        predicates: list[Any] = []
+        if norm_email:
+            predicates.append(func.lower(func.btrim(Customer.email)) == norm_email)
+        if norm_phone:
+            predicates.append(
+                func.regexp_replace(Customer.phone, r"\D+", "", "g") == norm_phone
+            )
+        stmt = select(Customer).where(Customer.org_id == org_id, or_(*predicates))
         if exclude_customer_id is not None:
             stmt = stmt.where(Customer.id != exclude_customer_id)
-        rows = (await self.session.execute(stmt)).scalars().all()
-        for row in rows:
-            if norm_email and row.email.strip().lower() == norm_email:
-                return _to_customer(row)
-            if norm_phone and normalize_phone_digits(row.phone) == norm_phone:
-                return _to_customer(row)
-        return None
+        row = (await self.session.execute(stmt.limit(1))).scalar_one_or_none()
+        return _to_customer(row) if row is not None else None
 
     async def create_customer(
         self,
@@ -626,8 +654,18 @@ class SqlCrmRepository:
             created_at=now,
             updated_at=now,
         )
-        self.session.add(row)
-        await self.session.flush()
+        try:
+            async with self.session.begin_nested():
+                self.session.add(row)
+                await self.session.flush()
+        except IntegrityError:
+            if idempotency_key:
+                existing = await self.get_lead_by_idempotency_key(
+                    org_id=org_id, idempotency_key=idempotency_key
+                )
+                if existing is not None:
+                    return existing
+            raise
         return _to_lead(row)
 
     async def update_lead(
@@ -848,8 +886,19 @@ class SqlCrmRepository:
             color=color,
             created_at=datetime.now(UTC),
         )
-        self.session.add(row)
-        await self.session.flush()
+        try:
+            async with self.session.begin_nested():
+                self.session.add(row)
+                await self.session.flush()
+        except IntegrityError:
+            concurrent = (
+                await self.session.execute(
+                    select(Tag).where(and_(Tag.org_id == org_id, Tag.name == name))
+                )
+            ).scalar_one_or_none()
+            if concurrent is not None:
+                return _to_tag(concurrent)
+            raise
         return _to_tag(row)
 
     async def attach_tag(
@@ -890,8 +939,33 @@ class SqlCrmRepository:
             entity_id=entity_id,
             created_at=datetime.now(UTC),
         )
-        self.session.add(row)
-        await self.session.flush()
+        try:
+            async with self.session.begin_nested():
+                self.session.add(row)
+                await self.session.flush()
+        except IntegrityError:
+            concurrent = (
+                await self.session.execute(
+                    select(Tagging).where(
+                        and_(
+                            Tagging.org_id == org_id,
+                            Tagging.tag_id == tag_id,
+                            Tagging.entity_type == entity_type,
+                            Tagging.entity_id == entity_id,
+                        )
+                    )
+                )
+            ).scalar_one_or_none()
+            if concurrent is not None:
+                return CrmTaggingRecord(
+                    id=concurrent.id,
+                    org_id=concurrent.org_id,
+                    tag_id=concurrent.tag_id,
+                    entity_type=concurrent.entity_type,
+                    entity_id=concurrent.entity_id,
+                    created_at=concurrent.created_at,
+                )
+            raise
         return CrmTaggingRecord(
             id=row.id,
             org_id=row.org_id,
@@ -977,6 +1051,19 @@ class InMemoryCrmRepository:
     ) -> CrmCustomerRecord | None:
         item = self.customers.get(customer_id)
         return item if item is not None and item.org_id == org_id else None
+
+    async def get_customers_by_ids(
+        self,
+        *,
+        org_id: uuid.UUID,
+        customer_ids: list[uuid.UUID],
+    ) -> dict[uuid.UUID, CrmCustomerRecord]:
+        out: dict[uuid.UUID, CrmCustomerRecord] = {}
+        for cid in customer_ids:
+            item = self.customers.get(cid)
+            if item is not None and item.org_id == org_id:
+                out[cid] = item
+        return out
 
     async def find_duplicate_customer(
         self,

@@ -539,8 +539,11 @@ async def list_leads(
         limit=limit,
         offset=offset,
     )
-    customers = await repo.list_customers(org_id=org_id, limit=500)
-    customer_names = {c.id: c.full_name for c in customers}
+    customers_map = await repo.get_customers_by_ids(
+        org_id=org_id,
+        customer_ids=[r.customer_id for r in rows],
+    )
+    customer_names = {cid: c.full_name for cid, c in customers_map.items()}
     tags_map = await repo.list_entity_tags(
         org_id=org_id,
         entity_type="lead",

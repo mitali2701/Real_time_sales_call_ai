@@ -1618,6 +1618,28 @@ class InMemoryJobQueueRepository:
             return None
         return rec
 
+    async def claim_job_by_id(
+        self,
+        *,
+        org_id: uuid.UUID,
+        job_id: uuid.UUID,
+        worker_id: str,
+        now: datetime,
+    ) -> JobRecord | None:
+        j = self._auth.jobs.get(job_id)
+        if j is None or j.org_id != org_id or j.state != "queued" or j.attempts >= j.max_attempts:
+            return None
+        updated = replace(
+            j,
+            state="running",
+            attempts=j.attempts + 1,
+            locked_at=now,
+            locked_by=worker_id,
+            updated_at=now,
+        )
+        self._auth.jobs[job_id] = updated
+        return updated
+
     async def claim_next_jobs(
         self,
         *,
@@ -2011,12 +2033,24 @@ class InMemoryKnowledgeRepository:
             if ch.org_id == org_id and ch.document_id == document_id
         ]:
             del self._auth.document_chunks[cid]
-        for vid in [
+        v_ids = [
             v_id
             for v_id, ver in self._auth.document_versions.items()
             if ver.org_id == org_id and ver.document_id == document_id
-        ]:
+        ]
+        for vid in v_ids:
             del self._auth.document_versions[vid]
+        if v_ids:
+            v_id_set = set(v_ids)
+            for jid in [
+                j_id
+                for j_id, job in self._auth.jobs.items()
+                if job.org_id == org_id
+                and job.resource_type == "document_version"
+                and job.resource_id in v_id_set
+                and job.state == "queued"
+            ]:
+                del self._auth.jobs[jid]
         for fid in f_ids:
             self._auth.file_objects.pop(fid, None)
         del self._auth.knowledge_docs[document_id]

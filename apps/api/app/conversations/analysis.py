@@ -579,7 +579,10 @@ def get_model_router(
         primary_adapter=adapter,
         secondary_adapter=adapter,
         config_repo=SqlModelConfigRepository(session),
-        usage_repo=SqlAiUsageRepository(session),
+        usage_repo=SqlAiUsageRepository(
+            session,
+            session_factory=getattr(request.app.state, "db_session_factory", None),
+        ),
         circuit_breaker=breaker,
         scheduler=scheduler,
     )

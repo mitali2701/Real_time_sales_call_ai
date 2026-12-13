@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from urllib.parse import quote
+
+from sqlalchemy.exc import IntegrityError
 
 from app.auth.email import EmailDeliveryError, EmailSender
 from app.auth.repository import AuditEventInput, AuthRepository, SessionRecord, UserRecord
@@ -110,7 +113,7 @@ class AuthService:
         existing = await repo.get_user_by_email(normalized_email)
         if existing is not None:
             # Equalize password-hashing work and never create a duplicate account (B-02).
-            self._password_service.dummy_verify(password)
+            await asyncio.to_thread(self._password_service.dummy_verify, password)
             org_id, _ = await repo.resolve_default_org_and_role(user_id=existing.id)
             await self._record_audit(
                 repo,
@@ -129,23 +132,27 @@ class AuthService:
             await repo.commit()
             return _REGISTER_MESSAGE
 
-        password_hash = self._password_service.hash_password(password)
+        password_hash = await asyncio.to_thread(self._password_service.hash_password, password)
         raw_token = generate_opaque_token()
         token_hash = hash_token(raw_token)
         expires_at = datetime.now(UTC) + timedelta(
             hours=self._settings.email_verification_ttl_hours
         )
 
-        await repo.create_owner_registration(
-            org_name=cleaned_org,
-            industry=cleaned_industry,
-            email=normalized_email,
-            password_hash=password_hash,
-            token_hash=token_hash,
-            token_expires_at=expires_at,
-            request_id=request_id,
-            ip_hash=ip_hash,
-        )
+        try:
+            await repo.create_owner_registration(
+                org_name=cleaned_org,
+                industry=cleaned_industry,
+                email=normalized_email,
+                password_hash=password_hash,
+                token_hash=token_hash,
+                token_expires_at=expires_at,
+                request_id=request_id,
+                ip_hash=ip_hash,
+            )
+        except IntegrityError:
+            # Handle concurrent duplicate-email registration race without enumerating or 500ing
+            return _REGISTER_MESSAGE
 
         base_url = self._settings.app_base_url.rstrip("/")
         verification_url = f"{base_url}/verify-email?token={quote(raw_token, safe='')}"
@@ -246,7 +253,7 @@ class AuthService:
 
         user = await repo.get_user_by_email(normalized_email)
         if user is None:
-            self._password_service.dummy_verify(password)
+            await asyncio.to_thread(self._password_service.dummy_verify, password)
             await self._record_audit(
                 repo,
                 AuditEventInput(
@@ -264,7 +271,9 @@ class AuthService:
             await repo.commit()
             raise _auth_failed_error()
 
-        password_ok = self._password_service.verify_password(user.password_hash, password)
+        password_ok = await asyncio.to_thread(
+            self._password_service.verify_password, user.password_hash, password
+        )
         if not password_ok or user.email_verified_at is None:
             org_id, _ = await repo.resolve_default_org_and_role(user_id=user.id)
             await self._record_audit(

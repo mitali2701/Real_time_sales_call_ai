@@ -7,11 +7,17 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol
 
-from sqlalchemy import desc, select, update
+from sqlalchemy import delete, desc, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.repository import AuditEventInput, SqlAuthRepository
-from app.core.models import DocumentChunk, DocumentVersion, FileObject, KnowledgeDocument
+from app.core.models import (
+    BackgroundJob,
+    DocumentChunk,
+    DocumentVersion,
+    FileObject,
+    KnowledgeDocument,
+)
 from app.core.tenancy import TenantScopedRepository
 from app.knowledge.chunker import ChunkDraft
 
@@ -311,7 +317,15 @@ class SqlKnowledgeRepository:
         await files_repo.add_scoped(file_row)
 
         if document_id is not None:
-            doc_row = await docs_repo.get_scoped_by_id(KnowledgeDocument, document_id)
+            await docs_repo.ensure_rls_context()
+            doc_row = (
+                await self._session.execute(
+                    docs_repo.scope_query(
+                        KnowledgeDocument,
+                        select(KnowledgeDocument).where(KnowledgeDocument.id == document_id),
+                    ).with_for_update()
+                )
+            ).scalar_one_or_none()
             if doc_row is None:
                 raise LookupError("Knowledge document not found.")
             existing_vers = (
@@ -605,14 +619,25 @@ class SqlKnowledgeRepository:
         doc = await docs_repo.get_scoped_by_id(KnowledgeDocument, document_id)
         if doc is None:
             return False
-        file_ids = (
+        ver_rows = (
             await self._session.execute(
-                select(DocumentVersion.file_object_id).where(
+                select(DocumentVersion.id, DocumentVersion.file_object_id).where(
                     DocumentVersion.org_id == org_id,
                     DocumentVersion.document_id == document_id,
                 )
             )
-        ).scalars().all()
+        ).all()
+        version_ids = [r[0] for r in ver_rows]
+        file_ids = [r[1] for r in ver_rows]
+        if version_ids:
+            await self._session.execute(
+                delete(BackgroundJob).where(
+                    BackgroundJob.org_id == org_id,
+                    BackgroundJob.resource_type == "document_version",
+                    BackgroundJob.resource_id.in_(version_ids),
+                    BackgroundJob.state == "queued",
+                )
+            )
         await self._session.delete(doc)
         await self._session.flush()
         for f_id in set(file_ids):
