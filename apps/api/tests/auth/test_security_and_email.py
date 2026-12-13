@@ -245,10 +245,81 @@ def test_problem_error_5xx_logs_request_id_without_detail(
         resp = TestClient(probe_app).get("/probe-503")
 
     assert resp.status_code == 503
-    assert resp.json()["request_id"] == "req-corr-test-123"
+    payload = resp.json()
+    assert payload["request_id"] == "req-corr-test-123"
+    assert "403" not in payload["detail"]
+    assert "validation_error" not in payload["detail"]
     joined_logs = "\n".join(rec.getMessage() for rec in caplog.records)
     assert "request_id=req-corr-test-123" in joined_logs
     assert "cause=EmailDeliveryError" in joined_logs
+
+
+@pytest.mark.anyio
+async def test_https_email_sender_sanitizes_crlf_and_handles_transport_errors(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Upstream CRLF/PII in error names and httpx transport exceptions never leak in logs."""
+    provider_token = secrets.token_hex(16)
+    recipient = "victim-pii@example.org"
+    reset_token = "reset-secret-111"
+    invite_token = "invite-secret-222"
+
+    injection_sender = HttpsEmailSender(
+        api_url="https://api.resend.com/emails",
+        api_key=provider_token,
+        from_address="onboarding@resend.dev",
+        transport=httpx.MockTransport(
+            lambda _req: httpx.Response(
+                422,
+                json={"name": "bad\r\nINFO: spoofed user@secret.invalid"},
+            )
+        ),
+    )
+    with caplog.at_level("WARNING", logger="convora.auth.email"):
+        with pytest.raises(EmailDeliveryError, match="status 422"):
+            await injection_sender.send_password_reset_email(
+                to_email=recipient,
+                reset_url=f"https://convora-ai-web.pages.dev/reset-password?token={reset_token}",
+                expires_at=datetime.now(UTC) + timedelta(minutes=15),
+            )
+
+    def _raise_connect_error(_req: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("https://user:secret-pass@api.resend.com/emails?leak=1")
+
+    transport_fail_sender = HttpsEmailSender(
+        api_url="https://api.resend.com/emails",
+        api_key=provider_token,
+        from_address="onboarding@resend.dev",
+        transport=httpx.MockTransport(_raise_connect_error),
+    )
+    with caplog.at_level("WARNING", logger="convora.auth.email"):
+        with pytest.raises(EmailDeliveryError, match="request failed"):
+            await transport_fail_sender.send_invitation_email(
+                to_email=recipient,
+                organization_name="Secret Org",
+                role_name="sales",
+                invitation_url=f"https://convora-ai-web.pages.dev/accept-invite?token={invite_token}",
+                expires_at=datetime.now(UTC) + timedelta(days=7),
+            )
+
+    joined_logs = "\n".join(rec.getMessage() for rec in caplog.records)
+    assert "status=422" in joined_logs
+    assert "bad_INFO_spoofed_user_secret.invalid" in joined_logs
+    assert "HTTPS email API transport error (ConnectError)." in joined_logs
+    assert all(
+        "\n" not in rec.getMessage() and "\r" not in rec.getMessage()
+        for rec in caplog.records
+    )
+    for sensitive in (
+        provider_token,
+        recipient,
+        reset_token,
+        invite_token,
+        "secret-pass",
+        "user@secret.invalid",
+        "Secret Org",
+    ):
+        assert sensitive not in joined_logs
 
 
 def test_email_token_model_and_migration_0002_offline_ddl() -> None:

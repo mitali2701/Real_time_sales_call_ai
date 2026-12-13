@@ -3,11 +3,19 @@
 from __future__ import annotations
 
 import logging
+import re
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
 
 logger = logging.getLogger("convora.errors")
+_UNSAFE_LOG_CHARS_RE = re.compile(r"[^A-Za-z0-9_.-]+")
+
+
+def sanitize_log_token(value: object, *, fallback: str = "unknown", max_len: int = 64) -> str:
+    """Restrict a correlation or provider identifier to safe single-line ASCII characters."""
+    cleaned = _UNSAFE_LOG_CHARS_RE.sub("_", str(value)).strip("_")[:max_len]
+    return cleaned or fallback
 
 PROBLEM_MEDIA_TYPE = "application/problem+json"
 PROBLEM_BASE_URL = "https://api.convora.example/problems"
@@ -63,11 +71,12 @@ async def handle_problem_error(request: Request, exc: Exception) -> JSONResponse
     if isinstance(exc, ProblemError):
         if exc.status >= 500:
             cause_name = type(exc.__cause__).__name__ if exc.__cause__ is not None else "none"
+            safe_request_id = sanitize_log_token(request_id)
             logger.warning(
                 "Request failed with server problem (status=%s, type=%s, request_id=%s, cause=%s).",
                 exc.status,
                 exc.problem_type,
-                request_id,
+                safe_request_id,
                 cause_name,
             )
         return problem_response(

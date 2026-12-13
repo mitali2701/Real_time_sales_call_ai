@@ -14,6 +14,7 @@ from urllib.parse import urlparse
 import httpx
 
 from app.config import Settings
+from app.errors import sanitize_log_token
 
 logger = logging.getLogger("convora.auth.email")
 
@@ -231,7 +232,7 @@ class HttpsEmailSender:
                 try:
                     body = response.json()
                     if isinstance(body, dict) and isinstance(body.get("name"), str):
-                        error_name = body["name"][:64]
+                        error_name = sanitize_log_token(body["name"])
                 except ValueError:
                     pass
                 logger.warning(
