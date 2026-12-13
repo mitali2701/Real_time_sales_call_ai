@@ -87,10 +87,24 @@ async def handle_problem_error(request: Request, exc: Exception) -> JSONResponse
             request_id=request_id,
             headers=exc.headers,
         )
+    safe_request_id = sanitize_log_token(request_id)
+    logger.error(
+        "Unhandled server exception (type=%s, request_id=%s).",
+        type(exc).__name__,
+        safe_request_id,
+    )
     return problem_response(
         status=500,
         title="Internal server error",
         detail="An unexpected error occurred.",
         problem_type=f"{PROBLEM_BASE_URL}/internal",
-        request_id=request_id,
+        request_id=safe_request_id,
+        headers={
+            "X-Request-ID": safe_request_id,
+            "X-Content-Type-Options": "nosniff",
+            "X-Frame-Options": "DENY",
+            "Referrer-Policy": "strict-origin-when-cross-origin",
+            "Cache-Control": "no-store",
+            "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+        },
     )
