@@ -19,7 +19,7 @@ This checklist tracks the **M6 Milestone Subset** of Blueprint Section 20 honest
 
 | Category | Item | Status | Current Blocker / Gap |
 |---|---|---|---|
-| Deployment | Live staging deploy to Render Free + Cloudflare Pages + Neon & live `smoke_check.py` / `zap-baseline.yml` | `[ ]` | `STAGING_URL` and provider secrets not configured in GitHub repository settings |
+| Deployment | Neon `convora-staging` PG 16 (`0022`), Render `convora-api-u7vv` `/health`+`/ready` verified; Cloudflare Pages `convora-ai-web` Production (`main`), Render origin alignment, & live `STAGING_URL` automation pending | `[ ]` | `STAGING_URL` / provider secrets unset in GitHub `staging` env; live Production URL & end-to-end auth verification await promotion/deploy |
 | Reliability | External Neon encrypted `pg_dump` / `pg_restore` rehearsal & load testing at peak | `[ ]` | Requires live Neon staging/prod credentials and staging environment |
 | Security | Independent third-party penetration test, OWASP ZAP live scan report & 30-day sustained monitoring | `[ ]` | Pre-production milestone (`0.1.0`); requires hosted staging URL & external review |
 | Privacy / Compliance | Legal review of privacy notice/terms, DPIA, healthcare/banking regulatory sign-off (Class E) | `[ ]` | Legal & compliance sign-off out of scope for engineering `0.1.0` |

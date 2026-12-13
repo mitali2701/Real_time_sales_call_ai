@@ -43,6 +43,7 @@ def test_deploy_staging_workflow_meets_security_and_ac21_requirements() -> None:
     assert 'node-version: "22"' in raw
     assert "steps.preflight.outputs.has_cloudflare == 'true'" in raw
     assert "npx --yes wrangler@" in raw
+    assert "'convora-ai-web'" in raw
 
     ai_eval_raw = (REPO_ROOT / ".github" / "workflows" / "ai-eval.yml").read_text(encoding="utf-8")
     assert "--require-hashes" not in ai_eval_raw

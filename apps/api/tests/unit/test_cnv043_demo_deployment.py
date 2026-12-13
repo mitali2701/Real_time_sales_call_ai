@@ -154,8 +154,12 @@ def test_render_blueprint_and_cloudflare_proxy_configs_satisfy_security_invarian
     assert "X-Frame-Options: DENY" in headers_cfg
 
     wrangler = (REPO_ROOT / "apps" / "web" / "wrangler.toml").read_text(encoding="utf-8")
+    assert 'name = "convora-ai-web"' in wrangler
     assert 'VITE_API_BASE_URL = "/api/v1"' in wrangler
     assert 'VITE_DEMO_MODE = "true"' in wrangler
+
+    node_ver = (REPO_ROOT / "apps" / "web" / ".node-version").read_text(encoding="utf-8").strip()
+    assert node_ver.startswith("22.")
 
 
 def test_smoke_check_script_verifies_health_ready_and_headers(

@@ -6,7 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## [0.1.0] - 2026-12-12 (Release Candidate on `dev` -> `main` PR)
+## [0.1.0] - 2026-12-13 (Release Candidate on `dev` -> `main` PR)
 
 ### Added
 
@@ -42,7 +42,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Known Limitations, Unverified Items & Class D / E Gaps
 
-- **Unverified Live Cloud Staging Deploy & Live ZAP Scan:** GitHub repository variables/secrets (`STAGING_URL`, Render, Cloudflare Pages, Neon credentials) are not yet configured in repository settings. Therefore live Render/Cloudflare/Neon URL verification, live `deploy-staging.yml` execution, and live `zap-baseline.yml` execution against a public staging URL remain `NOT VERIFIED`.
+- **Unverified Production Cloudflare Pages Deploy, Live Auth/Email Flow & Live ZAP Scan (`NOT VERIFIED`):** Hosted Neon (`convora-staging`, PostgreSQL 16 + `0022_audit_fk_indexes_hardening`, `convora_app` `NOBYPASSRLS`) and Render Free (`convora-api-u7vv.onrender.com` `/health` + `/ready`) are deployed and verified, and a Cloudflare Pages preview deployment succeeded on `convora-ai-web`. However, Cloudflare Pages Production (`main`) deployment, Render `APP_BASE_URL`/`ALLOWED_ORIGINS` origin alignment, live registration/email-verification flow, GitHub `staging` secrets/`STAGING_URL` automation, and live `zap-baseline.yml` scanning remain `NOT VERIFIED`.
 - **Unverified External Encrypted Dump on Hosted Neon:** Automated scratch-DB migration, row-count verification, `DROP DATABASE`, and `dek-v1` -> `dek-v2` MFA key rotation ran cleanly in PostgreSQL 16 CI (`CNV-048`), while `pg_dump | openssl enc` against a hosted Neon instance awaits operator credentials.
 - **Offline Deterministic AI Mode & Stub Diarization in Container CI:** Inference degrades safely to deterministic `FallbackRules` when Ollama is absent, and CI E2E runs `DIARIZATION_BACKEND=stub` (genuine pyannote evaluation `16.80%` NIST collar DER / `20.81%` strict collar DER documented separately in `docs/evidence/CNV-030-der-evaluation.md`).
 - **Class C / D Disabled Placeholders:** UI explicitly marks `Cloud Dialer & SIP` and `Email & Calendar Sync` as **`Not yet available`**.
