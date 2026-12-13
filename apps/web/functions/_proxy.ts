@@ -30,7 +30,8 @@ const STRIPPED_REQUEST_HEADERS = new Set([
   "x-org-id",
 ]);
 
-const UPSTREAM_TIMEOUT_MS = 25_000;
+// Render Free tier cold starts typically take 35-55s; waiting inside fetch() consumes 0 Worker CPU.
+export const UPSTREAM_TIMEOUT_MS = 55_000;
 
 function resolveAllowedOrigin(rawOrigin: string | undefined): URL | null {
   const cleaned = (rawOrigin ?? "").trim();

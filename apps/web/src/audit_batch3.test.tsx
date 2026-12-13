@@ -215,6 +215,50 @@ describe("Audit Batch 3 — Frontend Contracts, Security & UX Fixes", () => {
     });
   });
 
+  it("retries /me on transient 504 gateway cold-start errors without logging the user out", async () => {
+    let attempts = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/v1/me")) {
+        attempts += 1;
+        if (attempts === 1) {
+          return jsonResponse({ title: "Gateway Timeout", status: 504, detail: "Waking backend" }, 504);
+        }
+        return jsonResponse({
+          user_id: "u-cold",
+          email: "cold@convora.ai",
+          email_verified_at: "2026-01-01T00:00:00Z",
+          expires_at: "2026-01-08T00:00:00Z",
+          mfa_enabled: false,
+          mfa_verified: false,
+          active_org_id: "org-1",
+          role: "owner",
+          csrf_token: "csrf-cold",
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retryDelay: 10 } },
+    });
+    render(
+      <QueryClientProvider client={qc}>
+        <AuthProvider>
+          <div>booting</div>
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(
+      () => {
+        expect(qc.getQueryData<MeOut>(["auth", "me"])?.user_id).toBe("u-cold");
+      },
+      { timeout: 6000 },
+    );
+    expect(attempts).toBe(2);
+  });
+
   it("AnalyticsPage renders CSP-safe SVG bars with zero inline styles and hides branch select without org:read", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = typeof input === "string" ? input : input.toString();

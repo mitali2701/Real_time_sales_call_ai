@@ -5,7 +5,11 @@ import type { ReadyStatusOut } from "../../api/types";
 export interface DemoStatusBannerProps {
   demoMode?: boolean;
   initialStatus?: ReadyStatusOut | null;
+  retryIntervalMs?: number;
 }
+
+const MAX_COLD_START_READY_RETRIES = 3;
+const DEFAULT_READY_RETRY_MS = 6_000;
 
 function describeAiMode(modelAdapter: string): string {
   switch (modelAdapter) {
@@ -25,6 +29,7 @@ function describeAiMode(modelAdapter: string): string {
 export function DemoStatusBanner({
   demoMode = import.meta.env.VITE_DEMO_MODE === "true",
   initialStatus,
+  retryIntervalMs = DEFAULT_READY_RETRY_MS,
 }: DemoStatusBannerProps) {
   const [readyStatus, setReadyStatus] = useState<ReadyStatusOut | null>(initialStatus ?? null);
 
@@ -34,13 +39,34 @@ export function DemoStatusBanner({
       return;
     }
     const controller = new AbortController();
-    void getReadyStatus(controller.signal).then((result) => {
-      if (!controller.signal.aborted && result !== null) {
-        setReadyStatus(result);
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+    let attempts = 0;
+
+    async function probe(): Promise<void> {
+      const result = await getReadyStatus(controller.signal);
+      if (controller.signal.aborted) {
+        return;
       }
-    });
-    return () => controller.abort();
-  }, [initialStatus]);
+      if (result !== null) {
+        setReadyStatus(result);
+        return;
+      }
+      if (demoMode && attempts < MAX_COLD_START_READY_RETRIES) {
+        attempts += 1;
+        timerId = setTimeout(() => {
+          void probe();
+        }, retryIntervalMs);
+      }
+    }
+
+    void probe();
+    return () => {
+      controller.abort();
+      if (timerId !== null) {
+        clearTimeout(timerId);
+      }
+    };
+  }, [demoMode, initialStatus, retryIntervalMs]);
 
   const isFallbackOrDegraded =
     readyStatus !== null &&

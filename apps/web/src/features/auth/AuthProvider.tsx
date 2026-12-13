@@ -52,7 +52,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw err;
       }
     },
-    retry: false,
+    retry: (failureCount, err) =>
+      failureCount < 2 &&
+      err instanceof ApiError &&
+      (err.status === 0 || err.status === 502 || err.status === 503 || err.status === 504),
+    retryDelay: 2000,
     staleTime: 60_000,
   });
 
