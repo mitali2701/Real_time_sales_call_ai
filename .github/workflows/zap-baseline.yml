@@ -65,9 +65,9 @@ jobs:
           set -euo pipefail
           target="${INPUT_TARGET:-${VAR_TARGET:-}}"
           mkdir -p zap-reports
-          chmod 755 zap-reports
+          chmod 777 zap-reports
           set +e
-          docker run --rm --user "$(id -u):$(id -g)" \
+          docker run --rm \
             -v "${PWD}/zap-reports:/zap/wrk:rw" \
             -t ghcr.io/zaproxy/zaproxy:stable \
             zap-baseline.py -t "$target" -r zap_report.html -J zap_report.json -I

@@ -105,6 +105,8 @@ def test_zap_baseline_workflow_binds_staging_environment_and_sha_pins() -> None:
     assert "id: preflight" in raw
     assert "steps.preflight.outputs.enabled == 'true'" in raw
     assert "if: github.event_name == 'workflow_dispatch' || vars.STAGING_URL != ''" not in raw
+    assert '--user "$(id -u):$(id -g)"' not in raw
+    assert "chmod 777 zap-reports" in raw
 
     uses_refs: list[str] = []
     for line in raw.splitlines():
