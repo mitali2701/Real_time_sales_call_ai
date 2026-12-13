@@ -88,8 +88,7 @@ describe("SalesCopilotPanel (CNV-032 / AC-14 / B-16)", () => {
             product_id: "prod-1",
             sku: "SUV-X1",
             name: "SUV X1",
-            price: "32000.00",
-            currency: "USD",
+            verified_price: "USD 32000.00",
             reason: "Matches family SUV budget",
             sources: ["catalog:SUV-X1", "kb:warranty-policy"],
           },
@@ -129,6 +128,7 @@ describe("SalesCopilotPanel (CNV-032 / AC-14 / B-16)", () => {
     const { container } = renderPanel("sales");
     expect(await screen.findByText("What is your delivery timeline?")).toBeInTheDocument();
     expect(screen.getByText("SUV X1")).toBeInTheDocument();
+    expect(screen.getByText("USD 32000.00")).toBeInTheDocument();
     expect(screen.getByText("catalog:SUV-X1")).toBeInTheDocument();
     expect(container.querySelector("script")).toBeNull();
     expect(mockCreateLead).not.toHaveBeenCalled();

@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useCallback, useMemo } from "react";
-import { ApiError } from "../../api/client";
+import { type ReactNode, useCallback, useEffect, useMemo } from "react";
+import { ApiError, subscribeUnauthorized } from "../../api/client";
 import {
   fetchCurrentUser,
   loginWithPassword,
@@ -15,8 +15,26 @@ import { AuthContext, type AuthContextValue } from "./auth-context";
 
 const CURRENT_USER_KEY = ["auth", "me"] as const;
 
+function isCurrentUserKey(queryKey: readonly unknown[]): boolean {
+  return queryKey.length === 2 && queryKey[0] === "auth" && queryKey[1] === "me";
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
+
+  const clearNonUserCache = useCallback(() => {
+    queryClient.removeQueries({ predicate: (q) => !isCurrentUserKey(q.queryKey) });
+  }, [queryClient]);
+
+  useEffect(() => {
+    return subscribeUnauthorized(() => {
+      if (queryClient.getQueryData<MeOut | null>(CURRENT_USER_KEY)) {
+        clearCsrfToken();
+        queryClient.setQueryData(CURRENT_USER_KEY, null);
+        clearNonUserCache();
+      }
+    });
+  }, [queryClient, clearNonUserCache]);
 
   const meQuery = useQuery<MeOut | null>({
     queryKey: CURRENT_USER_KEY,
@@ -47,11 +65,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (err instanceof ApiError && err.status === 401) {
         clearCsrfToken();
         queryClient.setQueryData(CURRENT_USER_KEY, null);
+        clearNonUserCache();
         return null;
       }
       throw err;
     }
-  }, [queryClient]);
+  }, [queryClient, clearNonUserCache]);
 
   const login = useCallback(
     async (payload: LoginIn): Promise<SessionOut> => {
@@ -59,47 +78,60 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (session.mfa_required) {
         return session;
       }
-      queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== "auth" });
+      clearNonUserCache();
       const me = await fetchCurrentUser();
       queryClient.setQueryData(CURRENT_USER_KEY, me);
       return session;
     },
-    [queryClient],
+    [queryClient, clearNonUserCache],
   );
 
   const verifyMfa = useCallback(
     async (code: string): Promise<SessionOut> => {
       const session = await verifyMfaChallenge(code);
-      queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== "auth" });
+      clearNonUserCache();
       const me = await fetchCurrentUser();
       queryClient.setQueryData(CURRENT_USER_KEY, me);
       return session;
     },
-    [queryClient],
+    [queryClient, clearNonUserCache],
   );
 
   const logout = useCallback(async (): Promise<void> => {
-    await logoutSession();
-    queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== "auth" });
-    queryClient.setQueryData(CURRENT_USER_KEY, null);
-  }, [queryClient]);
+    try {
+      await logoutSession();
+    } catch {
+      // Clear local session state even if server session already expired or network failed.
+    } finally {
+      clearCsrfToken();
+      clearNonUserCache();
+      queryClient.setQueryData(CURRENT_USER_KEY, null);
+    }
+  }, [queryClient, clearNonUserCache]);
 
   const logoutAll = useCallback(async (): Promise<void> => {
-    await logoutAllSessions();
-    queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== "auth" });
-    queryClient.setQueryData(CURRENT_USER_KEY, null);
-  }, [queryClient]);
+    try {
+      await logoutAllSessions();
+    } catch {
+      // Always sign out local client state on revoke-all attempts.
+    } finally {
+      clearCsrfToken();
+      clearNonUserCache();
+      queryClient.setQueryData(CURRENT_USER_KEY, null);
+    }
+  }, [queryClient, clearNonUserCache]);
 
   const switchOrganization = useCallback(
     async (orgId: string): Promise<SessionOut> => {
       const session = await switchActiveOrg(orgId);
-      // Clear cached org-scoped queries so zero stale tenant data lingers in browser memory.
-      queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== "auth" });
+      // Cancel in-flight org queries, update active user first, then evict stale tenant cache.
+      await queryClient.cancelQueries({ predicate: (q) => !isCurrentUserKey(q.queryKey) });
       const me = await fetchCurrentUser();
       queryClient.setQueryData(CURRENT_USER_KEY, me);
+      clearNonUserCache();
       return session;
     },
-    [queryClient],
+    [queryClient, clearNonUserCache],
   );
 
   const value = useMemo<AuthContextValue>(

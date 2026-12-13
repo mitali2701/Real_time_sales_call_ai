@@ -37,6 +37,21 @@ import { hasPermission } from "../../lib/permissions";
 const ALLOWED_AUDIO_EXTENSIONS = [".wav", ".mp3", ".m4a", ".webm"];
 const MAX_AUDIO_BYTES = 50 * 1024 * 1024;
 const MAX_JOB_POLL_ATTEMPTS = 20;
+const LIVE_CHUNK_ROTATION_MS = 4000;
+
+function extensionForAudioMime(mime: string | undefined): string {
+  const lower = (mime ?? "").toLowerCase();
+  if (lower.includes("mp4") || lower.includes("m4a") || lower.includes("aac")) {
+    return ".m4a";
+  }
+  if (lower.includes("mpeg") || lower.includes("mp3")) {
+    return ".mp3";
+  }
+  if (lower.includes("wav")) {
+    return ".wav";
+  }
+  return ".webm";
+}
 
 function validateClientAudioFile(file: File): string | null {
   const lower = file.name.trim().toLowerCase();
@@ -62,10 +77,12 @@ export function ConversationDetailPage() {
   const queryClient = useQueryClient();
   const orgId = user?.active_org_id ?? "";
   const canWrite = hasPermission(user?.role, "conv:write");
+  const canDelete = hasPermission(user?.role, "conv:delete");
 
   const [lawfulBasis, setLawfulBasis] = useState<LawfulBasis>("customer_affirmative");
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [bannerSuccess, setBannerSuccess] = useState<string | null>(null);
+  const [confirmWithdrawDelete, setConfirmWithdrawDelete] = useState(false);
 
   const [isRecording, setIsRecording] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
@@ -86,15 +103,23 @@ export function ConversationDetailPage() {
   const chunkQueueRef = useRef<Promise<void>>(Promise.resolve());
   const chunkCounterRef = useRef<number>(0);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const rotationTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const isRecordingRef = useRef(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const mountedRef = useRef(true);
 
   const activeContextRef = useRef({ orgId, conversationId });
   activeContextRef.current = { orgId, conversationId };
 
   const stopActiveCapture = useCallback(() => {
+    isRecordingRef.current = false;
     if (timerRef.current) {
       clearInterval(timerRef.current);
       timerRef.current = null;
+    }
+    if (rotationTimerRef.current) {
+      clearInterval(rotationTimerRef.current);
+      rotationTimerRef.current = null;
     }
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
       mediaRecorderRef.current.onstop = null;
@@ -129,7 +154,22 @@ export function ConversationDetailPage() {
     setActiveJobError(null);
     setRoleDrafts({});
     setHandoffReason("");
+    setConfirmWithdrawDelete(false);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
   }, [orgId, conversationId, stopActiveCapture]);
+
+  useEffect(() => {
+    if (!confirmWithdrawDelete) return;
+    function onKeyDown(evt: KeyboardEvent) {
+      if (evt.key === "Escape") {
+        setConfirmWithdrawDelete(false);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [confirmWithdrawDelete]);
 
   const detailQuery = useQuery({
     queryKey: ["org", orgId, "conversations", conversationId, "detail"],
@@ -183,7 +223,7 @@ export function ConversationDetailPage() {
             await refreshAll();
             return;
           }
-          if (job.state === "failed") {
+          if (job.state === "failed" || job.state === "dead_letter") {
             setActiveJobError(job.last_error || "Audio transcription job failed.");
             return;
           }
@@ -239,29 +279,36 @@ export function ConversationDetailPage() {
     mutationFn: async (deleteDerived: boolean) => {
       stopActiveCapture();
       setIsRecording(false);
+      // Withdraw transcription first (non-destructive), then recording with optional derived purge
+      // so both append-only withdrawal records commit cleanly without a 404 on the second request.
+      await recordConversationConsent(conversationId, {
+        consent_type: "transcription",
+        granted: false,
+        lawful_basis: lawfulBasis,
+        delete_derived_data: false,
+      });
       await recordConversationConsent(conversationId, {
         consent_type: "recording",
         granted: false,
         lawful_basis: lawfulBasis,
         delete_derived_data: deleteDerived,
       });
-      await recordConversationConsent(conversationId, {
-        consent_type: "transcription",
-        granted: false,
-        lawful_basis: lawfulBasis,
-        delete_derived_data: deleteDerived,
-      });
     },
     onSuccess: async (_data, deleteDerived) => {
+      setConfirmWithdrawDelete(false);
       setBannerError(null);
       setBannerSuccess(
         deleteDerived
           ? "Consent withdrawn and derived transcript/analysis deleted."
           : "Consent withdrawn. Capture and upload are now blocked.",
       );
-      await refreshAll();
+      await Promise.all([
+        refreshAll(),
+        queryClient.invalidateQueries({ queryKey: ["org", orgId, "conversations"] }),
+      ]);
     },
     onError: (err) => {
+      setConfirmWithdrawDelete(false);
       setBannerError(err instanceof ApiError ? err.detail : "Failed to withdraw consent.");
     },
   });
@@ -279,6 +326,9 @@ export function ConversationDetailPage() {
     onSuccess: async (res) => {
       setBannerError(null);
       setPickedAudio(null);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
       setActiveJobState(res.job.state);
       if (res.job.state !== "succeeded" && res.job.state !== "completed") {
         setActiveJobId(res.job.id);
@@ -331,26 +381,48 @@ export function ConversationDetailPage() {
     },
   });
 
-  async function uploadChunkWithRetry(blob: Blob, idx: number) {
+  async function uploadChunkWithRetry(
+    blob: Blob,
+    idx: number,
+    mimeHint: string | undefined,
+    captureOrgId: string,
+    captureConversationId: string,
+  ) {
+    const ext = extensionForAudioMime(blob.type || mimeHint);
     let delayMs = 600;
     for (let attempt = 0; attempt < 3; attempt += 1) {
+      if (
+        !mountedRef.current ||
+        activeContextRef.current.orgId !== captureOrgId ||
+        activeContextRef.current.conversationId !== captureConversationId
+      ) {
+        return;
+      }
       try {
         await uploadConversationAudio({
-          conversationId,
+          conversationId: captureConversationId,
           file: blob,
-          filename: `chunk-${idx}.webm`,
+          filename: `chunk-${idx}${ext}`,
           language: detailQuery.data?.conversation.language,
           isChunk: true,
           chunkIndex: idx,
         });
-        if (mountedRef.current) {
+        if (
+          mountedRef.current &&
+          activeContextRef.current.orgId === captureOrgId &&
+          activeContextRef.current.conversationId === captureConversationId
+        ) {
           setChunkStatus(`Uploaded chunk #${idx + 1}`);
         }
         return;
       } catch (err) {
         const retryable = !(err instanceof ApiError) || err.status === 0 || err.status >= 500;
         if (!retryable || attempt === 2) {
-          if (mountedRef.current) {
+          if (
+            mountedRef.current &&
+            activeContextRef.current.orgId === captureOrgId &&
+            activeContextRef.current.conversationId === captureConversationId
+          ) {
             setBannerError(
               err instanceof ApiError
                 ? err.detail
@@ -375,12 +447,25 @@ export function ConversationDetailPage() {
       return;
     }
 
+    const startOrgId = orgId;
+    const startConversationId = conversationId;
+    const isStillActiveContext = () =>
+      mountedRef.current &&
+      activeContextRef.current.orgId === startOrgId &&
+      activeContextRef.current.conversationId === startConversationId;
+
     try {
-      await checkLiveCaptureGate(conversationId);
+      await checkLiveCaptureGate(startConversationId);
     } catch (err) {
-      setBannerError(
-        err instanceof ApiError ? err.detail : "Consent gate blocked live recording.",
-      );
+      if (isStillActiveContext()) {
+        setBannerError(
+          err instanceof ApiError ? err.detail : "Consent gate blocked live recording.",
+        );
+      }
+      return;
+    }
+
+    if (!isStillActiveContext()) {
       return;
     }
 
@@ -399,6 +484,9 @@ export function ConversationDetailPage() {
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch (err) {
+      if (!isStillActiveContext()) {
+        return;
+      }
       const name =
         err && typeof err === "object" && "name" in err ? String((err as { name?: unknown }).name) : "";
       if (name === "NotAllowedError" || name === "PermissionDeniedError") {
@@ -413,65 +501,116 @@ export function ConversationDetailPage() {
       return;
     }
 
+    if (!isStillActiveContext()) {
+      stream.getTracks().forEach((t) => t.stop());
+      return;
+    }
+
     mediaStreamRef.current = stream;
     chunkCounterRef.current = 0;
     chunkQueueRef.current = Promise.resolve();
+    isRecordingRef.current = true;
 
     const preferredMime = MediaRecorder.isTypeSupported?.("audio/webm;codecs=opus")
       ? "audio/webm;codecs=opus"
       : MediaRecorder.isTypeSupported?.("audio/webm")
         ? "audio/webm"
-        : undefined;
-    const recorder = preferredMime
-      ? new MediaRecorder(stream, { mimeType: preferredMime })
-      : new MediaRecorder(stream);
+        : MediaRecorder.isTypeSupported?.("audio/mp4")
+          ? "audio/mp4"
+          : undefined;
 
-    recorder.ondataavailable = (evt: BlobEvent) => {
-      if (!evt.data || evt.data.size === 0) return;
-      if (
-        activeContextRef.current.orgId !== orgId ||
-        activeContextRef.current.conversationId !== conversationId
-      ) {
-        return;
-      }
-      const idx = chunkCounterRef.current;
-      chunkCounterRef.current += 1;
-      chunkQueueRef.current = chunkQueueRef.current.then(() =>
-        uploadChunkWithRetry(evt.data, idx),
-      );
+    const startRecorderSegment = () => {
+      const recorder = preferredMime
+        ? new MediaRecorder(stream, { mimeType: preferredMime })
+        : new MediaRecorder(stream);
+
+      recorder.ondataavailable = (evt: BlobEvent) => {
+        if (!evt.data || evt.data.size === 0 || !isStillActiveContext()) return;
+        const idx = chunkCounterRef.current;
+        chunkCounterRef.current += 1;
+        chunkQueueRef.current = chunkQueueRef.current.then(() =>
+          uploadChunkWithRetry(evt.data, idx, preferredMime, startOrgId, startConversationId),
+        );
+      };
+
+      recorder.onerror = () => {
+        stopActiveCapture();
+        if (isStillActiveContext()) {
+          setIsRecording(false);
+          setBannerError(
+            "Browser audio recording encountered an error; use Audio File Upload below.",
+          );
+        }
+      };
+
+      recorder.onstop = () => {
+        // Only tear down the shared MediaStream and refresh when the user stops recording,
+        // NOT during periodic self-contained segment rotations.
+        if (isRecordingRef.current && mediaRecorderRef.current !== recorder) {
+          return;
+        }
+        stream.getTracks().forEach((t) => t.stop());
+        if (mediaStreamRef.current === stream) {
+          mediaStreamRef.current = null;
+        }
+        if (timerRef.current) {
+          clearInterval(timerRef.current);
+          timerRef.current = null;
+        }
+        if (rotationTimerRef.current) {
+          clearInterval(rotationTimerRef.current);
+          rotationTimerRef.current = null;
+        }
+        void chunkQueueRef.current.then(() => {
+          if (isStillActiveContext()) {
+            return refreshAll();
+          }
+          return undefined;
+        });
+      };
+
+      mediaRecorderRef.current = recorder;
+      // Start without timeslice and rotate fresh MediaRecorder segments every 4s so every
+      // uploaded chunk carries a complete container header (WebM EBML / MP4 ftyp) for validation.
+      recorder.start();
     };
 
-    recorder.onerror = () => {
-      stopActiveCapture();
-      if (mountedRef.current) {
-        setIsRecording(false);
-        setBannerError("Browser audio recording encountered an error; use Audio File Upload below.");
-      }
-    };
-
-    recorder.onstop = () => {
-      stream.getTracks().forEach((t) => t.stop());
-      mediaStreamRef.current = null;
-      if (timerRef.current) {
-        clearInterval(timerRef.current);
-        timerRef.current = null;
-      }
-      void chunkQueueRef.current.then(() => refreshAll());
-    };
-
-    mediaRecorderRef.current = recorder;
     setRecordingSeconds(0);
     setIsRecording(true);
     timerRef.current = setInterval(() => {
-      setRecordingSeconds((prev) => prev + 1);
+      if (isStillActiveContext()) {
+        setRecordingSeconds((prev) => prev + 1);
+      }
     }, 1000);
-    recorder.start(4000);
+    startRecorderSegment();
+    rotationTimerRef.current = setInterval(() => {
+      if (!isRecordingRef.current || !isStillActiveContext()) {
+        return;
+      }
+      const previous = mediaRecorderRef.current;
+      startRecorderSegment();
+      if (previous && previous.state !== "inactive") {
+        previous.stop();
+      }
+    }, LIVE_CHUNK_ROTATION_MS);
   }
 
   function handleStopRecording() {
+    isRecordingRef.current = false;
     setIsRecording(false);
+    if (rotationTimerRef.current) {
+      clearInterval(rotationTimerRef.current);
+      rotationTimerRef.current = null;
+    }
+    if (timerRef.current) {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
       mediaRecorderRef.current.stop();
+    } else {
+      mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
+      mediaStreamRef.current = null;
     }
   }
 
@@ -632,13 +771,15 @@ export function ConversationDetailPage() {
                   >
                     Withdraw Consent
                   </Button>
-                  <Button
-                    variant="danger"
-                    onClick={() => withdrawConsentMutation.mutate(true)}
-                    isLoading={withdrawConsentMutation.isPending}
-                  >
-                    Withdraw &amp; Delete Data
-                  </Button>
+                  {canDelete ? (
+                    <Button
+                      variant="danger"
+                      onClick={() => setConfirmWithdrawDelete(true)}
+                      isLoading={withdrawConsentMutation.isPending}
+                    >
+                      Withdraw &amp; Delete Data
+                    </Button>
+                  ) : null}
                 </>
               )}
             </div>
@@ -686,6 +827,7 @@ export function ConversationDetailPage() {
           </p>
           <form onSubmit={handleUploadSubmit} className="mt-4 space-y-3">
             <input
+              ref={fileInputRef}
               type="file"
               aria-label="Audio file"
               accept=".wav,.mp3,.m4a,.webm,audio/*"
@@ -827,6 +969,7 @@ export function ConversationDetailPage() {
               <SalesCopilotPanel
                 conversationId={conversation.id}
                 customerId={conversation.customer_id}
+                hasContext={segments.length > 0 || Boolean(analysis)}
               />
             </div>
           </section>
@@ -864,6 +1007,42 @@ export function ConversationDetailPage() {
           ) : null}
         </div>
       </div>
+
+      {confirmWithdrawDelete ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="withdraw-delete-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+        >
+          <div className="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-xl">
+            <h2 id="withdraw-delete-title" className="text-lg font-semibold text-slate-900">
+              Withdraw consent and delete derived data?
+            </h2>
+            <p className="text-sm text-slate-600">
+              This withdraws recording and transcription consent and permanently deletes uploaded
+              audio, transcript segments, speaker mappings, and AI analysis while retaining the
+              append-only consent record for compliance.
+            </p>
+            <div className="flex justify-end gap-2">
+              <Button
+                variant="secondary"
+                disabled={withdrawConsentMutation.isPending}
+                onClick={() => setConfirmWithdrawDelete(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="danger"
+                isLoading={withdrawConsentMutation.isPending}
+                onClick={() => withdrawConsentMutation.mutate(true)}
+              >
+                Confirm Withdraw &amp; Delete
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

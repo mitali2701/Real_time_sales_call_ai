@@ -4,6 +4,39 @@ import type { ProblemDetail } from "./types";
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "/api/v1";
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
+type UnauthorizedListener = () => void;
+const unauthorizedListeners = new Set<UnauthorizedListener>();
+
+export function subscribeUnauthorized(listener: UnauthorizedListener): () => void {
+  unauthorizedListeners.add(listener);
+  return () => {
+    unauthorizedListeners.delete(listener);
+  };
+}
+
+function notifyUnauthorized(): void {
+  for (const listener of unauthorizedListeners) {
+    listener();
+  }
+}
+
+function shouldBroadcastUnauthorized(path: string): boolean {
+  const normalized = path.startsWith("/") ? path : `/${path}`;
+  return (
+    !normalized.startsWith("/auth/login") &&
+    !normalized.startsWith("/auth/mfa/verify") &&
+    !normalized.startsWith("/auth/password-reset") &&
+    !normalized.startsWith("/auth/register")
+  );
+}
+
+function isAbortError(err: unknown): boolean {
+  return (
+    (typeof DOMException !== "undefined" && err instanceof DOMException && err.name === "AbortError") ||
+    (err instanceof Error && err.name === "AbortError")
+  );
+}
+
 export function buildApiUrl(
   path: string,
   apiBase: string = API_BASE,
@@ -85,6 +118,9 @@ export async function apiRequest<T>(
       signal: options.signal,
     });
   } catch (err) {
+    if (isAbortError(err)) {
+      throw err;
+    }
     throw new ApiError({
       type: "about:blank",
       title: "Network error",
@@ -98,6 +134,9 @@ export async function apiRequest<T>(
   if (!response.ok) {
     if (response.status === 401) {
       clearCsrfToken();
+      if (shouldBroadcastUnauthorized(path)) {
+        notifyUnauthorized();
+      }
     }
     let parsed: Partial<ProblemDetail> = {};
     try {
@@ -140,6 +179,9 @@ export async function apiDownloadText(path: string): Promise<string> {
       credentials: "include",
     });
   } catch (err) {
+    if (isAbortError(err)) {
+      throw err;
+    }
     throw new ApiError({
       type: "about:blank",
       title: "Network error",
@@ -151,6 +193,9 @@ export async function apiDownloadText(path: string): Promise<string> {
   if (!response.ok) {
     if (response.status === 401) {
       clearCsrfToken();
+      if (shouldBroadcastUnauthorized(path)) {
+        notifyUnauthorized();
+      }
     }
     let parsed: Partial<ProblemDetail> = {};
     try {
