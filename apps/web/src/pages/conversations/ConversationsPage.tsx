@@ -181,6 +181,8 @@ export function ConversationsPage() {
         <div className="relative min-w-[220px] flex-1">
           <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
           <input
+            id="conversations-search"
+            name="search"
             type="search"
             aria-label="Search conversations"
             value={searchInput}
@@ -190,6 +192,8 @@ export function ConversationsPage() {
           />
         </div>
         <select
+          id="conversations-status-filter"
+          name="status"
           aria-label="Filter by status"
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}

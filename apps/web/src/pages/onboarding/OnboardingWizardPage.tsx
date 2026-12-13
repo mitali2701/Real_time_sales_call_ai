@@ -585,6 +585,8 @@ export function OnboardingWizardPage() {
             </div>
             <label className="flex items-center gap-2 text-sm text-slate-700">
               <input
+                id="wiz-preserve-overrides"
+                name="preserveOverrides"
                 type="checkbox"
                 checked={preserveOverrides}
                 onChange={(e) => setPreserveOverrides(e.target.checked)}
@@ -790,6 +792,8 @@ export function OnboardingWizardPage() {
                           {isReq ? " *" : ""}
                         </span>
                         <select
+                          id={`wiz-attr-${attrKey}`}
+                          name={`wiz-attr-${attrKey}`}
                           aria-label={attrSpec.title}
                           value={String(rawVal ?? "")}
                           onChange={(e) =>
@@ -814,6 +818,8 @@ export function OnboardingWizardPage() {
                         className="flex items-center gap-2 pt-4 text-xs font-medium text-slate-700"
                       >
                         <input
+                          id={`wiz-attr-${attrKey}`}
+                          name={`wiz-attr-${attrKey}`}
                           type="checkbox"
                           checked={Boolean(rawVal)}
                           onChange={(e) =>

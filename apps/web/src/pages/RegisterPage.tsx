@@ -102,12 +102,14 @@ export function RegisterPage() {
           {submitError ? <Alert error={submitError} /> : null}
           <Input
             label="Organization name"
+            autoComplete="organization"
             placeholder="Acme Revenue Inc."
             error={errors.organizationName?.message}
             {...register("organizationName")}
           />
           <Input
             label="Industry"
+            autoComplete="off"
             placeholder="saas"
             error={errors.industry?.message}
             {...register("industry")}

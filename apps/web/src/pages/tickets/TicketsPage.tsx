@@ -349,6 +349,8 @@ export function TicketsPage() {
                       <>
                         {canReadMembers && members.length > 0 ? (
                           <select
+                            id={`ticket-assignee-${ticket.id}`}
+                            name={`ticketAssignee-${ticket.id}`}
                             aria-label={`Assignee for ${ticket.subject}`}
                             value={ticket.assigned_to ?? ""}
                             onChange={(e) =>
@@ -368,6 +370,8 @@ export function TicketsPage() {
                           </select>
                         ) : null}
                         <select
+                          id={`ticket-status-${ticket.id}`}
+                          name={`ticketStatus-${ticket.id}`}
                           aria-label={`Status for ${ticket.subject}`}
                           value={ticket.status}
                           onChange={(e) =>

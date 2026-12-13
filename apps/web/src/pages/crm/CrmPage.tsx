@@ -430,6 +430,8 @@ export function CrmPage() {
                           {canWrite && (
                             <div className="mt-2">
                               <select
+                                id={`lead-stage-${lead.id}`}
+                                name={`leadStage-${lead.id}`}
                                 aria-label={`Move stage for ${lead.title}`}
                                 value={lead.stage}
                                 onChange={(e) => {
@@ -680,6 +682,8 @@ export function CrmPage() {
             <div className="mb-3 flex items-center justify-between">
               <h2 className="text-sm font-semibold text-slate-900">Follow-up Queue</h2>
               <select
+                id="crm-task-status-filter"
+                name="taskStatus"
                 aria-label="Filter tasks by status"
                 value={taskStatusFilter}
                 onChange={(e) => setTaskStatusFilter(e.target.value)}
