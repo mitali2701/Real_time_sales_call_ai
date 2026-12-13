@@ -12,7 +12,7 @@ This checklist tracks the **M6 Milestone Subset** of Blueprint Section 20 honest
 | Quality | Full regression suite `R-01`–`R-15` implemented and passing in CI | `[x]` | `apps/api/tests/regression/test_r01_to_r15.py` |
 | Quality | Playwright vertical-slice E2E + `@axe-core/playwright` (`F-08`), keyboard run (`F-09`), honest UI (`F-10`) green | `[x]` | `apps/web/tests/e2e/vertical-slice.spec.ts`, `.github/workflows/e2e.yml` |
 | Operations | Operational runbooks (`deploy`, `rollback`, `restore`, `key_rotation`, `suspend_tenant`, `model_outage`) committed | `[x]` | [`docs/runbooks/README.md`](runbooks/README.md) |
-| Documentation | `README.md`, `docs/DEVELOPMENT_SETUP.md`, 85-path `docs/api/README.md`, Class A–E matrix & limitations match code | `[x]` | `apps/api/tests/unit/test_cnv046_docs_consistency.py`, `README.md` |
+| Documentation | `README.md`, `docs/DEVELOPMENT_SETUP.md`, 86-path `docs/api/README.md`, Class A–E matrix & limitations match code | `[x]` | `apps/api/tests/unit/test_cnv046_docs_consistency.py`, `README.md` |
 | Release | `CHANGELOG.md` and Section 20 subset checklist published; `dev` -> `main` release PR opened | `[x]` | [`CHANGELOG.md`](../CHANGELOG.md) |
 
 ## Unverified / External-Gated & Full Production Section 20 Items (Explicitly Pending)

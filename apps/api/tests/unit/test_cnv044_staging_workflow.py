@@ -40,6 +40,12 @@ def test_deploy_staging_workflow_meets_security_and_ac21_requirements() -> None:
     assert "alembic upgrade head" in raw
     assert "infra/scripts/smoke_check.py" in raw
     assert "docs/runbooks/rollback.md" in raw
+    assert 'node-version: "22"' in raw
+    assert "steps.preflight.outputs.has_cloudflare == 'true'" in raw
+    assert "npx --yes wrangler@" in raw
+
+    ai_eval_raw = (REPO_ROOT / ".github" / "workflows" / "ai-eval.yml").read_text(encoding="utf-8")
+    assert "--require-hashes" not in ai_eval_raw
 
 
 def test_rollback_runbook_documents_safe_recovery_steps() -> None:

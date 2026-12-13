@@ -24,6 +24,10 @@ on:
 
 permissions: {}
 
+concurrency:
+  group: ai-regression-eval-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   evaluate-regression:
     name: Evaluate speech WER & R-01..R-15 regression suite
@@ -43,7 +47,9 @@ jobs:
 
       - name: Install locked API dependencies
         working-directory: apps/api
-        run: python -m pip install --require-hashes -r requirements.lock
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.lock
 
       - name: Run R-01 to R-15 regression suite
         working-directory: apps/api

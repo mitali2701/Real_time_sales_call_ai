@@ -13,6 +13,10 @@ on:
 
 permissions: {}
 
+concurrency:
+  group: zap-baseline-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   zap-baseline:
     name: OWASP ZAP baseline scan
@@ -35,10 +39,17 @@ jobs:
             echo "ERROR: No target_url input or STAGING_URL variable provided." >&2
             exit 1
           fi
+          case "$target" in
+            https://*|http://*) ;;
+            *)
+              echo "ERROR: target_url must start with https:// or http://" >&2
+              exit 1
+              ;;
+          esac
           mkdir -p zap-reports
-          chmod 777 zap-reports
+          chmod 755 zap-reports
           set +e
-          docker run --rm \
+          docker run --rm --user "$(id -u):$(id -g)" \
             -v "${PWD}/zap-reports:/zap/wrk:rw" \
             -t ghcr.io/zaproxy/zaproxy:stable \
             zap-baseline.py -t "$target" -r zap_report.html -J zap_report.json -I
