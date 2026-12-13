@@ -67,7 +67,7 @@ export function TicketsPage() {
   const [description, setDescription] = useState("");
   const [priority, setPriority] = useState<TicketPriority>("normal");
   const [reason, setReason] = useState<EscalationReason>("customer_request");
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<unknown>(null);
 
   useEffect(() => {
     setStatusFilter("");
@@ -111,7 +111,7 @@ export function TicketsPage() {
       await invalidateTickets();
     },
     onError: (err) => {
-      setActionError(err instanceof ApiError ? err.detail : "Failed to create support ticket.");
+      setActionError(err);
     },
   });
 
@@ -122,7 +122,7 @@ export function TicketsPage() {
       await invalidateTickets();
     },
     onError: (err) => {
-      setActionError(err instanceof ApiError ? err.detail : "Failed to confirm draft ticket.");
+      setActionError(err);
     },
   });
 
@@ -141,7 +141,7 @@ export function TicketsPage() {
       await invalidateTickets();
     },
     onError: (err) => {
-      setActionError(err instanceof ApiError ? err.detail : "Failed to update support ticket.");
+      setActionError(err);
     },
   });
 

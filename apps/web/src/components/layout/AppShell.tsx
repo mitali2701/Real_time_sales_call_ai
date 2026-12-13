@@ -5,6 +5,7 @@ import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
 import { listUserOrganizations } from "../../api/endpoints";
 import { useAuth } from "../../features/auth/auth-context";
 import { hasPermission } from "../../lib/permissions";
+import { Alert } from "../ui/Alert";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 
@@ -21,6 +22,7 @@ export function AppShell() {
   const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [switchingOrgId, setSwitchingOrgId] = useState<string | null>(null);
+  const [switchError, setSwitchError] = useState<unknown>(null);
 
   const orgsQuery = useQuery({
     queryKey: ["user", user?.user_id, "orgs"],
@@ -101,23 +103,32 @@ export function AppShell() {
     if (!orgId || orgId === user?.active_org_id) {
       return;
     }
+    setSwitchError(null);
     setSwitchingOrgId(orgId);
     try {
       await switchOrganization(orgId);
       navigate("/dashboard");
+    } catch (err) {
+      setSwitchError(err);
     } finally {
       setSwitchingOrgId(null);
     }
   }
 
   async function handleLogout() {
-    await logout();
-    navigate("/login", { replace: true });
+    try {
+      await logout();
+    } finally {
+      navigate("/login", { replace: true });
+    }
   }
 
   async function handleLogoutAll() {
-    await logoutAll();
-    navigate("/login", { replace: true });
+    try {
+      await logoutAll();
+    } finally {
+      navigate("/login", { replace: true });
+    }
   }
 
   const navLinkClass = ({ isActive }: { isActive: boolean }) =>
@@ -178,7 +189,7 @@ export function AppShell() {
                     onChange={(e) => {
                       void handleSwitchOrg(e.target.value);
                     }}
-                    className="appearance-none rounded-lg border border-slate-300 bg-white py-1.5 pr-8 pl-3 text-sm font-medium text-slate-800 focus:border-indigo-500 focus:outline-none"
+                    className="max-w-[160px] appearance-none truncate rounded-lg border border-slate-300 bg-white py-1.5 pr-8 pl-3 text-sm font-medium text-slate-800 focus:border-indigo-500 focus:outline-none sm:max-w-xs"
                   >
                     {activeOrgs.map((org) => (
                       <option key={org.id} value={org.id}>
@@ -219,7 +230,7 @@ export function AppShell() {
         </div>
       </header>
 
-      <div className="mx-auto flex max-w-7xl gap-6 px-4 py-6 sm:px-6">
+      <div className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-6 sm:px-6 lg:flex-row">
         <aside
           aria-label="Sidebar navigation"
           className={`${
@@ -290,7 +301,12 @@ export function AppShell() {
         </aside>
 
         <main id="main-content" className="min-w-0 flex-1">
-          <Outlet />
+          {switchError ? (
+            <div className="mb-4">
+              <Alert title="Could not switch organization" error={switchError} />
+            </div>
+          ) : null}
+          <Outlet key={user?.active_org_id ?? "no-org"} />
         </main>
       </div>
     </div>

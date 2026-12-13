@@ -1,4 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -20,6 +21,7 @@ export function AcceptInvitePage() {
   const [searchParams] = useSearchParams();
   const token = (searchParams.get("token") ?? "").trim();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { isAuthenticated, refreshUser, verifyMfa } = useAuth();
 
   const [password, setPassword] = useState("");
@@ -50,7 +52,11 @@ export function AcceptInvitePage() {
         setMfaStep(true);
         return;
       }
+      queryClient.removeQueries({
+        predicate: (q) => !(q.queryKey.length === 2 && q.queryKey[0] === "auth" && q.queryKey[1] === "me"),
+      });
       await refreshUser();
+      await queryClient.invalidateQueries({ queryKey: ["user"] });
       navigate("/dashboard", { replace: true });
     } catch (err) {
       setError(err);
@@ -122,6 +128,12 @@ export function AcceptInvitePage() {
         </form>
       ) : (
         <form onSubmit={(e) => void handleAccept(e)} className="space-y-4">
+          {!token ? (
+            <Alert variant="warning" title="Missing invitation link token">
+              Open the full invitation link from your email, or request a new invite from your
+              organization administrator.
+            </Alert>
+          ) : null}
           {error ? <Alert error={error} /> : null}
           <Input
             key="invite-password"

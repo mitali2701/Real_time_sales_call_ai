@@ -129,17 +129,22 @@ export function CrmPage() {
   });
 
   const createLeadMutation = useMutation({
-    mutationFn: () =>
-      createLead(
+    mutationFn: () => {
+      const parsedScore = leadScore.trim() === "" ? 50 : Number(leadScore);
+      const boundedScore = Number.isNaN(parsedScore)
+        ? 50
+        : Math.max(0, Math.min(100, Math.round(parsedScore)));
+      return createLead(
         {
           customer_id: leadCustomerId,
           title: leadTitle.trim(),
           stage: leadStage || undefined,
-          score: Number(leadScore) || 50,
+          score: boundedScore,
           source: "manual",
         },
         crypto.randomUUID(),
-      ),
+      );
+    },
     onSuccess: () => {
       setActionError(null);
       setLeadTitle("");
@@ -216,7 +221,13 @@ export function CrmPage() {
   const tasks = tasksQuery.data ?? [];
 
   const isLoading = stagesQuery.isLoading || leadsQuery.isLoading || customersQuery.isLoading;
-  const activeQueryError = leadsQuery.error ?? customersQuery.error ?? tasksQuery.error;
+  const activeQueryError =
+    stagesQuery.error ?? leadsQuery.error ?? customersQuery.error ?? tasksQuery.error;
+  const stageSet = new Set(stages);
+  const extraLeadStages = Array.from(
+    new Set(leads.map((l) => l.stage).filter((stage) => !stageSet.has(stage))),
+  );
+  const boardStages = [...stages, ...extraLeadStages];
 
   return (
     <div className="space-y-6">
@@ -396,7 +407,7 @@ export function CrmPage() {
             </div>
           ) : (
             <div className="grid gap-4 md:grid-cols-3 lg:grid-cols-4">
-              {stages.map((stage) => {
+              {boardStages.map((stage) => {
                 const stageLeads = leads.filter((l) => l.stage === stage);
                 return (
                   <div key={stage} className="rounded-xl border border-slate-200 bg-white p-3">
@@ -428,7 +439,7 @@ export function CrmPage() {
                                 }}
                                 className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs"
                               >
-                                {stages.map((opt) => (
+                                {Array.from(new Set([lead.stage, ...stages])).map((opt) => (
                                   <option key={opt} value={opt}>
                                     {opt}
                                   </option>
@@ -546,6 +557,12 @@ export function CrmPage() {
               </p>
             ) : customerDetailQuery.isLoading ? (
               <LoadingState label="Loading customer timeline..." />
+            ) : customerDetailQuery.error ? (
+              <Alert
+                title="Could not load customer timeline"
+                error={customerDetailQuery.error}
+                onRetry={() => void customerDetailQuery.refetch()}
+              />
             ) : customerDetailQuery.data ? (
               <div className="space-y-4">
                 <div>
