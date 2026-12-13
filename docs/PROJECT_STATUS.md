@@ -9,7 +9,7 @@
 |---|---|
 | **Current Project Phase** | M6 Release 0.1.0 — Active Delivery |
 | **Current Milestone** | M6 Release 0.1.0 |
-| **Git Branch / Latest Commit** | `fix/audit-deployment-ci-infra` (`12944f3`) |
+| **Git Branch / Latest Commit** | `chore/sync-pages-config-and-release-docs` (`a3f4459`) |
 | **Total Planned Tasks** | 48 |
 | **Completed Tasks** | 47 |
 | **In-Progress Tasks** | 1 |
@@ -19,7 +19,7 @@
 | **Latest Completed Task** | #88 — [CNV-048] Backup and restore rehearsal, key rotation drill |
 | **Current Blocker** | None labelled `status:blocked` (live cloud deployment & `main` release merge await external operator secrets/approval). |
 | **Next Recommended Task** | #85 — [CNV-047] Release checklist and v0.1.0 tag |
-| **Last Updated** | 2026-12-13 07:19 UTC |
+| **Last Updated** | 2026-12-13 09:52 UTC |
 
 ---
 
