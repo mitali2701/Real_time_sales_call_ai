@@ -12,6 +12,8 @@ import { AuthContext, type AuthContextValue } from "./features/auth/auth-context
 import { AnalyticsPage } from "./pages/analytics/AnalyticsPage";
 import { AssistantPage } from "./pages/assistant/AssistantPage";
 import { ConversationDetailPage } from "./pages/conversations/ConversationDetailPage";
+import { ConversationsPage } from "./pages/conversations/ConversationsPage";
+import { RegisterPage } from "./pages/RegisterPage";
 import { TicketsPage } from "./pages/tickets/TicketsPage";
 import { WorkflowsPage } from "./pages/workflows/WorkflowsPage";
 
@@ -559,5 +561,33 @@ describe("Audit Batch 3 — Frontend Contracts, Security & UX Fixes", () => {
         actions: [{ type: "request_status_approval", approval_action: "ticket_escalate" }],
       });
     });
+  });
+
+  it("renders accessible id, name, and autocomplete attributes on form controls", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse([], 200));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <AuthContext.Provider value={makeAuthContext()}>
+          <MemoryRouter>
+            <RegisterPage />
+            <ConversationsPage />
+          </MemoryRouter>
+        </AuthContext.Provider>
+      </QueryClientProvider>,
+    );
+
+    const orgInput = screen.getByLabelText(/Organization name/i);
+    expect(orgInput).toHaveAttribute("autocomplete", "organization");
+    expect(orgInput).toHaveAttribute("name", "organizationName");
+    expect(orgInput.id).toBeTruthy();
+
+    const searchInput = await screen.findByLabelText(/Search conversations/i);
+    expect(searchInput).toHaveAttribute("id", "conversations-search");
+    expect(searchInput).toHaveAttribute("name", "search");
+
+    const statusSelect = screen.getByLabelText(/Filter by status/i);
+    expect(statusSelect).toHaveAttribute("id", "conversations-status-filter");
+    expect(statusSelect).toHaveAttribute("name", "status");
   });
 });

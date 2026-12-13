@@ -245,6 +245,8 @@ export function OrgSettingsPage() {
                 <label className="block text-sm font-medium text-slate-700">
                   <span>Industry template selector</span>
                   <select
+                    id="org-template-selector"
+                    name="templateSlug"
                     aria-label="Industry template selector"
                     className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none disabled:bg-slate-100"
                     disabled={!canEdit || applyTemplateMutation.isPending}
@@ -285,6 +287,8 @@ export function OrgSettingsPage() {
               <div className="flex flex-col justify-end gap-2">
                 <label className="inline-flex items-center gap-2 text-xs text-slate-700">
                   <input
+                    id="org-preserve-overrides"
+                    name="preserveOverrides"
                     type="checkbox"
                     checked={preserveOverrides}
                     disabled={!canEdit || applyTemplateMutation.isPending}

@@ -403,6 +403,8 @@ export function ProductsPage() {
           <label className="block text-sm font-medium text-slate-700">
             <span>Kind</span>
             <select
+              id="products-filter-kind"
+              name="filterKind"
               aria-label="Filter by kind"
               value={kindFilter}
               onChange={(e) => setKindFilter(e.target.value as "" | ProductKind)}
@@ -416,6 +418,8 @@ export function ProductsPage() {
           <label className="block text-sm font-medium text-slate-700">
             <span>Status</span>
             <select
+              id="products-filter-status"
+              name="filterStatus"
               aria-label="Filter by status"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as "" | ProductStatus)}
@@ -430,6 +434,8 @@ export function ProductsPage() {
           <label className="block text-sm font-medium text-slate-700">
             <span>Sort</span>
             <select
+              id="products-sort"
+              name="sort"
               aria-label="Sort products"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as ProductSort)}
@@ -549,6 +555,8 @@ export function ProductsPage() {
               <label className="block text-sm font-medium text-slate-700">
                 <span>Kind</span>
                 <select
+                  id="product-form-kind"
+                  name="formKind"
                   aria-label="Item kind"
                   value={formKind}
                   onChange={(e) => setFormKind(e.target.value as ProductKind)}
@@ -561,6 +569,8 @@ export function ProductsPage() {
               <label className="block text-sm font-medium text-slate-700">
                 <span>Status</span>
                 <select
+                  id="product-form-status"
+                  name="formStatus"
                   aria-label="Item status"
                   value={formStatus}
                   onChange={(e) => setFormStatus(e.target.value as ProductStatus)}
@@ -610,6 +620,8 @@ export function ProductsPage() {
                           {isReq ? " *" : ""}
                         </span>
                         <select
+                          id={`product-attr-${key}`}
+                          name={`product-attr-${key}`}
                           aria-label={spec.title}
                           value={String(val ?? "")}
                           onChange={(e) =>
@@ -634,6 +646,8 @@ export function ProductsPage() {
                         className="flex items-center gap-2 pt-6 text-sm font-medium text-slate-700"
                       >
                         <input
+                          id={`product-attr-${key}`}
+                          name={`product-attr-${key}`}
                           type="checkbox"
                           checked={Boolean(val)}
                           onChange={(e) =>
@@ -684,6 +698,8 @@ export function ProductsPage() {
           <h2 className="text-lg font-semibold text-slate-900">Time-Bound Offers</h2>
           <label className="inline-flex items-center gap-2 text-xs text-slate-700">
             <input
+              id="offers-active-only"
+              name="activeOnlyOffers"
               type="checkbox"
               checked={activeOnlyOffers}
               onChange={(e) => setActiveOnlyOffers(e.target.checked)}
@@ -773,6 +789,8 @@ export function ProductsPage() {
             <label className="block text-sm font-medium text-slate-700">
               <span>Target product (optional)</span>
               <select
+                id="offer-target-product"
+                name="offerProductId"
                 aria-label="Target product"
                 value={offerProductId}
                 onChange={(e) => setOfferProductId(e.target.value)}
@@ -790,6 +808,8 @@ export function ProductsPage() {
               <label className="block text-sm font-medium text-slate-700">
                 <span>Discount type</span>
                 <select
+                  id="offer-discount-type"
+                  name="offerType"
                   aria-label="Discount type"
                   value={offerType}
                   onChange={(e) => setOfferType(e.target.value as DiscountType)}

@@ -745,6 +745,8 @@ export function ConversationDetailPage() {
           {canWrite ? (
             <div className="flex flex-wrap items-center gap-2">
               <select
+                id="conv-lawful-basis"
+                name="lawfulBasis"
                 aria-label="Lawful basis"
                 value={lawfulBasis}
                 onChange={(e) => setLawfulBasis(e.target.value as LawfulBasis)}
@@ -827,6 +829,8 @@ export function ConversationDetailPage() {
           </p>
           <form onSubmit={handleUploadSubmit} className="mt-4 space-y-3">
             <input
+              id="conv-audio-file"
+              name="audioFile"
               ref={fileInputRef}
               type="file"
               aria-label="Audio file"
@@ -902,6 +906,8 @@ export function ConversationDetailPage() {
                   <div key={label} className="flex items-center justify-between gap-2">
                     <span className="text-sm font-medium text-slate-800">{label}</span>
                     <select
+                      id={`speaker-role-${label}`}
+                      name={`speakerRole-${label}`}
                       aria-label={`Role for ${label}`}
                       value={getRoleForLabel(label)}
                       disabled={!canWrite}

@@ -147,6 +147,7 @@ export function TeamSettingsPage() {
             <Input
               label="Teammate email"
               type="email"
+              autoComplete="email"
               placeholder="teammate@company.com"
               error={errors.email?.message}
               {...register("email")}
@@ -201,6 +202,8 @@ export function TeamSettingsPage() {
                 {canModifyTarget ? (
                   <div className="flex items-center gap-2">
                     <select
+                      id={`member-role-${member.id}`}
+                      name={`memberRole-${member.id}`}
                       aria-label={`Role for ${member.email}`}
                       value={member.role}
                       disabled={isSoleActiveOwner}
