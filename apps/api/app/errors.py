@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import logging
+
 from fastapi import Request
 from fastapi.responses import JSONResponse
+
+logger = logging.getLogger("convora.errors")
 
 PROBLEM_MEDIA_TYPE = "application/problem+json"
 PROBLEM_BASE_URL = "https://api.convora.example/problems"
@@ -57,6 +61,15 @@ async def handle_problem_error(request: Request, exc: Exception) -> JSONResponse
     """Handle ProblemError exceptions cleanly with request correlation ID."""
     request_id = getattr(request.state, "request_id", "unknown")
     if isinstance(exc, ProblemError):
+        if exc.status >= 500:
+            cause_name = type(exc.__cause__).__name__ if exc.__cause__ is not None else "none"
+            logger.warning(
+                "Request failed with server problem (status=%s, type=%s, request_id=%s, cause=%s).",
+                exc.status,
+                exc.problem_type,
+                request_id,
+                cause_name,
+            )
         return problem_response(
             status=exc.status,
             title=exc.title,

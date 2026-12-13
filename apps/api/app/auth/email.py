@@ -227,10 +227,23 @@ class HttpsEmailSender:
             async with httpx.AsyncClient(timeout=10.0, transport=self._transport) as client:
                 response = await client.post(self._api_url, json=payload, headers=headers)
             if response.status_code >= 400:
+                error_name = "unknown"
+                try:
+                    body = response.json()
+                    if isinstance(body, dict) and isinstance(body.get("name"), str):
+                        error_name = body["name"][:64]
+                except ValueError:
+                    pass
+                logger.warning(
+                    "HTTPS email API rejected request (status=%s, error_name=%s).",
+                    response.status_code,
+                    error_name,
+                )
                 raise EmailDeliveryError(
-                    f"HTTPS email API returned status {response.status_code}."
+                    f"HTTPS email API returned status {response.status_code} ({error_name})."
                 )
         except httpx.HTTPError as exc:
+            logger.warning("HTTPS email API transport error (%s).", type(exc).__name__)
             raise EmailDeliveryError("HTTPS email API request failed.") from exc
 
     async def send_verification_email(

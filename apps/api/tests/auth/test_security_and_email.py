@@ -175,6 +175,82 @@ async def test_https_email_sender_validates_https_and_posts_verification() -> No
         )
 
 
+@pytest.mark.anyio
+async def test_https_email_sender_logs_sanitized_status_without_secrets_or_pii(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Provider rejections log sanitized HTTP status and error name without tokens/PII."""
+    provider_token = secrets.token_hex(16)
+    secret_link_token = "secret-verify-token-98765"
+    recipient = "private-user@example.org"
+    sender = HttpsEmailSender(
+        api_url="https://api.resend.com/emails",
+        api_key=provider_token,
+        from_address="onboarding@resend.dev",
+        transport=httpx.MockTransport(
+            lambda _req: httpx.Response(
+                403,
+                json={
+                    "statusCode": 403,
+                    "name": "validation_error",
+                    "message": "Testing domain restriction",
+                },
+            )
+        ),
+    )
+
+    with caplog.at_level("WARNING", logger="convora.auth.email"):
+        with pytest.raises(EmailDeliveryError, match=r"status 403 \(validation_error\)"):
+            await sender.send_verification_email(
+                to_email=recipient,
+                verification_url=f"https://convora-ai-web.pages.dev/verify-email?token={secret_link_token}",
+                expires_at=datetime.now(UTC) + timedelta(hours=24),
+            )
+
+    joined_logs = "\n".join(rec.getMessage() for rec in caplog.records)
+    assert "status=403" in joined_logs
+    assert "error_name=validation_error" in joined_logs
+    assert provider_token not in joined_logs
+    assert secret_link_token not in joined_logs
+    assert recipient not in joined_logs
+
+
+def test_problem_error_5xx_logs_request_id_without_detail(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """5xx ProblemError logs request_id and cause class for production diagnostics."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from app.errors import ProblemError, handle_problem_error
+
+    probe_app = FastAPI()
+    probe_app.add_exception_handler(ProblemError, handle_problem_error)
+
+    @probe_app.get("/probe-503")
+    async def _probe_503() -> None:
+        raise ProblemError(
+            status=503,
+            title="Verification delivery unavailable",
+            detail="Unable to dispatch verification message; please retry later.",
+            problem_type="email-delivery-failed",
+        ) from EmailDeliveryError("HTTPS email API returned status 403 (validation_error).")
+
+    @probe_app.middleware("http")
+    async def _assign_id(request, call_next):  # type: ignore[no-untyped-def]
+        request.state.request_id = "req-corr-test-123"
+        return await call_next(request)
+
+    with caplog.at_level("WARNING", logger="convora.errors"):
+        resp = TestClient(probe_app).get("/probe-503")
+
+    assert resp.status_code == 503
+    assert resp.json()["request_id"] == "req-corr-test-123"
+    joined_logs = "\n".join(rec.getMessage() for rec in caplog.records)
+    assert "request_id=req-corr-test-123" in joined_logs
+    assert "cause=EmailDeliveryError" in joined_logs
+
+
 def test_email_token_model_and_migration_0002_offline_ddl() -> None:
     """Verify EmailToken metadata and Alembic offline DDL up to 0002_auth_email_tokens."""
     assert "email_tokens" in Base.metadata.tables
