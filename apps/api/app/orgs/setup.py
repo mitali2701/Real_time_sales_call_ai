@@ -605,7 +605,23 @@ class SqlSetupRepository:
                 created_at=now,
                 updated_at=now,
             )
-            await scoped.add_scoped(row)
+            try:
+                async with self._session.begin_nested():
+                    await scoped.add_scoped(row)
+            except IntegrityError:
+                row = (
+                    await self._session.execute(
+                        scoped.scope_query(RetentionPolicy, select(RetentionPolicy))
+                    )
+                ).scalar_one()
+                row.transcript_days = transcript_days
+                row.audit_days = audit_days
+                row.audio_retention_enabled = audio_retention_enabled
+                row.audio_days = audio_days
+                row.consent_notice = consent_notice
+                row.updated_by = updated_by
+                row.updated_at = now
+                await self._session.flush()
         else:
             row.transcript_days = transcript_days
             row.audit_days = audit_days

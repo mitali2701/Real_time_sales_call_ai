@@ -262,29 +262,48 @@ class SqlAnalyticsRepository:
             FollowUpTask.org_id == org_id,
             FollowUpTask.status.in_(["open", "in_progress"]),
         ]
-        if role == "sales":
+        if role in {"sales", "support"}:
             task_filters.append(FollowUpTask.assigned_to == user_id)
         if from_date is not None:
             task_filters.append(FollowUpTask.created_at >= from_date)
         if to_date is not None:
             task_filters.append(FollowUpTask.created_at <= to_date)
 
-        open_tasks_count = int(
-            (await self.session.execute(select(func.count(FollowUpTask.id)).where(*task_filters)))
-            .scalar_one()
-            or 0
+        open_tasks_stmt = select(func.count(FollowUpTask.id)).where(*task_filters)
+        overdue_tasks_stmt = select(func.count(FollowUpTask.id)).where(
+            *task_filters,
+            FollowUpTask.due_at.is_not(None),
+            FollowUpTask.due_at < now,
         )
-        overdue_tasks_count = int(
-            (
-                await self.session.execute(
-                    select(func.count(FollowUpTask.id)).where(
-                        *task_filters,
-                        FollowUpTask.due_at.is_not(None),
-                        FollowUpTask.due_at < now,
-                    )
+        if branch_id is not None:
+            open_tasks_stmt = (
+                open_tasks_stmt.join(
+                    Lead,
+                    (Lead.org_id == FollowUpTask.org_id) & (Lead.id == FollowUpTask.lead_id),
                 )
-            ).scalar_one()
-            or 0
+                .join(
+                    Conversation,
+                    (Conversation.org_id == Lead.org_id)
+                    & (Conversation.id == Lead.created_from_conversation),
+                )
+                .where(Conversation.branch_id == branch_id)
+            )
+            overdue_tasks_stmt = (
+                overdue_tasks_stmt.join(
+                    Lead,
+                    (Lead.org_id == FollowUpTask.org_id) & (Lead.id == FollowUpTask.lead_id),
+                )
+                .join(
+                    Conversation,
+                    (Conversation.org_id == Lead.org_id)
+                    & (Conversation.id == Lead.created_from_conversation),
+                )
+                .where(Conversation.branch_id == branch_id)
+            )
+
+        open_tasks_count = int((await self.session.execute(open_tasks_stmt)).scalar_one() or 0)
+        overdue_tasks_count = int(
+            (await self.session.execute(overdue_tasks_stmt)).scalar_one() or 0
         )
 
         ticket_filters: list[Any] = [
@@ -800,12 +819,15 @@ class InMemoryAnalyticsRepository:
             for t in self._crm.tasks.values()
             if t.org_id == org_id and t.status in {"open", "in_progress"}
         ]
-        if role == "sales":
+        if role in {"sales", "support"}:
             tasks = [t for t in tasks if t.assigned_to == user_id]
         if from_date is not None:
             tasks = [t for t in tasks if t.created_at >= from_date]
         if to_date is not None:
             tasks = [t for t in tasks if t.created_at <= to_date]
+        if branch_id is not None:
+            branch_lead_ids = {lead.id for lead in leads}
+            tasks = [t for t in tasks if t.lead_id is not None and t.lead_id in branch_lead_ids]
         overdue = sum(1 for t in tasks if t.due_at is not None and t.due_at < now)
 
         tickets = [

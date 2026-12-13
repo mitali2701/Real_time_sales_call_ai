@@ -39,9 +39,11 @@ from app.core.rate_limit import RateLimitDecision, rate_limit_dependency
 from app.deps import get_app_settings, get_request_id
 from app.errors import ProblemError
 from app.knowledge.retrieval import (
+    EmbeddingError,
     HybridRetrievalService,
     RetrievalHit,
     RetrievalRepository,
+    RetrievalResult,
     build_embedding_adapter,
     get_retrieval_repository,
 )
@@ -209,21 +211,33 @@ class SupportAssistantService:
         clean_question = sanitize_model_output_text(masked_question) or masked_question.strip()
         q_injection_flags = detect_prompt_injection(masked_question)
 
-        # Retrieve hybrid KB hits under caller's active org_id
-        retrieval_service = HybridRetrievalService(
-            settings=self._settings,
-            adapter=build_embedding_adapter(self._settings),
-        )
-        ret = await retrieval_service.search(
-            repo=retrieval_repo,
-            auth=None,
-            org_id_override=org_id,
-            query=clean_question,
-            kind=kind,
-            branch_id=branch_id,
-            top_k=5,
-            request_id=request_id,
-        )
+        # Retrieve hybrid KB hits under caller's active org_id (degrade cleanly if embeddings down)
+        ret: RetrievalResult
+        try:
+            retrieval_service = HybridRetrievalService(
+                settings=self._settings,
+                adapter=build_embedding_adapter(self._settings),
+            )
+            ret = await retrieval_service.search(
+                repo=retrieval_repo,
+                auth=None,
+                org_id_override=org_id,
+                query=clean_question,
+                kind=kind,
+                branch_id=branch_id,
+                top_k=5,
+                request_id=request_id,
+            )
+        except EmbeddingError:
+            ret = RetrievalResult(
+                query=clean_question,
+                abstained=True,
+                message="Knowledge retrieval temporarily unavailable.",
+                hits=[],
+                vector_candidates=0,
+                keyword_candidates=0,
+                threshold_applied=0.0,
+            )
 
         # Also query SQL product catalogue & offers for verified prices (A-05)
         now = datetime.now(UTC)

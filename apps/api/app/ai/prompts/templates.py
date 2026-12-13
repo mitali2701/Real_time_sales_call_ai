@@ -45,8 +45,8 @@ def _format_template_guidance(
 
     fragments = template_snapshot.get("prompt_fragments") or {}
     tone = tone_override or str(fragments.get("tone") or "professional")
-    do_list = fragments.get("do") or []
-    do_not_list = fragments.get("do_not") or []
+    do_list = fragments.get("do_instructions") or fragments.get("do") or []
+    do_not_list = fragments.get("do_not_instructions") or fragments.get("do_not") or []
     disclaimers = template_snapshot.get("disclaimers") or []
     parts = [f"Organization AI style: tone={tone}, language={response_language}."]
     if do_list:
@@ -54,7 +54,11 @@ def _format_template_guidance(
     if do_not_list:
         parts.append("Avoid: " + "; ".join(str(x) for x in do_not_list[:6]))
     if disclaimers:
-        parts.append("Disclaimers: " + "; ".join(str(x) for x in disclaimers[:4]))
+        formatted_disc = [
+            str(x.get("text") or x.get("title") or x) if isinstance(x, Mapping) else str(x)
+            for x in disclaimers[:4]
+        ]
+        parts.append("Disclaimers: " + "; ".join(formatted_disc))
     return " ".join(parts)
 
 
@@ -154,15 +158,25 @@ def build_sales_copilot_prompt(
         label="conversation_summary", content=transcript_summary, nonce=nonce
     )
     kb_block = "\n".join(
-        delimit_untrusted_block(label=f"kb:{cid}", content=text, nonce=nonce)
+        delimit_untrusted_block(
+            label=cid if cid.startswith("kb:") else f"kb:{cid}",
+            content=text,
+            nonce=nonce,
+        )
         for cid, text in knowledge_hits
     )
-    prior_block = "\n".join(f"- {q}" for q in prior_questions[-15:]) or "None"
-    catalogue_lines = "\n".join(
+    prior_raw = "\n".join(f"- {q}" for q in prior_questions[-15:]) or "None"
+    prior_block = delimit_untrusted_block(
+        label="prior_questions", content=prior_raw, nonce=nonce
+    )
+    catalogue_raw = "\n".join(
         f"- product_id={item['id']} sku={item['sku']} name={item['name']} "
         f"price={item['price']} {item['currency']}"
         for item in catalogue_candidates
     ) or "No matching products"
+    catalogue_block = delimit_untrusted_block(
+        label="catalogue_candidates", content=catalogue_raw, nonce=nonce
+    )
     guidance = _format_template_guidance(template_snapshot)
 
     system_prompt = (
@@ -172,7 +186,7 @@ def build_sales_copilot_prompt(
     )
     user_prompt = (
         f"{transcript_block}\n\n{kb_block}\n\n"
-        f"VERIFIED CATALOGUE CANDIDATES (database source of truth):\n{catalogue_lines}\n\n"
+        f"VERIFIED CATALOGUE CANDIDATES (database source of truth):\n{catalogue_block}\n\n"
         f"PREVIOUSLY ASKED QUESTIONS (do NOT repeat):\n{prior_block}\n\n"
         "TASK INSTRUCTIONS (authoritative):\n"
         "- Rank ONLY `product_id` values present in VERIFIED CATALOGUE CANDIDATES and echo exact "

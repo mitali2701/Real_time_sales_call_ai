@@ -331,9 +331,9 @@ class SqlCatalogRepository:
             updated_at=now,
         )
         try:
-            await scoped.add_scoped(row)
+            async with self._session.begin_nested():
+                await scoped.add_scoped(row)
         except IntegrityError as exc:
-            await self._session.rollback()
             raise DuplicateSkuError(sku) from exc
         return _to_product_record(row)
 
@@ -353,9 +353,9 @@ class SqlCatalogRepository:
             setattr(row, key, value)
         row.updated_at = now
         try:
-            await self._session.flush()
+            async with self._session.begin_nested():
+                await self._session.flush()
         except IntegrityError as exc:
-            await self._session.rollback()
             sku_val = str(fields.get("sku", row.sku))
             raise DuplicateSkuError(sku_val) from exc
         return _to_product_record(row)

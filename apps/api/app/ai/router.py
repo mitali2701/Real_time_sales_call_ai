@@ -13,7 +13,7 @@ from typing import Any, Literal, Protocol
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.ai.adapters.base import (
     LLMAdapter,
@@ -29,7 +29,7 @@ from app.ai.adapters.repository import (
 )
 from app.ai.fallback.rules import FallbackUnavailableError
 from app.config import Settings
-from app.core.db import set_tenant_context
+from app.core.db import session_scope, set_tenant_context
 from app.core.models import AiQuota, AiUsageLog
 from app.core.tenancy import TenantScopedRepository
 from app.errors import ProblemError
@@ -166,12 +166,19 @@ def _to_usage_record(row: AiUsageLog) -> AiUsageLogRecord:
 class SqlAiUsageRepository:
     """PostgreSQL tenant-scoped repository for `ai_quotas` and `ai_usage_logs`."""
 
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(
+        self,
+        session: AsyncSession,
+        *,
+        session_factory: async_sessionmaker[AsyncSession] | None = None,
+    ) -> None:
         self._session = session
+        self._session_factory = session_factory
 
     async def _ensure_quota_row(
         self,
         *,
+        session: AsyncSession,
         org_id: uuid.UUID,
         default_request_limit: int,
         default_token_limit: int,
@@ -179,14 +186,14 @@ class SqlAiUsageRepository:
         now: datetime,
         for_update: bool = False,
     ) -> AiQuota:
-        await set_tenant_context(self._session, org_id)
+        await set_tenant_context(session, org_id)
         stmt = select(AiQuota).where(AiQuota.org_id == org_id)
         if for_update:
             stmt = stmt.with_for_update()
-        row = (await self._session.execute(stmt)).scalar_one_or_none()
+        row = (await session.execute(stmt)).scalar_one_or_none()
         if row is None:
             # Race-free PostgreSQL upsert so concurrent first-time org requests never hit 23505
-            await self._session.execute(
+            await session.execute(
                 pg_insert(AiQuota)
                 .values(
                     id=uuid.uuid4(),
@@ -200,25 +207,27 @@ class SqlAiUsageRepository:
                 )
                 .on_conflict_do_nothing(index_elements=[AiQuota.org_id])
             )
-            row = (await self._session.execute(stmt)).scalar_one()
+            row = (await session.execute(stmt)).scalar_one()
         elif row.usage_date != today:
             row.usage_date = today
             row.requests_used_today = 0
             row.tokens_used_today = 0
             row.updated_at = now
-            await self._session.flush()
+            await session.flush()
         return row
 
-    async def check_and_reserve_quota(
+    async def _check_and_reserve_in_session(
         self,
         *,
+        session: AsyncSession,
         org_id: uuid.UUID,
         default_request_limit: int,
         default_token_limit: int,
+        today: date,
         now: datetime,
     ) -> tuple[bool, AiQuotaRecord]:
-        today = now.astimezone(UTC).date()
         row = await self._ensure_quota_row(
+            session=session,
             org_id=org_id,
             default_request_limit=default_request_limit,
             default_token_limit=default_token_limit,
@@ -234,12 +243,44 @@ class SqlAiUsageRepository:
             # Atomically reserve the request slot under row lock to prevent concurrent bypass
             row.requests_used_today += 1
             row.updated_at = now
-            await self._session.flush()
+            await session.flush()
         return allowed, _to_quota_record(row)
 
-    async def record_usage(
+    async def check_and_reserve_quota(
         self,
         *,
+        org_id: uuid.UUID,
+        default_request_limit: int,
+        default_token_limit: int,
+        now: datetime,
+    ) -> tuple[bool, AiQuotaRecord]:
+        today = now.astimezone(UTC).date()
+        if self._session_factory is not None:
+            # Commit immediately so FOR UPDATE row lock is NOT held during slow LLM HTTP streams
+            async with session_scope(self._session_factory) as iso_session:
+                res = await self._check_and_reserve_in_session(
+                    session=iso_session,
+                    org_id=org_id,
+                    default_request_limit=default_request_limit,
+                    default_token_limit=default_token_limit,
+                    today=today,
+                    now=now,
+                )
+                await iso_session.commit()
+                return res
+        return await self._check_and_reserve_in_session(
+            session=self._session,
+            org_id=org_id,
+            default_request_limit=default_request_limit,
+            default_token_limit=default_token_limit,
+            today=today,
+            now=now,
+        )
+
+    async def _record_usage_in_session(
+        self,
+        *,
+        session: AsyncSession,
         org_id: uuid.UUID,
         actor_user_id: uuid.UUID | None,
         task_type: str,
@@ -254,10 +295,11 @@ class SqlAiUsageRepository:
         now: datetime,
         consume_quota: bool,
     ) -> AiUsageLogRecord:
-        await set_tenant_context(self._session, org_id)
+        await set_tenant_context(session, org_id)
         today = now.astimezone(UTC).date()
         if consume_quota:
             quota_row = await self._ensure_quota_row(
+                session=session,
                 org_id=org_id,
                 default_request_limit=500,
                 default_token_limit=500_000,
@@ -271,6 +313,7 @@ class SqlAiUsageRepository:
         elif status == "escalated":
             # Release the reserved request slot if both tiers and fallback declined the task
             quota_row = await self._ensure_quota_row(
+                session=session,
                 org_id=org_id,
                 default_request_limit=500,
                 default_token_limit=500_000,
@@ -295,9 +338,64 @@ class SqlAiUsageRepository:
             request_id=request_id[:128],
             created_at=now,
         )
-        scoped = TenantScopedRepository[AiUsageLog](self._session, org_id)
+        scoped = TenantScopedRepository[AiUsageLog](session, org_id)
         await scoped.add_scoped(log_row)
         return _to_usage_record(log_row)
+
+    async def record_usage(
+        self,
+        *,
+        org_id: uuid.UUID,
+        actor_user_id: uuid.UUID | None,
+        task_type: str,
+        model_name: str,
+        model_digest: str,
+        tier: RouteTier,
+        status: RouteStatus,
+        prompt_tokens: int,
+        completion_tokens: int,
+        latency_ms: int,
+        request_id: str,
+        now: datetime,
+        consume_quota: bool,
+    ) -> AiUsageLogRecord:
+        if self._session_factory is not None:
+            # Persist usage & quota_denied telemetry durably even when caller raises 429
+            async with session_scope(self._session_factory) as iso_session:
+                rec = await self._record_usage_in_session(
+                    session=iso_session,
+                    org_id=org_id,
+                    actor_user_id=actor_user_id,
+                    task_type=task_type,
+                    model_name=model_name,
+                    model_digest=model_digest,
+                    tier=tier,
+                    status=status,
+                    prompt_tokens=prompt_tokens,
+                    completion_tokens=completion_tokens,
+                    latency_ms=latency_ms,
+                    request_id=request_id,
+                    now=now,
+                    consume_quota=consume_quota,
+                )
+                await iso_session.commit()
+                return rec
+        return await self._record_usage_in_session(
+            session=self._session,
+            org_id=org_id,
+            actor_user_id=actor_user_id,
+            task_type=task_type,
+            model_name=model_name,
+            model_digest=model_digest,
+            tier=tier,
+            status=status,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            latency_ms=latency_ms,
+            request_id=request_id,
+            now=now,
+            consume_quota=consume_quota,
+        )
 
     async def commit(self) -> None:
         """Commit pending quota & usage log changes."""

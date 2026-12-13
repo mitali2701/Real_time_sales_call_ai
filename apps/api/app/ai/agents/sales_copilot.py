@@ -49,6 +49,7 @@ from app.core.rate_limit import RateLimitDecision, rate_limit_dependency
 from app.deps import get_app_settings, get_request_id
 from app.errors import ProblemError
 from app.knowledge.retrieval import (
+    EmbeddingError,
     HybridRetrievalService,
     RetrievalRepository,
     build_embedding_adapter,
@@ -327,21 +328,26 @@ class SalesCopilotService:
         kb_hits_pairs: list[tuple[str, str]] = []
         kb_chunk_map: dict[str, str] = {}
         if len(kb_query) >= 2:
-            retrieval_service = HybridRetrievalService(
-                settings=self._settings,
-                adapter=build_embedding_adapter(self._settings),
-            )
-            ret = await retrieval_service.search(
-                repo=retrieval_repo,
-                auth=None,
-                org_id_override=org_id,
-                query=kb_query,
-                top_k=5,
-            )
-            for hit in ret.hits:
-                cid = f"kb:{hit.chunk_id}"
-                kb_hits_pairs.append((cid, hit.content))
-                kb_chunk_map[cid] = hit.content
+            try:
+                retrieval_service = HybridRetrievalService(
+                    settings=self._settings,
+                    adapter=build_embedding_adapter(self._settings),
+                )
+                ret = await retrieval_service.search(
+                    repo=retrieval_repo,
+                    auth=None,
+                    org_id_override=org_id,
+                    query=kb_query,
+                    top_k=5,
+                )
+                for hit in ret.hits:
+                    cid = f"kb:{hit.chunk_id}"
+                    kb_hits_pairs.append((cid, hit.content))
+                    kb_chunk_map[cid] = hit.content
+            except EmbeddingError:
+                # Degrade gracefully when embedding provider is unreachable instead of 500
+                kb_hits_pairs = []
+                kb_chunk_map = {}
 
         # Step 3: Load effective industry template guidance
         org_settings = await template_repo.get_org_settings(org_id)
@@ -431,7 +437,7 @@ class SalesCopilotService:
                     retrieved_chunks=kb_chunk_map,
                     verified_prices=verified_price_tokens,
                 )
-                bad_reasons = {"unverified_price", "unsafe_output_markup"}
+                bad_reasons = {"unverified_price", "unsafe_output_markup", "injection_echoed"}
                 if any(v.reason in bad_reasons for v in violations):
                     raise LLMStructuredOutputError(
                         f"Grounding guard rejected copilot output: {violations[0].detail}"
