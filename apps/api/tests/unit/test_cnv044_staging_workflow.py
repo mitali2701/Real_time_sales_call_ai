@@ -93,3 +93,41 @@ def test_smoke_check_retries_cold_start_until_ready(monkeypatch: pytest.MonkeyPa
     assert attempts["ready"] == 2
     assert res.ready_status == 200
     assert res.model_adapter == "ollama_primary"
+
+
+def test_zap_baseline_workflow_binds_staging_environment_and_sha_pins() -> None:
+    """Ensure zap-baseline.yml reads staging env STAGING_URL via step preflight and SHA pins."""
+    wf_path = REPO_ROOT / ".github" / "workflows" / "zap-baseline.yml"
+    raw = wf_path.read_text(encoding="utf-8")
+
+    assert "environment: staging" in raw
+    assert "permissions: {}" in raw
+    assert "id: preflight" in raw
+    assert "steps.preflight.outputs.enabled == 'true'" in raw
+    assert "if: github.event_name == 'workflow_dispatch' || vars.STAGING_URL != ''" not in raw
+
+    uses_refs: list[str] = []
+    for line in raw.splitlines():
+        m = USES_LINE_RE.match(line)
+        if m:
+            uses_refs.append(m.group(1))
+            assert SHA_PIN_RE.match(m.group(1)), (
+                f"Action not pinned to 40-char commit SHA: {m.group(1)}"
+            )
+    assert len(uses_refs) >= 2
+
+
+def test_deploy_runbook_documents_staging_resend_ai_and_stt_prerequisites() -> None:
+    """Ensure deploy.md documents staging env, Resend domain setup, and AI/STT limits honestly."""
+    deploy_md = (REPO_ROOT / "docs" / "runbooks" / "deploy.md").read_text(encoding="utf-8")
+    for expected in (
+        "STAGING_URL",
+        "zap-baseline.yml",
+        "onboarding@resend.dev",
+        "EMAIL_FROM",
+        "ALLOW_CLOUD_INFERENCE=false",
+        "deterministic_fallback",
+        "STT_BACKEND=stub",
+        "faster_whisper",
+    ):
+        assert expected in deploy_md, f"Missing '{expected}' in docs/runbooks/deploy.md"

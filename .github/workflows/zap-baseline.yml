@@ -20,22 +20,26 @@ concurrency:
 jobs:
   zap-baseline:
     name: OWASP ZAP baseline scan
-    if: github.event_name == 'workflow_dispatch' || vars.STAGING_URL != ''
     runs-on: ubuntu-latest
+    environment: staging
     permissions:
       contents: read
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - name: Run OWASP ZAP baseline scan against staging
+      - name: Verify staging target URL
+        id: preflight
         env:
+          EVENT_NAME: ${{ github.event_name }}
           INPUT_TARGET: ${{ inputs.target_url }}
           VAR_TARGET: ${{ vars.STAGING_URL }}
         run: |
           set -euo pipefail
           target="${INPUT_TARGET:-${VAR_TARGET:-}}"
           if [ -z "$target" ]; then
+            if [ "${EVENT_NAME}" = "push" ]; then
+              echo "STAGING_URL is not configured in repo or staging environment; skipping ZAP scan on dev push."
+              echo "enabled=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
             echo "ERROR: No target_url input or STAGING_URL variable provided." >&2
             exit 1
           fi
@@ -46,6 +50,20 @@ jobs:
               exit 1
               ;;
           esac
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout repository
+        if: steps.preflight.outputs.enabled == 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Run OWASP ZAP baseline scan against staging
+        if: steps.preflight.outputs.enabled == 'true'
+        env:
+          INPUT_TARGET: ${{ inputs.target_url }}
+          VAR_TARGET: ${{ vars.STAGING_URL }}
+        run: |
+          set -euo pipefail
+          target="${INPUT_TARGET:-${VAR_TARGET:-}}"
           mkdir -p zap-reports
           chmod 755 zap-reports
           set +e
@@ -62,7 +80,7 @@ jobs:
           fi
 
       - name: Upload ZAP scan report
-        if: always()
+        if: always() && steps.preflight.outputs.enabled == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: zap-baseline-report
