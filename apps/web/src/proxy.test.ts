@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { proxyToApi } from "../functions/_proxy";
+import { proxyToApi, UPSTREAM_TIMEOUT_MS } from "../functions/_proxy";
 
 describe("Cloudflare Pages API Proxy (functions/_proxy.ts)", () => {
   afterEach(() => {
@@ -39,6 +39,7 @@ describe("Cloudflare Pages API Proxy (functions/_proxy.ts)", () => {
     });
 
     expect(res.status).toBe(200);
+    expect(UPSTREAM_TIMEOUT_MS).toBeGreaterThanOrEqual(50_000);
     expect(res.headers.get("strict-transport-security")).toContain("max-age=31536000");
     expect(res.headers.get("set-cookie")).toContain("__Host-convora_sid=abc123");
     expect(res.headers.get("set-cookie")?.toLowerCase()).not.toContain("domain=");
