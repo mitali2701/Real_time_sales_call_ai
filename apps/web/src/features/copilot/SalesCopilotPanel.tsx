@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Copy, PlusCircle, RefreshCw, Sparkles } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ApiError } from "../../api/client";
 import {
@@ -21,9 +21,14 @@ import { hasPermission } from "../../lib/permissions";
 interface SalesCopilotPanelProps {
   conversationId: string;
   customerId?: string | null;
+  hasContext?: boolean;
 }
 
-export function SalesCopilotPanel({ conversationId, customerId }: SalesCopilotPanelProps) {
+export function SalesCopilotPanel({
+  conversationId,
+  customerId,
+  hasContext = true,
+}: SalesCopilotPanelProps) {
   const { user } = useAuth();
   const orgId = user?.active_org_id ?? null;
   const canCreateLead = hasPermission(user?.role, "crm:write");
@@ -38,19 +43,33 @@ export function SalesCopilotPanel({ conversationId, customerId }: SalesCopilotPa
   const [idempotencyKey, setIdempotencyKey] = useState("");
   const [createdLead, setCreatedLead] = useState<CrmLead | null>(null);
   const [leadError, setLeadError] = useState<string | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     setConfirmOpen(false);
     setCreatedLead(null);
     setLeadError(null);
+    setLeadTitle("");
+    setQuickCustName("");
+    setQuickCustEmail("");
     setSelectedCustomerId(customerId ?? "");
     setIdempotencyKey("");
+    setCopiedReply(false);
   }, [conversationId, customerId, orgId]);
 
   const suggestionsQuery = useQuery({
     queryKey: ["conversations", orgId, conversationId, "suggestions"],
     queryFn: () => getConversationSuggestions(conversationId),
-    enabled: Boolean(orgId && conversationId),
+    enabled: Boolean(orgId && conversationId && hasContext),
   });
 
   const customersQuery = useQuery({
@@ -106,6 +125,24 @@ export function SalesCopilotPanel({ conversationId, customerId }: SalesCopilotPa
       setLeadError(err instanceof ApiError ? err.detail || err.message : String(err));
     },
   });
+
+  if (!hasContext) {
+    return (
+      <section
+        aria-label="Sales Copilot"
+        className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600"
+      >
+        <div className="flex items-center gap-2 font-semibold text-slate-900">
+          <Sparkles className="h-4 w-4 text-indigo-600" />
+          <h2>Sales Copilot</h2>
+        </div>
+        <p className="mt-1 text-xs text-slate-600">
+          Record or upload consented audio to generate grounded Sales Copilot suggestions and lead
+          drafts.
+        </p>
+      </section>
+    );
+  }
 
   if (suggestionsQuery.isLoading) {
     return <LoadingState label="Generating grounded Sales Copilot suggestions..." />;
@@ -294,9 +331,20 @@ export function SalesCopilotPanel({ conversationId, customerId }: SalesCopilotPa
                   <Button
                     variant="ghost"
                     onClick={() => {
-                      void navigator.clipboard?.writeText(suggestions.ai_reply);
-                      setCopiedReply(true);
-                      setTimeout(() => setCopiedReply(false), 1500);
+                      if (!navigator.clipboard?.writeText) return;
+                      void navigator.clipboard
+                        .writeText(suggestions.ai_reply)
+                        .then(() => {
+                          setCopiedReply(true);
+                          if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+                          copyTimerRef.current = setTimeout(() => {
+                            setCopiedReply(false);
+                            copyTimerRef.current = null;
+                          }, 1500);
+                        })
+                        .catch(() => {
+                          setCopiedReply(false);
+                        });
                     }}
                   >
                     {copiedReply ? (
@@ -332,11 +380,11 @@ export function SalesCopilotPanel({ conversationId, customerId }: SalesCopilotPa
                     key={prod.product_id}
                     className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm"
                   >
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2">
                       <span className="font-semibold text-slate-900">{prod.name}</span>
-                      <Badge tone="success">
-                        {prod.currency} {prod.price}
-                      </Badge>
+                      {prod.verified_price ? (
+                        <Badge tone="success">{prod.verified_price}</Badge>
+                      ) : null}
                     </div>
                     <p className="mt-1 text-xs text-slate-600">{prod.reason}</p>
                     <div className="mt-2 flex flex-wrap gap-1">

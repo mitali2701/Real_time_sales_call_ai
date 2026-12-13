@@ -8,8 +8,11 @@ export function SecurityPage() {
   const navigate = useNavigate();
 
   async function handleLogoutAll() {
-    await logoutAll();
-    navigate("/login", { replace: true });
+    try {
+      await logoutAll();
+    } finally {
+      navigate("/login", { replace: true });
+    }
   }
 
   return (

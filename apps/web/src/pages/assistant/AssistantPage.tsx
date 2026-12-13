@@ -2,7 +2,6 @@ import { useMutation } from "@tanstack/react-query";
 import { AlertTriangle, Bot, CheckCircle2, Send, ShieldAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { ApiError } from "../../api/client";
 import { askAssistant, createTicket } from "../../api/endpoints";
 import type { AssistantAskOut, KnowledgeKind, SupportTicketOut } from "../../api/types";
 import { Alert } from "../../components/ui/Alert";
@@ -27,7 +26,7 @@ export function AssistantPage() {
   const [question, setQuestion] = useState("");
   const [kindFilter, setKindFilter] = useState<"" | KnowledgeKind>("");
   const [turns, setTurns] = useState<ConversationTurn[]>([]);
-  const [bannerError, setBannerError] = useState<string | null>(null);
+  const [bannerError, setBannerError] = useState<unknown>(null);
   const [escalatingTurnId, setEscalatingTurnId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -57,7 +56,7 @@ export function AssistantPage() {
       ]);
     },
     onError: (err) => {
-      setBannerError(err instanceof ApiError ? err.detail : "Assistant query failed.");
+      setBannerError(err);
     },
   });
 
@@ -82,7 +81,7 @@ export function AssistantPage() {
     },
     onError: (err) => {
       setEscalatingTurnId(null);
-      setBannerError(err instanceof ApiError ? err.detail : "Failed to create escalation draft.");
+      setBannerError(err);
     },
   });
 

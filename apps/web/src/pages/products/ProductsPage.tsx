@@ -27,6 +27,11 @@ import { LoadingState } from "../../components/ui/LoadingState";
 import { useAuth } from "../../features/auth/auth-context";
 import { hasPermission } from "../../lib/permissions";
 
+function formatLocalDateTimeInput(timestampMs: number): string {
+  const local = new Date(timestampMs - new Date(timestampMs).getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 16);
+}
+
 function parseAttributeInput(
   spec: ProductPropertySchemaSpec,
   rawVal: unknown,
@@ -84,10 +89,10 @@ export function ProductsPage() {
   const [offerType, setOfferType] = useState<DiscountType>("percent");
   const [offerValue, setOfferValue] = useState("10");
   const [offerFrom, setOfferFrom] = useState(() =>
-    new Date(Date.now() - 60_000).toISOString().slice(0, 16),
+    formatLocalDateTimeInput(Date.now() - 60_000),
   );
   const [offerUntil, setOfferUntil] = useState(() =>
-    new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 16),
+    formatLocalDateTimeInput(Date.now() + 7 * 86_400_000),
   );
   const [activeOnlyOffers, setActiveOnlyOffers] = useState(false);
   const [confirmDeleteProd, setConfirmDeleteProd] = useState<ProductOut | null>(null);
@@ -344,6 +349,17 @@ export function ProductsPage() {
     resetToggleOffer,
     resetDeleteOffer,
   ]);
+
+  useEffect(() => {
+    if (!confirmDeleteProd) return;
+    function onKeyDown(evt: KeyboardEvent) {
+      if (evt.key === "Escape") {
+        setConfirmDeleteProd(null);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [confirmDeleteProd]);
 
   if (productsQuery.isLoading) {
     return <LoadingState label="Loading product catalogue and offers..." />;

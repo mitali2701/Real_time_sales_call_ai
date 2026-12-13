@@ -48,6 +48,17 @@ export function ConversationsPage() {
     setBannerError(null);
   }, [orgId]);
 
+  useEffect(() => {
+    if (!confirmDelete) return;
+    function onKeyDown(evt: KeyboardEvent) {
+      if (evt.key === "Escape") {
+        setConfirmDelete(null);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [confirmDelete]);
+
   const conversationsQuery = useQuery({
     queryKey: ["org", orgId, "conversations", { status: statusFilter, q: searchInput }],
     queryFn: () =>
@@ -210,7 +221,7 @@ export function ConversationsPage() {
           description="Create a conversation to capture consented live audio or upload a call recording."
         />
       ) : (
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
           <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
             <thead className="bg-slate-50 text-xs font-semibold tracking-wider text-slate-600 uppercase">
               <tr>

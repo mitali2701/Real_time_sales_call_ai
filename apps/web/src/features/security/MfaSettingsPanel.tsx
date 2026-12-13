@@ -15,8 +15,11 @@ import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
 import { LoadingState } from "../../components/ui/LoadingState";
+import { useAuth } from "../auth/auth-context";
 
 export function MfaSettingsPanel() {
+  const { user } = useAuth();
+  const mfaStatusKey = ["user", user?.user_id ?? "anon", "mfa-status"] as const;
   const queryClient = useQueryClient();
   const [enrollment, setEnrollment] = useState<MfaEnrollOut | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
@@ -29,8 +32,9 @@ export function MfaSettingsPanel() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const statusQuery = useQuery({
-    queryKey: ["auth", "mfa-status"],
+    queryKey: mfaStatusKey,
     queryFn: getMfaStatus,
+    enabled: Boolean(user?.user_id),
   });
 
   const enrollMutation = useMutation({
@@ -60,7 +64,7 @@ export function MfaSettingsPanel() {
       setRecoveryCodes(res.recovery_codes);
       setNotice("Two-factor authentication is now enabled. Save your recovery codes securely.");
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["auth", "mfa-status"] }),
+        queryClient.invalidateQueries({ queryKey: mfaStatusKey }),
         queryClient.invalidateQueries({ queryKey: ["auth", "me"] }),
       ]);
     },
@@ -74,7 +78,7 @@ export function MfaSettingsPanel() {
       setStepUpFieldError(undefined);
       setStepUpCode("");
       setNotice(res.message);
-      await queryClient.invalidateQueries({ queryKey: ["auth", "mfa-status"] });
+      await queryClient.invalidateQueries({ queryKey: mfaStatusKey });
     },
     onError: (err) => setError(err),
   });
@@ -85,7 +89,7 @@ export function MfaSettingsPanel() {
       setError(null);
       setRecoveryCodes(res.recovery_codes);
       setNotice("Recovery codes regenerated. Previous codes are invalidated.");
-      await queryClient.invalidateQueries({ queryKey: ["auth", "mfa-status"] });
+      await queryClient.invalidateQueries({ queryKey: mfaStatusKey });
     },
     onError: (err) => setError(err),
   });
@@ -97,7 +101,7 @@ export function MfaSettingsPanel() {
       setRecoveryCodes(null);
       setNotice(res.message);
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["auth", "mfa-status"] }),
+        queryClient.invalidateQueries({ queryKey: mfaStatusKey }),
         queryClient.invalidateQueries({ queryKey: ["auth", "me"] }),
       ]);
     },

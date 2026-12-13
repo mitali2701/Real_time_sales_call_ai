@@ -909,8 +909,7 @@ export interface ProductRecommendationOut {
   product_id: string;
   sku: string;
   name: string;
-  price: string;
-  currency: string;
+  verified_price: string;
   reason: string;
   sources: string[];
 }

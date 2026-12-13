@@ -5,6 +5,7 @@ import { ApiError } from "../../api/client";
 import {
   createWorkflow,
   decideApproval,
+  getCrmStages,
   listApprovals,
   listWorkflowExecutions,
   listWorkflows,
@@ -25,20 +26,38 @@ export function WorkflowsPage() {
   const queryClient = useQueryClient();
   const canWrite = hasPermission(user?.role, "wf:write");
   const canApprove = hasPermission(user?.role, "approve");
+  const canReadCrm = hasPermission(user?.role, "crm:read");
 
   const [selectedWorkflowId, setSelectedWorkflowId] = useState<string>("");
   const [wfName, setWfName] = useState("");
   const [triggerEvent, setTriggerEvent] = useState<WorkflowTrigger>("lead.created");
   const [actionType, setActionType] = useState<WorkflowActionType>("create_follow_up_task");
+  const [targetStage, setTargetStage] = useState("won");
   const [actionError, setActionError] = useState<string | null>(null);
   const [decisionReason, setDecisionReason] = useState("");
 
   useEffect(() => {
     setSelectedWorkflowId("");
     setWfName("");
+    setTargetStage("won");
     setActionError(null);
     setDecisionReason("");
   }, [orgId]);
+
+  const stagesQuery = useQuery({
+    queryKey: ["crm", orgId, "stages"],
+    queryFn: getCrmStages,
+    enabled: Boolean(
+      orgId &&
+        canWrite &&
+        canReadCrm &&
+        triggerEvent === "lead.created" &&
+        actionType === "request_status_approval",
+    ),
+  });
+  const stageOptions = stagesQuery.data?.length
+    ? stagesQuery.data
+    : ["new", "qualified", "proposal", "negotiation", "won", "lost"];
 
   const workflowsQuery = useQuery({
     queryKey: ["workflows", orgId],
@@ -65,7 +84,15 @@ export function WorkflowsPage() {
         trigger_event: triggerEvent,
         actions: [
           actionType === "request_status_approval"
-            ? { type: actionType, target_stage: "won", approval_action: "lead_status_change" }
+            ? triggerEvent === "ticket.escalated"
+              ? { type: actionType, approval_action: "ticket_escalate" }
+              : {
+                  type: actionType,
+                  target_stage: stageOptions.includes(targetStage)
+                    ? targetStage
+                    : (stageOptions[stageOptions.length - 1] ?? "won"),
+                  approval_action: "lead_status_change",
+                }
             : { type: actionType, due_in_hours: 24 },
         ],
       }),
@@ -171,6 +198,25 @@ export function WorkflowsPage() {
                 <option value="request_status_approval">Request status approval</option>
               </select>
             </div>
+            {actionType === "request_status_approval" && triggerEvent === "lead.created" ? (
+              <div>
+                <label htmlFor="wf-stage" className="mb-1 block text-xs font-medium text-slate-700">
+                  Target lead stage
+                </label>
+                <select
+                  id="wf-stage"
+                  value={stageOptions.includes(targetStage) ? targetStage : (stageOptions[0] ?? "won")}
+                  onChange={(e) => setTargetStage(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                >
+                  {stageOptions.map((stage) => (
+                    <option key={stage} value={stage}>
+                      {stage}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
             <div className="flex items-end">
               <Button
                 type="submit"
@@ -189,12 +235,24 @@ export function WorkflowsPage() {
         <section className="rounded-xl border border-slate-200 bg-white p-5">
           <div className="flex items-center justify-between">
             <h2 className="text-base font-semibold text-slate-900">Workflows</h2>
-            <Button variant="ghost" onClick={() => void workflowsQuery.refetch()}>
+            <Button
+              variant="ghost"
+              aria-label="Refresh workflows"
+              onClick={() => void workflowsQuery.refetch()}
+            >
               <RefreshCw className="h-4 w-4" />
             </Button>
           </div>
           {workflowsQuery.isLoading ? (
             <LoadingState label="Loading automation rules..." />
+          ) : workflowsQuery.error ? (
+            <div className="mt-3">
+              <Alert
+                title="Could not load workflows"
+                error={workflowsQuery.error}
+                onRetry={() => void workflowsQuery.refetch()}
+              />
+            </div>
           ) : workflows.length === 0 ? (
             <EmptyState
               title="No workflows configured"
@@ -240,6 +298,14 @@ export function WorkflowsPage() {
               <h3 className="text-sm font-semibold text-slate-900">Execution History</h3>
               {executionsQuery.isLoading ? (
                 <LoadingState label="Loading executions..." />
+              ) : executionsQuery.error ? (
+                <div className="mt-2">
+                  <Alert
+                    title="Could not load execution history"
+                    error={executionsQuery.error}
+                    onRetry={() => void executionsQuery.refetch()}
+                  />
+                </div>
               ) : (executionsQuery.data ?? []).length === 0 ? (
                 <p className="mt-2 text-xs text-slate-500">No executions recorded yet.</p>
               ) : (
@@ -272,6 +338,14 @@ export function WorkflowsPage() {
             </p>
           ) : approvalsQuery.isLoading ? (
             <LoadingState label="Loading approvals..." />
+          ) : approvalsQuery.error ? (
+            <div className="mt-3">
+              <Alert
+                title="Could not load approvals"
+                error={approvalsQuery.error}
+                onRetry={() => void approvalsQuery.refetch()}
+              />
+            </div>
           ) : approvals.length === 0 ? (
             <EmptyState
               title="No pending approvals"

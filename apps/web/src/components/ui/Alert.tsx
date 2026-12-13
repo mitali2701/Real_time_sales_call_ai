@@ -23,6 +23,7 @@ export function Alert({ variant = "info", title, children, error, onRetry }: Ale
   let resolvedTitle = title;
   let detailNode: ReactNode = children;
   let requestId: string | undefined;
+  let retryAfter: string | null | undefined;
 
   if (error) {
     resolvedVariant = "error";
@@ -30,9 +31,16 @@ export function Alert({ variant = "info", title, children, error, onRetry }: Ale
       resolvedTitle = resolvedTitle ?? error.title;
       detailNode = detailNode ?? error.detail;
       requestId = error.requestId;
+      retryAfter = error.retryAfter;
     } else if (error instanceof Error) {
       resolvedTitle = resolvedTitle ?? "Something went wrong";
       detailNode = detailNode ?? error.message;
+    } else if (typeof error === "string") {
+      resolvedTitle = resolvedTitle ?? "Something went wrong";
+      detailNode = detailNode ?? error;
+    } else {
+      resolvedTitle = resolvedTitle ?? "Something went wrong";
+      detailNode = detailNode ?? String(error);
     }
   }
 
@@ -43,6 +51,11 @@ export function Alert({ variant = "info", title, children, error, onRetry }: Ale
     >
       {resolvedTitle ? <p className="font-semibold">{resolvedTitle}</p> : null}
       {detailNode ? <div className="mt-0.5 leading-relaxed">{detailNode}</div> : null}
+      {retryAfter ? (
+        <p className="mt-1 text-xs opacity-85">
+          Please wait {/^\d+$/.test(retryAfter.trim()) ? `${retryAfter.trim()} seconds` : retryAfter} before retrying.
+        </p>
+      ) : null}
       {requestId || onRetry ? (
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
           {requestId ? (
