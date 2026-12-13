@@ -233,19 +233,25 @@ async def register(
 @auth_router.get("/verify", status_code=204)
 async def verify_email(
     request: Request,
+    response: Response,
     token: str = Query(min_length=1, max_length=256),
     repo: AuthRepository = Depends(get_auth_repository),
     service: AuthService = Depends(get_auth_service),
+    limiter: RateLimitService = Depends(get_rate_limit_service),
     settings: Settings = Depends(get_app_settings),
 ) -> Response:
     """Consume single-use email verification token and verify account."""
+    client_ip = _resolved_ip(request, settings)
+    decision = await limiter.enforce([("auth_verify", "ip", client_ip)])
     await service.verify_email(
         repo=repo,
         token=token,
         request_id=get_request_id(request),
-        client_ip=_resolved_ip(request, settings),
+        client_ip=client_ip,
     )
-    return Response(status_code=204)
+    res = Response(status_code=204)
+    apply_rate_limit_headers(res, decision)
+    return res
 
 
 @auth_router.post(

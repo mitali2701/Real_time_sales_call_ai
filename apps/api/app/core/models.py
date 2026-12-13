@@ -1356,7 +1356,8 @@ class ConsentRecord(Base):
             name="consent_type_valid",
         ),
         CheckConstraint(
-            "lawful_basis IN ('customer_affirmative', 'uploader_attestation', 'withdrawal')",
+            "lawful_basis IN ('customer_affirmative', 'contractual_notice', "
+            "'uploader_attestation', 'withdrawal')",
             name="lawful_basis_valid",
         ),
         Index(
@@ -1486,7 +1487,12 @@ class ConversationAnalysis(Base):
         Index("ix_conversation_analysis_org_conv", "org_id", "conversation_id"),
     )
 
-    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
     org_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("organizations.id", ondelete="CASCADE"),
@@ -1562,7 +1568,12 @@ class ConversationParticipant(Base):
         Index("ix_conversation_participants_org_conv", "org_id", "conversation_id"),
     )
 
-    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
     org_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("organizations.id", ondelete="CASCADE"),

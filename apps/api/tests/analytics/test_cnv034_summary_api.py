@@ -13,7 +13,7 @@ def test_cnv034_summary_real_counts_filters_and_role_scope(
     auth_harness: AuthTestHarness,
 ) -> None:
     """Verify /analytics/summary returns real counts, respects date/branch filters & role scope."""
-    owner_client, owner_csrf, _org_id, owner_id = _register_and_login(
+    owner_client, owner_csrf, owner_id, _org_id = _register_and_login(
         auth_harness, email="owner-ana@example.com", org_name="Analytics Org"
     )
     owner_headers = _csrf(owner_csrf)

@@ -161,13 +161,16 @@ def reencrypt_totp_secret(
     """Re-encrypt an existing TOTP secret onto `current_key_id` when encrypted by an older key."""
     parts = ciphertext.split(":", 2)
     if len(parts) == 3 and parts[0] == _CIPHER_VERSION and parts[1] == current_key_id:
-        # Verify ciphertext already authenticates against the current primary key.
-        _ = decrypt_totp_secret(
-            ciphertext,
-            user_id=user_id,
-            key_material=current_key_material,
-        )
-        return ciphertext, False
+        try:
+            _ = decrypt_totp_secret(
+                ciphertext,
+                user_id=user_id,
+                key_material=current_key_material,
+            )
+            return ciphertext, False
+        except MfaCryptoError:
+            # Key rotated under same key_id: fall through and re-encrypt using previous_keys.
+            pass
 
     plain = decrypt_totp_secret(
         ciphertext,

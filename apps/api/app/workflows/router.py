@@ -17,6 +17,8 @@ from app.core.permissions import require_permission
 from app.crm.repository import CrmRepository, get_crm_repository
 from app.deps import get_app_settings, get_request_id
 from app.errors import ProblemError
+from app.orgs.repository import OrgRepository
+from app.orgs.router import get_org_repository
 from app.workflows.repository import (
     ApprovalRecord,
     NotificationRecord,
@@ -278,6 +280,7 @@ async def dispatch_workflow_event(
     settings: Settings = Depends(get_app_settings),
     repo: WorkflowRepository = Depends(get_workflow_repository),
     crm_repo: CrmRepository = Depends(get_crm_repository),
+    org_repo: OrgRepository = Depends(get_org_repository),
 ) -> WorkflowDispatchOut:
     """Dispatch or replay a domain event idempotently through active workflows."""
     verify_csrf_and_origin(
@@ -286,6 +289,24 @@ async def dispatch_workflow_event(
         settings=settings,
     )
     org_id = _require_org_id(auth)
+    if payload.assigned_to is not None:
+        member = await org_repo.get_member_by_user(org_id=org_id, user_id=payload.assigned_to)
+        if member is None or member.status != "active":
+            raise ProblemError(
+                status=422,
+                title="Invalid assignee",
+                detail="assigned_to must belong to an active member of this organization.",
+                problem_type="validation-error",
+            )
+    if payload.customer_id is not None:
+        cust = await crm_repo.get_customer(org_id=org_id, customer_id=payload.customer_id)
+        if cust is None:
+            raise ProblemError(
+                status=422,
+                title="Invalid customer reference",
+                detail="customer_id does not exist in this organization.",
+                problem_type="validation-error",
+            )
     svc = WorkflowEngineService(wf_repo=repo, crm_repo=crm_repo)
     executions, replayed, executed = await svc.dispatch_event(
         TriggerEventContext(

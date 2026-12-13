@@ -90,8 +90,10 @@ async def get_optional_session(
         return None
     try:
         return await service.authenticate_session(repo=repo, raw_session_id=raw_sid)
-    except Exception:
-        return None
+    except ProblemError as exc:
+        if exc.status == 401:
+            return None
+        raise
 
 
 @org_auth_router.post(

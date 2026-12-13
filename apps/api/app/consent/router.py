@@ -29,6 +29,7 @@ from app.deps import get_app_settings, get_request_id
 from app.errors import ProblemError
 from app.knowledge.router import get_file_storage_backend
 from app.knowledge.storage import FileStorageBackend
+from app.orgs.setup import SetupRepository, get_setup_repository
 
 consent_router = APIRouter(tags=["conversations-consent"])
 
@@ -186,6 +187,7 @@ async def create_conversation(
     request: Request,
     auth: AuthenticatedSession = Depends(require_permission("conv:write")),
     repo: ConsentRepository = Depends(get_consent_repository),
+    setup_repo: SetupRepository = Depends(get_setup_repository),
     storage: FileStorageBackend = Depends(get_file_storage_backend),
     settings: Settings = Depends(get_app_settings),
 ) -> ConversationOut:
@@ -195,6 +197,15 @@ async def create_conversation(
         expected_csrf_hash=auth.session.csrf_token_hash,
         settings=settings,
     )
+    if payload.branch_id is not None and auth.active_org_id is not None:
+        branches = await setup_repo.list_branches(auth.active_org_id)
+        if not any(b.id == payload.branch_id for b in branches):
+            raise ProblemError(
+                status=422,
+                title="Invalid branch",
+                detail="Referenced branch does not exist in active organization.",
+                problem_type="validation",
+            )
     svc = ConsentService(settings=settings, storage=storage)
     conv = await svc.create_conversation(
         repo=repo,

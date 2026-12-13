@@ -14,8 +14,9 @@ from app.business.templates.repository import TemplateRepository
 from app.business.templates.router import get_template_repository
 from app.business.templates.service import resolve_effective_snapshot
 from app.config import Settings
+from app.consent.repository import ConsentRepository, get_consent_repository
 from app.core.audit import AuditRepository, AuditService, get_audit_repository
-from app.core.permissions import require_permission
+from app.core.permissions import can, require_permission
 from app.crm.repository import (
     CrmCustomerRecord,
     CrmInteractionRecord,
@@ -44,10 +45,28 @@ from app.crm.schemas import (
 )
 from app.deps import get_app_settings, get_request_id
 from app.errors import ProblemError
+from app.orgs.repository import OrgRepository
+from app.orgs.router import get_org_repository
+from app.support.repository import SupportRepository, get_support_repository
 from app.workflows.repository import WorkflowRepository, get_workflow_repository
 from app.workflows.service import TriggerEventContext, WorkflowEngineService
 
 crm_router = APIRouter(tags=["crm"])
+
+
+async def _validate_org_member(
+    org_repo: OrgRepository, *, org_id: uuid.UUID, user_id: uuid.UUID | None, field: str
+) -> None:
+    if user_id is None:
+        return
+    member = await org_repo.get_member_by_user(org_id=org_id, user_id=user_id)
+    if member is None or member.status != "active":
+        raise ProblemError(
+            status=422,
+            title="Invalid user reference",
+            detail=f"Referenced {field} is not an active member of this organization.",
+            problem_type="validation-error",
+        )
 
 DEFAULT_PIPELINE_STAGES: tuple[str, ...] = (
     "new",
@@ -246,9 +265,11 @@ async def list_customers(
 ) -> list[CustomerOut]:
     """List customers for the active organization."""
     org_id = _require_org_id(auth)
+    owner_filter = auth.user.id if auth.role == "sales" else None
     rows = await repo.list_customers(
         org_id=org_id,
         q=q,
+        owner_user_id=owner_filter,
         limit=limit,
         offset=offset,
     )
@@ -271,6 +292,7 @@ async def create_customer(
     auth: AuthenticatedSession = Depends(require_permission("crm:write")),
     settings: Settings = Depends(get_app_settings),
     repo: CrmRepository = Depends(get_crm_repository),
+    org_repo: OrgRepository = Depends(get_org_repository),
     audit_repo: AuditRepository = Depends(get_audit_repository),
 ) -> CustomerOut:
     """Create a customer with duplicate contact detection."""
@@ -287,6 +309,10 @@ async def create_customer(
             title="Forbidden",
             detail="Sales representatives may only own their own customer records.",
             problem_type="forbidden",
+        )
+    if payload.owner_user_id is not None:
+        await _validate_org_member(
+            org_repo, org_id=org_id, user_id=payload.owner_user_id, field="owner_user_id"
         )
     try:
         created = await repo.create_customer(
@@ -357,11 +383,33 @@ async def get_customer_detail(
         customer_id=customer_id,
         limit=100,
     )
+    if (
+        auth.role == "sales"
+        and customer.owner_user_id != auth.user.id
+        and not leads
+        and not tasks
+    ):
+        raise ProblemError(
+            status=403,
+            title="Forbidden",
+            detail="Sales representatives may only view customers owned by or assigned to them.",
+            problem_type="forbidden",
+        )
     timeline = await repo.list_interactions(
         org_id=org_id,
         customer_id=customer_id,
         limit=100,
     )
+    if auth.role == "sales" and customer.owner_user_id != auth.user.id:
+        lead_ids = {lead.id for lead in leads}
+        task_ids = {t.id for t in tasks}
+        timeline = [
+            item
+            for item in timeline
+            if item.actor_user_id == auth.user.id
+            or (item.lead_id is not None and item.lead_id in lead_ids)
+            or (item.task_id is not None and item.task_id in task_ids)
+        ]
     tags_map = await repo.list_entity_tags(
         org_id=org_id,
         entity_type="customer",
@@ -383,6 +431,7 @@ async def update_customer(
     auth: AuthenticatedSession = Depends(require_permission("crm:write")),
     settings: Settings = Depends(get_app_settings),
     repo: CrmRepository = Depends(get_crm_repository),
+    org_repo: OrgRepository = Depends(get_org_repository),
     audit_repo: AuditRepository = Depends(get_audit_repository),
 ) -> CustomerOut:
     """Update a customer profile with duplicate contact protection."""
@@ -400,11 +449,7 @@ async def update_customer(
             detail="Customer does not exist in this organization.",
             problem_type="not-found",
         )
-    if (
-        auth.role == "sales"
-        and existing.owner_user_id is not None
-        and existing.owner_user_id != auth.user.id
-    ):
+    if auth.role == "sales" and existing.owner_user_id != auth.user.id:
         raise ProblemError(
             status=403,
             title="Forbidden",
@@ -412,6 +457,21 @@ async def update_customer(
             problem_type="forbidden",
         )
     fields = payload.model_dump(exclude_unset=True)
+    if (
+        "owner_user_id" in fields
+        and auth.role == "sales"
+        and fields["owner_user_id"] != auth.user.id
+    ):
+        raise ProblemError(
+            status=403,
+            title="Forbidden",
+            detail="Sales representatives cannot reassign customer ownership.",
+            problem_type="forbidden",
+        )
+    if "owner_user_id" in fields and fields["owner_user_id"] is not None:
+        await _validate_org_member(
+            org_repo, org_id=org_id, user_id=fields["owner_user_id"], field="owner_user_id"
+        )
     if not fields:
         return _customer_out(existing)
     try:
@@ -504,6 +564,8 @@ async def create_lead(
     auth: AuthenticatedSession = Depends(require_permission("crm:write")),
     settings: Settings = Depends(get_app_settings),
     repo: CrmRepository = Depends(get_crm_repository),
+    org_repo: OrgRepository = Depends(get_org_repository),
+    consent_repo: ConsentRepository = Depends(get_consent_repository),
     template_repo: TemplateRepository = Depends(get_template_repository),
     audit_repo: AuditRepository = Depends(get_audit_repository),
     wf_repo: WorkflowRepository = Depends(get_workflow_repository),
@@ -582,6 +644,19 @@ async def create_lead(
                 problem_type="forbidden",
             )
         assigned_to = auth.user.id
+    elif assigned_to is not None:
+        await _validate_org_member(
+            org_repo, org_id=org_id, user_id=assigned_to, field="assigned_to"
+        )
+    if payload.created_from_conversation is not None:
+        conv = await consent_repo.get_conversation(org_id, payload.created_from_conversation)
+        if conv is None:
+            raise ProblemError(
+                status=404,
+                title="Conversation not found",
+                detail="Referenced conversation does not exist in this organization.",
+                problem_type="not-found",
+            )
 
     created = await repo.create_lead(
         org_id=org_id,
@@ -643,6 +718,7 @@ async def update_lead(
     auth: AuthenticatedSession = Depends(require_permission("crm:write")),
     settings: Settings = Depends(get_app_settings),
     repo: CrmRepository = Depends(get_crm_repository),
+    org_repo: OrgRepository = Depends(get_org_repository),
     template_repo: TemplateRepository = Depends(get_template_repository),
     audit_repo: AuditRepository = Depends(get_audit_repository),
     wf_repo: WorkflowRepository = Depends(get_workflow_repository),
@@ -677,6 +753,10 @@ async def update_lead(
             title="Forbidden",
             detail="Sales representatives cannot reassign leads to other team members.",
             problem_type="forbidden",
+        )
+    if "assigned_to" in fields and fields["assigned_to"] is not None:
+        await _validate_org_member(
+            org_repo, org_id=org_id, user_id=fields["assigned_to"], field="assigned_to"
         )
     if "stage" in fields and fields["stage"] is not None:
         allowed_stages = await _resolve_org_pipeline_stages(org_id, template_repo)
@@ -760,6 +840,8 @@ async def create_task(
     auth: AuthenticatedSession = Depends(require_permission("crm:write")),
     settings: Settings = Depends(get_app_settings),
     repo: CrmRepository = Depends(get_crm_repository),
+    org_repo: OrgRepository = Depends(get_org_repository),
+    support_repo: SupportRepository = Depends(get_support_repository),
     audit_repo: AuditRepository = Depends(get_audit_repository),
 ) -> TaskOut:
     """Create a follow-up task linked to a customer or lead."""
@@ -777,6 +859,10 @@ async def create_task(
             detail="Sales representatives may only assign follow-up tasks to themselves.",
             problem_type="forbidden",
         )
+    if payload.assigned_to is not None:
+        await _validate_org_member(
+            org_repo, org_id=org_id, user_id=payload.assigned_to, field="assigned_to"
+        )
     customer_id = payload.customer_id
     if payload.lead_id is not None:
         lead = await repo.get_lead(org_id=org_id, lead_id=payload.lead_id)
@@ -787,6 +873,13 @@ async def create_task(
                 detail="Referenced lead does not exist in this organization.",
                 problem_type="not-found",
             )
+        if auth.role == "sales" and lead.assigned_to != auth.user.id:
+            raise ProblemError(
+                status=403,
+                title="Forbidden",
+                detail="Sales representatives may only create tasks on leads assigned to them.",
+                problem_type="forbidden",
+            )
         if customer_id is None:
             customer_id = lead.customer_id
     if customer_id is not None:
@@ -796,6 +889,26 @@ async def create_task(
                 status=404,
                 title="Customer not found",
                 detail="Referenced customer does not exist in this organization.",
+                problem_type="not-found",
+            )
+        if (
+            auth.role == "sales"
+            and payload.lead_id is None
+            and customer.owner_user_id != auth.user.id
+        ):
+            raise ProblemError(
+                status=403,
+                title="Forbidden",
+                detail="Sales representatives may only create tasks for their own customers.",
+                problem_type="forbidden",
+            )
+    if payload.ticket_id is not None:
+        ticket = await support_repo.get_ticket(org_id=org_id, ticket_id=payload.ticket_id)
+        if ticket is None:
+            raise ProblemError(
+                status=404,
+                title="Ticket not found",
+                detail="Referenced ticket does not exist in this organization.",
                 problem_type="not-found",
             )
 
@@ -842,6 +955,7 @@ async def update_task(
     auth: AuthenticatedSession = Depends(require_permission("crm:write")),
     settings: Settings = Depends(get_app_settings),
     repo: CrmRepository = Depends(get_crm_repository),
+    org_repo: OrgRepository = Depends(get_org_repository),
     audit_repo: AuditRepository = Depends(get_audit_repository),
 ) -> TaskOut:
     """Update follow-up task status, due date, or assignment."""
@@ -873,6 +987,10 @@ async def update_task(
             title="Forbidden",
             detail="Sales representatives cannot reassign tasks to other users.",
             problem_type="forbidden",
+        )
+    if "assigned_to" in fields and fields["assigned_to"] is not None:
+        await _validate_org_member(
+            org_repo, org_id=org_id, user_id=fields["assigned_to"], field="assigned_to"
         )
     updated = await repo.update_task(org_id=org_id, task_id=task_id, fields=fields)
     if updated is None:
@@ -948,6 +1066,7 @@ async def attach_tag(
     auth: AuthenticatedSession = Depends(require_permission("crm:write")),
     settings: Settings = Depends(get_app_settings),
     repo: CrmRepository = Depends(get_crm_repository),
+    consent_repo: ConsentRepository = Depends(get_consent_repository),
 ) -> None:
     """Attach a tag to a customer, lead, or conversation."""
     verify_csrf_and_origin(
@@ -955,8 +1074,65 @@ async def attach_tag(
         expected_csrf_hash=auth.session.csrf_token_hash,
         settings=settings,
     )
+    org_id = _require_org_id(auth)
+    org_tags = await repo.list_tags(org_id=org_id)
+    if not any(t.id == payload.tag_id for t in org_tags):
+        raise ProblemError(
+            status=404,
+            title="Tag not found",
+            detail="Referenced tag does not exist in this organization.",
+            problem_type="not-found",
+        )
+    if payload.entity_type == "customer":
+        cust = await repo.get_customer(org_id=org_id, customer_id=payload.entity_id)
+        if cust is None:
+            raise ProblemError(
+                status=404,
+                title="Customer not found",
+                detail="Referenced customer does not exist in this organization.",
+                problem_type="not-found",
+            )
+        if auth.role == "sales" and cust.owner_user_id != auth.user.id:
+            raise ProblemError(
+                status=403,
+                title="Forbidden",
+                detail="Sales representatives may only tag their own customers.",
+                problem_type="forbidden",
+            )
+    elif payload.entity_type == "lead":
+        lead = await repo.get_lead(org_id=org_id, lead_id=payload.entity_id)
+        if lead is None:
+            raise ProblemError(
+                status=404,
+                title="Lead not found",
+                detail="Referenced lead does not exist in this organization.",
+                problem_type="not-found",
+            )
+        if auth.role == "sales" and lead.assigned_to != auth.user.id:
+            raise ProblemError(
+                status=403,
+                title="Forbidden",
+                detail="Sales representatives may only tag their own leads.",
+                problem_type="forbidden",
+            )
+    elif payload.entity_type == "conversation":
+        conv = await consent_repo.get_conversation(org_id=org_id, conversation_id=payload.entity_id)
+        if conv is None:
+            raise ProblemError(
+                status=404,
+                title="Conversation not found",
+                detail="Referenced conversation does not exist in this organization.",
+                problem_type="not-found",
+            )
+        if not can(auth, "conv:read_all") and not can(auth, "conv:write", conv):
+            raise ProblemError(
+                status=403,
+                title="Forbidden",
+                detail="Missing resource permission to tag this conversation.",
+                problem_type="forbidden",
+            )
     await repo.attach_tag(
-        org_id=_require_org_id(auth),
+        org_id=org_id,
         tag_id=payload.tag_id,
         entity_type=payload.entity_type,
         entity_id=payload.entity_id,

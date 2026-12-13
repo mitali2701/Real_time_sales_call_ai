@@ -29,6 +29,7 @@ from app.config import Settings
 from app.core.audit import AuditRepository, AuditService, get_audit_repository
 from app.core.jobs import JobQueueRepository, JobRecord, get_job_repository
 from app.core.permissions import require_permission
+from app.core.rate_limit import RateLimitDecision, rate_limit_dependency
 from app.deps import get_app_settings, get_request_id
 from app.errors import ProblemError
 from app.knowledge.router import get_file_storage_backend
@@ -198,6 +199,7 @@ async def create_analytics_export(
     request: Request,
     payload: ExportCreateIn,
     auth: AuthenticatedSession = Depends(require_permission("analytics:export")),
+    _rate: RateLimitDecision = Depends(rate_limit_dependency("export", scope="org_or_ip")),
     repo: AnalyticsRepository = Depends(get_analytics_repository),
     jobs: JobQueueRepository = Depends(get_job_repository),
     storage: FileStorageBackend = Depends(get_file_storage_backend),

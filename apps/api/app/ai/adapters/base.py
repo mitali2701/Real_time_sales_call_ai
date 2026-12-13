@@ -129,6 +129,10 @@ def validate_private_ollama_url(
     host = (parsed.hostname or "").strip().lower().rstrip(".")
     if not host:
         raise LLMUnsafeUrlError("OLLAMA_BASE_URL must specify a valid host.")
+    if host in {"metadata.google.internal", "metadata.goog", "instance-data"} or host.endswith(
+        ".metadata.google.internal"
+    ):
+        raise LLMUnsafeUrlError("OLLAMA_BASE_URL cloud metadata hostnames are forbidden.")
 
     try:
         ip = ipaddress.ip_address(host)
