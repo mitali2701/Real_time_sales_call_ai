@@ -19,6 +19,7 @@ import {
   getConversationConsent,
   getConversationDetail,
   getJobStatus,
+  getSpeechHealth,
   listConversationSpeakers,
   recordConversationConsent,
   updateConversationSpeakers,
@@ -246,6 +247,13 @@ export function ConversationDetailPage() {
       cancelled = true;
     };
   }, [activeJobId, refreshAll]);
+
+  const sttHealthQuery = useQuery({
+    queryKey: ["speech", orgId, "health"],
+    queryFn: getSpeechHealth,
+    enabled: Boolean(orgId),
+    retry: false,
+  });
 
   const effectiveConsent = consentQuery.data?.effective ?? {};
   const hasRequiredConsent = Boolean(
@@ -706,6 +714,11 @@ export function ConversationDetailPage() {
 
       {bannerError ? <Alert variant="error" title={bannerError} /> : null}
       {bannerSuccess ? <Alert variant="success" title={bannerSuccess} /> : null}
+      {sttHealthQuery.data?.is_stub ? (
+        <Alert variant="info" title="Speech-to-Text Stub Mode Active">
+          {sttHealthQuery.data.detail}
+        </Alert>
+      ) : null}
 
       {/* Mandatory Consent Gate Banner */}
       <section

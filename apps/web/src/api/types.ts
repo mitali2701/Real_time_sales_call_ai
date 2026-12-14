@@ -1141,6 +1141,16 @@ export interface ReadyStatusOut {
   model_adapter: string;
 }
 
+export interface SttHealthOut {
+  backend: string;
+  is_stub: boolean;
+  ready: boolean;
+  model: string;
+  max_audio_bytes: number;
+  max_audio_minutes: number;
+  detail: string;
+}
+
 
 
 
