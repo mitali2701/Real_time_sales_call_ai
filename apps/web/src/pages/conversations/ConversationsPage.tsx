@@ -326,7 +326,11 @@ export function ConversationsPage() {
               analysis, and temporary audio blobs.
             </p>
             <div className="mt-5 flex flex-wrap justify-end gap-2">
-              <Button variant="secondary" onClick={() => setConfirmDelete(null)}>
+              <Button
+                variant="secondary"
+                disabled={deleteMutation.isPending}
+                onClick={() => setConfirmDelete(null)}
+              >
                 Cancel
               </Button>
               <Button
