@@ -6,6 +6,7 @@ import importlib
 import importlib.util
 import io
 import ipaddress
+import math
 import re
 import socket
 import tempfile
@@ -95,11 +96,16 @@ class FasterWhisperTranscriber:
             raise TranscriptionError(
                 "faster-whisper package is not installed in this runtime environment."
             ) from exc
-        model = fw.WhisperModel(
-            model_size,
-            device=self._device,
-            compute_type=self._compute_type,
-        )
+        try:
+            model = fw.WhisperModel(
+                model_size,
+                device=self._device,
+                compute_type=self._compute_type,
+            )
+        except Exception as exc:
+            raise TranscriptionError(
+                f"faster-whisper model load failed ({type(exc).__name__})."
+            ) from exc
         self._models[model_size] = model
         return model
 
@@ -323,9 +329,10 @@ def _safe_float(value: Any, default: float) -> float:
     if value is None:
         return default
     try:
-        return float(value)
+        parsed = float(value)
     except (TypeError, ValueError):
         return default
+    return parsed if math.isfinite(parsed) else default
 
 
 class HttpWhisperTranscriber:
@@ -443,12 +450,15 @@ class HttpWhisperTranscriber:
         raw_segments = payload.get("segments")
         segments: list[TranscribedSegment] = []
         if isinstance(raw_segments, list) and raw_segments:
-            for idx, seg in enumerate(raw_segments):
-                if not isinstance(seg, dict):
-                    continue
+            valid_raw_segs = [
+                seg
+                for seg in raw_segments
+                if isinstance(seg, dict) and str(seg.get("text") or "").strip()
+            ]
+            assigned_word_indices: set[int] = set()
+            last_seg_pos = len(valid_raw_segs) - 1
+            for idx, seg in enumerate(valid_raw_segs):
                 text_val = str(seg.get("text") or "").strip()
-                if not text_val:
-                    continue
                 start_ms = max(0, int(_safe_float(seg.get("start"), 0.0) * 1000))
                 end_ms = max(start_ms, int(_safe_float(seg.get("end"), 0.0) * 1000))
                 raw_words = seg.get("words") or []
@@ -468,11 +478,18 @@ class HttpWhisperTranscriber:
                             )
                         )
                 elif top_level_words:
-                    words = [
-                        w
-                        for w in top_level_words
-                        if w.start_ms >= start_ms and w.start_ms <= end_ms
-                    ]
+                    is_last = idx == last_seg_pos
+                    for w_idx, w in enumerate(top_level_words):
+                        if w_idx in assigned_word_indices:
+                            continue
+                        in_bounds = (
+                            w.start_ms >= start_ms and w.start_ms <= end_ms
+                            if is_last
+                            else w.start_ms >= start_ms and w.start_ms < end_ms
+                        )
+                        if in_bounds:
+                            assigned_word_indices.add(w_idx)
+                            words.append(w)
                 segments.append(
                     TranscribedSegment(
                         segment_index=idx,

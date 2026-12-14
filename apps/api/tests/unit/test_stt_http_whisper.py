@@ -3,17 +3,24 @@
 from __future__ import annotations
 
 import io
+import socket
+import sys
+import types
 import wave
 from typing import Any
+from unittest.mock import MagicMock
 
 import httpx
 import pytest
 from fastapi import FastAPI
 from pydantic import SecretStr
+from pypdf.errors import LimitReachedError
 
 from app.auth.email import EmailDeliveryError, HttpsEmailSender
 from app.config import Settings
 from app.deps import get_app_settings
+from app.knowledge.parsers import DocumentParseError
+from app.knowledge.parsers.pdf import _strip_hidden_pdf_operators
 from app.speech.transcriber import (
     FasterWhisperTranscriber,
     HttpWhisperTranscriber,
@@ -221,13 +228,18 @@ def test_http_whisper_plain_text_null_probability_top_words_redirects_and_25mb_c
             200,
             json={
                 "language": "en",
-                "duration": None,
-                "text": "Hello world",
+                "duration": "nan",
+                "text": "Hello world 4532-0151-1283-0366",
                 "words": [
                     {"word": "Hello", "start": 0.0, "end": 0.5, "probability": None},
-                    {"word": "world", "start": 0.5, "end": 1.0, "probability": "bad"},
+                    {"word": "world", "start": 0.5, "end": 1.0, "probability": "inf"},
+                    # Exact boundary word at 1.0s must belong ONLY to segment 1 (not duplicated!)
+                    {"word": "secret", "start": 1.0, "end": 1.5, "probability": "bad"},
                 ],
-                "segments": [{"start": 0.0, "end": 1.0, "text": "Hello world"}],
+                "segments": [
+                    {"start": 0.0, "end": 1.0, "text": "Hello world"},
+                    {"start": 1.0, "end": 2.0, "text": "secret"},
+                ],
             },
         )
 
@@ -241,9 +253,12 @@ def test_http_whisper_plain_text_null_probability_top_words_redirects_and_25mb_c
             client=c1,
         )
         r1 = t1.transcribe(b"RIFF....WAVE", language="en")
-    assert r1.segments[0].text == "Hello world"
+    assert r1.duration_seconds == 0.0
+    assert len(r1.segments) == 2
     assert [w.word for w in r1.segments[0].words] == ["Hello", "world"]
+    assert [w.word for w in r1.segments[1].words] == ["secret"]
     assert r1.segments[0].words[0].probability == 0.9
+    assert r1.segments[0].words[1].probability == 0.9
     assert b"verbose_json" in seen_bodies[0]
     assert b"timestamp_granularities[]" in seen_bodies[0]
     assert b"audio/wav" in seen_bodies[0]
@@ -332,6 +347,7 @@ def test_speech_health_route_and_http_whisper_pipeline_security(
 
     bad_stt_cfg = Settings(_env_file=None, stt_backend="http_whisper", allow_cloud_inference=False)
     app.state.speech_transcriber = None
+    prev_settings_override = app.dependency_overrides.get(get_app_settings)
     app.dependency_overrides[get_app_settings] = lambda: bad_stt_cfg
     try:
         h_bad = client.get("/api/v1/speech/health")
@@ -345,7 +361,10 @@ def test_speech_health_route_and_http_whisper_pipeline_security(
         )
         assert up_503.status_code == 503, up_503.text
     finally:
-        app.dependency_overrides.pop(get_app_settings, None)
+        if prev_settings_override is not None:
+            app.dependency_overrides[get_app_settings] = prev_settings_override
+        else:
+            app.dependency_overrides.pop(get_app_settings, None)
 
     # 3. Consent (409) and invalid MIME/magic-byte (415) block BEFORE any outbound Whisper call
     outbound_calls = 0
@@ -402,27 +421,25 @@ def test_speech_health_route_and_http_whisper_pipeline_security(
             files={"file": ("clip.wav", _make_valid_wav_bytes(), "audio/wav")},
         )
         assert r_fail.status_code == 202, r_fail.text
-        assert r_fail.json()["job"]["state"] in {"failed", "queued", "dead_letter"}
+        assert r_fail.json()["job"]["state"] == "failed"
         assert "429" in (r_fail.json()["job"]["last_error"] or "")
         assert r_fail.json()["segments"] == []
         assert outbound_calls == 1
 
-        # Successful Whisper response masks card PII and cleans temp audio
+        # Successful Whisper response masks card PII (including contiguous boundary words) & cleans
         def _ok_pii(_req: httpx.Request) -> httpx.Response:
             return httpx.Response(
                 200,
                 json={
                     "language": "en",
-                    "duration": 1.0,
+                    "duration": 2.0,
+                    "words": [
+                        {"word": "Hello", "start": 0.0, "end": 0.5},
+                        {"word": "4532-0151-1283-0366", "start": 1.0, "end": 1.8},
+                    ],
                     "segments": [
-                        {
-                            "start": 0.0,
-                            "end": 1.0,
-                            "text": "My card is 4532-0151-1283-0366 thanks",
-                            "words": [
-                                {"word": "4532-0151-1283-0366", "start": 0.2, "end": 0.8},
-                            ],
-                        }
+                        {"start": 0.0, "end": 1.0, "text": "Hello there"},
+                        {"start": 1.0, "end": 2.0, "text": "My card is 4532-0151-1283-0366 thanks"},
                     ],
                 },
             )
@@ -441,17 +458,27 @@ def test_speech_health_route_and_http_whisper_pipeline_security(
         )
         assert r_ok.status_code == 202, r_ok.text
         segs: list[dict[str, Any]] = r_ok.json()["segments"]
-        assert len(segs) == 1
-        assert "4532" not in segs[0]["text"]
-        assert "[MASKED" in segs[0]["text"] or "****" in segs[0]["text"]
-        assert segs[0]["words"][0]["word"] == "[MASKED]"
+        assert len(segs) == 2
+        # Boundary sensitive token must NOT bleed into segment 0 and MUST be masked in segment 1
+        assert [w["word"] for w in segs[0]["words"]] == ["Hello"]
+        assert "4532" not in segs[1]["text"]
+        assert "[MASKED" in segs[1]["text"] or "****" in segs[1]["text"]
+        assert segs[1]["words"][0]["word"] == "[MASKED]"
+        # Temp audio file object must be deleted when audio_retention_enabled=False
+        remaining_files = [
+            f for f in auth_harness.repo.file_objects.values() if f.org_id == org_id
+        ]
+        # Only the failed-job file may remain; the succeeded upload's file was purged
+        assert len(remaining_files) <= 1
     finally:
         app.state.speech_transcriber = None
 
 
 @pytest.mark.anyio
-async def test_phase6_security_guards_db_echo_and_email_ssrf() -> None:
-    """DB_ECHO is forbidden outside local/test; HttpsEmailSender blocks SSRF and 302 redirects."""
+async def test_phase6_security_guards_db_echo_email_ssrf_pdf_bomb_and_whisper_load(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verifies DB_ECHO block, email SSRF/DNS/302, PDF LimitReachedError, and sanitized Whisper."""
     with pytest.raises(ValueError, match="DB_ECHO"):
         Settings(_env_file=None, app_env="production", db_echo=True)
 
@@ -460,6 +487,9 @@ async def test_phase6_security_guards_db_echo_and_email_ssrf() -> None:
         "https://169.254.169.254/latest/meta-data",
         "https://10.0.0.5/emails",
         "https://user:pass@api.resend.com/emails",
+        "https://2130706433/emails",
+        "https://0x7f000001/emails",
+        "https://127.1/emails",
     ):
         with pytest.raises(EmailDeliveryError):
             HttpsEmailSender(
@@ -483,3 +513,43 @@ async def test_phase6_security_guards_db_echo_and_email_ssrf() -> None:
             subject="Test",
             text_body="Body",
         )
+
+    # DNS rebinding to metadata IP blocked before outbound POST
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda _h, _p: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("169.254.169.254", 443))],
+    )
+    live_sender = HttpsEmailSender(
+        api_url="https://rebinding.example.test/emails",
+        api_key="test-email-key",
+        from_address="noreply@convora.example",
+    )
+    with pytest.raises(EmailDeliveryError, match="private, loopback, or metadata"):
+        await live_sender._post_email(
+            to_email="user@example.com",
+            subject="Test",
+            text_body="Body",
+        )
+
+    # PDF LimitReachedError converts to non-retryable DocumentParseError (never swallowed)
+    bomb_stream = MagicMock()
+    bomb_stream.get_data.side_effect = LimitReachedError("limit reached")
+    bomb_page = MagicMock()
+    bomb_page.get_contents.return_value = bomb_stream
+    with pytest.raises(DocumentParseError, match="decompression"):
+        _strip_hidden_pdf_operators(bomb_page)
+
+    # FasterWhisperTranscriber sanitizes model initialization errors
+    fake_fw = types.ModuleType("faster_whisper")
+
+    def _boom_model(*_a: object, **_kw: object) -> object:
+        raise RuntimeError("/internal/secret/path failed to load")
+
+    fake_fw.WhisperModel = _boom_model  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "faster_whisper", fake_fw)
+    fw = FasterWhisperTranscriber(device="cpu", compute_type="int8")
+    with pytest.raises(TranscriptionError) as fw_exc:
+        fw._get_model("tiny")
+    assert "RuntimeError" in str(fw_exc.value)
+    assert "/internal/secret/path" not in str(fw_exc.value)

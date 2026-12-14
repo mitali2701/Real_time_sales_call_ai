@@ -7,7 +7,7 @@ import re
 from typing import Any
 
 from pypdf import PdfReader
-from pypdf.errors import PdfReadError
+from pypdf.errors import LimitReachedError, PdfReadError, PdfStreamError
 
 from app.knowledge.chunker import DocumentSectionBlock
 from app.knowledge.parsers import DocumentParseError, ParsedDocument
@@ -42,6 +42,12 @@ def _strip_hidden_pdf_operators(page: Any) -> tuple[str, bool]:
                 raw_contents = raw_bytes.decode("latin-1", errors="ignore")
     except DocumentParseError:
         raise
+    except LimitReachedError as exc:
+        raise DocumentParseError(
+            "PDF decompression exceeded safe memory limit (potential decompression bomb)."
+        ) from exc
+    except (PdfReadError, PdfStreamError) as exc:
+        raise DocumentParseError("Malformed or unreadable PDF page stream.") from exc
     except Exception:
         raw_contents = ""
 
@@ -70,7 +76,14 @@ def _strip_hidden_pdf_operators(page: Any) -> tuple[str, bool]:
                 return
         visible_segments.append(text)
 
-    extracted = page.extract_text(visitor_text=_visitor) or ""
+    try:
+        extracted = page.extract_text(visitor_text=_visitor) or ""
+    except LimitReachedError as exc:
+        raise DocumentParseError(
+            "PDF text extraction exceeded safe memory limit (potential decompression bomb)."
+        ) from exc
+    except (PdfReadError, PdfStreamError) as exc:
+        raise DocumentParseError("Malformed or unreadable PDF page content.") from exc
     if hidden_detected or visible_segments:
         candidate = "".join(visible_segments)
     else:
