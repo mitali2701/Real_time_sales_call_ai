@@ -150,6 +150,8 @@ describe("SaaS UI/UX Upgrade, Resilience & Disclosures", () => {
       </ToastProvider>,
     );
 
+    expect(screen.getByRole("region", { name: "Workspace notifications" })).toBeInTheDocument();
+
     await user.click(screen.getByRole("button", { name: "Trigger Toast" }));
     expect(await screen.findByText("Saved item")).toBeInTheDocument();
     expect(screen.getByText("All changes persisted")).toBeInTheDocument();

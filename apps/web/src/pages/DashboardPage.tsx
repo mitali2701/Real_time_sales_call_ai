@@ -19,7 +19,7 @@ export function DashboardPage() {
 
   if (orgsQuery.isLoading) {
     return (
-      <div className="space-y-6" aria-label="Loading workspace">
+      <div className="space-y-6" role="status" aria-label="Loading workspace">
         <KpiSkeletonGrid count={3} />
         <KpiSkeletonGrid count={4} />
       </div>

@@ -274,7 +274,7 @@ export function AssistantPage() {
                   </Button>
                 ) : null}
               </div>
-              <p className="text-[11px] text-slate-500">{provenanceInfo.description}</p>
+              <p className="text-[11px] text-slate-600">{provenanceInfo.description}</p>
             </article>
             );
           })}

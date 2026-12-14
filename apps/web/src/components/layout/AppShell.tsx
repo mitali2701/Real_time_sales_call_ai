@@ -339,7 +339,7 @@ function AppShellContent() {
                   Sign out
                 </Button>
               </div>
-              <div className="flex flex-wrap gap-3 px-2 pt-2 text-[11px] text-slate-500">
+              <div className="flex flex-wrap gap-3 px-2 pt-2 text-[11px] text-slate-600">
                 <Link to="/privacy" className="hover:text-indigo-600 hover:underline">
                   Privacy
                 </Link>

@@ -447,9 +447,7 @@ export function ConversationDetailPage() {
             activeContextRef.current.conversationId === captureConversationId
           ) {
             setBannerError(
-              err instanceof ApiError
-                ? err.detail
-                : `Chunk #${idx + 1} upload failed after retries.`,
+              err instanceof ApiError ? err : `Chunk #${idx + 1} upload failed after retries.`,
             );
           }
           return;
@@ -481,9 +479,7 @@ export function ConversationDetailPage() {
       await checkLiveCaptureGate(startConversationId);
     } catch (err) {
       if (isStillActiveContext()) {
-        setBannerError(
-          err instanceof ApiError ? err.detail : "Consent gate blocked live recording.",
-        );
+        setBannerError(err instanceof ApiError ? err : "Consent gate blocked live recording.");
       }
       return;
     }
