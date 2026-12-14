@@ -250,7 +250,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 total_timeout_seconds=total_to,
             )
             if primary_status.healthy:
-                model_adapter_state = "ollama_primary"
+                model_adapter_state = f"{adapter.provider_name}_primary"
             else:
                 secondary_status = await adapter.health_check(
                     model=app_settings.llm_secondary_model,
@@ -259,7 +259,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     total_timeout_seconds=total_to,
                 )
                 if secondary_status.healthy:
-                    model_adapter_state = "ollama_secondary"
+                    model_adapter_state = f"{adapter.provider_name}_secondary"
         except (LLMUnsafeUrlError, Exception):
             model_adapter_state = "deterministic_fallback"
 

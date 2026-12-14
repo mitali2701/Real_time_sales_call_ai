@@ -17,6 +17,10 @@ function describeAiMode(modelAdapter: string): string {
       return "AI mode: Primary local/tunneled model active";
     case "ollama_secondary":
       return "AI mode: Secondary fallback model active";
+    case "openai_compatible_primary":
+      return "AI mode: Cloud OpenAI-compatible model active";
+    case "openai_compatible_secondary":
+      return "AI mode: Cloud secondary fallback model active";
     case "deterministic_fallback":
       return "AI mode: Deterministic rule-based fallback active (Ollama offline)";
     case "not_configured":
@@ -73,6 +77,7 @@ export function DemoStatusBanner({
     effectiveStatus !== null &&
     (effectiveStatus.model_adapter === "deterministic_fallback" ||
       effectiveStatus.model_adapter === "ollama_secondary" ||
+      effectiveStatus.model_adapter === "openai_compatible_secondary" ||
       effectiveStatus.status !== "ready");
 
   if (!demoMode && !isFallbackOrDegraded) {
