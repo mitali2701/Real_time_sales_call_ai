@@ -84,6 +84,7 @@ import type {
   RegisterIn,
   ReadyStatusOut,
   SessionOut,
+  SttHealthOut,
   WorkflowExecutionOut,
   WorkflowIn,
   WorkflowOut,
@@ -783,6 +784,14 @@ export async function getReadyStatus(signal?: AbortSignal): Promise<ReadyStatusO
       database: typeof parsed.database === "string" ? parsed.database : "unknown",
       model_adapter: parsed.model_adapter,
     };
+  } catch {
+    return null;
+  }
+}
+
+export async function getSpeechHealth(): Promise<SttHealthOut | null> {
+  try {
+    return await apiRequest<SttHealthOut>("/speech/health", { method: "GET" });
   } catch {
     return null;
   }

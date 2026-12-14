@@ -83,7 +83,13 @@ class Settings(BaseSettings):
     audio_temp_ttl_seconds: int = 3600
     whisper_model_size: str = "small"
     whisper_fallback_model_size: str = "tiny"
+    whisper_device: str = "cpu"
+    whisper_compute_type: str = "int8"
     stt_backend: str = "auto"
+    stt_api_url: str = ""
+    stt_api_key: SecretStr | None = None
+    stt_api_model: str = "whisper-large-v3-turbo"
+    stt_timeout_seconds: float = 60.0
     speech_process_inline: bool = True
     ffmpeg_timeout_seconds: float = 30.0
     ollama_base_url: str = "http://127.0.0.1:11434"
