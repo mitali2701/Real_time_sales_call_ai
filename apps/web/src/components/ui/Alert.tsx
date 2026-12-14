@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { ApiError } from "../../api/client";
+import { formatFriendlyError, formatRetryAfterText } from "../../lib/aiErrors";
 
 type AlertVariant = "error" | "success" | "info" | "warning";
 
@@ -22,38 +23,39 @@ export function Alert({ variant = "info", title, children, error, onRetry }: Ale
   let resolvedVariant = variant;
   let resolvedTitle = title;
   let detailNode: ReactNode = children;
+  let guidance: string | undefined;
   let requestId: string | undefined;
   let retryAfter: string | null | undefined;
 
   if (error) {
     resolvedVariant = "error";
+    const friendly = formatFriendlyError(error);
     if (error instanceof ApiError) {
-      resolvedTitle = resolvedTitle ?? error.title;
-      detailNode = detailNode ?? error.detail;
-      requestId = error.requestId;
-      retryAfter = error.retryAfter;
-    } else if (error instanceof Error) {
-      resolvedTitle = resolvedTitle ?? "Something went wrong";
-      detailNode = detailNode ?? error.message;
-    } else if (typeof error === "string") {
-      resolvedTitle = resolvedTitle ?? "Something went wrong";
-      detailNode = detailNode ?? error;
+      resolvedTitle = resolvedTitle ?? friendly.title;
+      detailNode = detailNode ?? friendly.detail;
+      guidance = friendly.guidance;
+      requestId = friendly.requestId;
+      retryAfter = friendly.retryAfter;
     } else {
-      resolvedTitle = resolvedTitle ?? "Something went wrong";
-      detailNode = detailNode ?? String(error);
+      resolvedTitle = resolvedTitle ?? friendly.title;
+      detailNode = detailNode ?? friendly.detail;
+      guidance = friendly.guidance;
     }
   }
+
+  const formattedRetryAfter = formatRetryAfterText(retryAfter);
 
   return (
     <div
       role={resolvedVariant === "error" ? "alert" : "status"}
-      className={`rounded-lg border px-4 py-3 text-sm ${VARIANT_CLASSES[resolvedVariant]}`}
+      className={`rounded-xl border px-4 py-3 text-sm shadow-2xs ${VARIANT_CLASSES[resolvedVariant]}`}
     >
       {resolvedTitle ? <p className="font-semibold">{resolvedTitle}</p> : null}
       {detailNode ? <div className="mt-0.5 leading-relaxed">{detailNode}</div> : null}
-      {retryAfter ? (
+      {guidance ? <p className="mt-1 text-xs leading-relaxed opacity-90">{guidance}</p> : null}
+      {formattedRetryAfter ? (
         <p className="mt-1 text-xs opacity-85">
-          Please wait {/^\d+$/.test(retryAfter.trim()) ? `${retryAfter.trim()} seconds` : retryAfter} before retrying.
+          Please wait {formattedRetryAfter} before retrying.
         </p>
       ) : null}
       {requestId || onRetry ? (
@@ -67,7 +69,7 @@ export function Alert({ variant = "info", title, children, error, onRetry }: Ale
             <button
               type="button"
               onClick={onRetry}
-              className="rounded border border-current/30 bg-white/60 px-2.5 py-1 text-xs font-semibold hover:bg-white"
+              className="rounded-md border border-current/30 bg-white/70 px-2.5 py-1 text-xs font-semibold transition hover:bg-white"
             >
               Retry
             </button>

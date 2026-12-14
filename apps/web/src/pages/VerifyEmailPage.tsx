@@ -85,6 +85,10 @@ export function VerifyEmailPage() {
             <p className="text-xs font-medium text-slate-700">
               Need a new verification link?
             </p>
+            <p className="text-xs text-slate-600">
+              Note: During Free Public Beta, Resend sandbox mode restricts outbound delivery to
+              permitted test addresses.
+            </p>
             {resendError ? <Alert error={resendError} /> : null}
             {resendMessage ? (
               <Alert variant="success" title="Verification link requested">

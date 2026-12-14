@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Copy, PlusCircle, RefreshCw, Sparkles } from "lucide-react";
+import { Check, Copy, PlusCircle, Sparkles } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ApiError } from "../../api/client";
@@ -15,7 +15,9 @@ import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
 import { LoadingState } from "../../components/ui/LoadingState";
+import { useToast } from "../../components/ui/toast-context";
 import { useAuth } from "../../features/auth/auth-context";
+import { describeProvenanceTier } from "../../lib/aiErrors";
 import { hasPermission } from "../../lib/permissions";
 
 interface SalesCopilotPanelProps {
@@ -30,6 +32,7 @@ export function SalesCopilotPanel({
   hasContext = true,
 }: SalesCopilotPanelProps) {
   const { user } = useAuth();
+  const toast = useToast();
   const orgId = user?.active_org_id ?? null;
   const canCreateLead = hasPermission(user?.role, "crm:write");
   const queryClient = useQueryClient();
@@ -122,6 +125,7 @@ export function SalesCopilotPanel({
       setLeadError(null);
       setCreatedLead(lead);
       setConfirmOpen(false);
+      toast.success("CRM Lead created", lead.title);
       void queryClient.invalidateQueries({ queryKey: ["crm", orgId] });
     },
     onError: (err) => {
@@ -152,21 +156,12 @@ export function SalesCopilotPanel({
   }
 
   if (suggestionsQuery.error) {
-    const err = suggestionsQuery.error;
-    const msg = err instanceof ApiError ? err.detail || err.message : "Copilot unavailable.";
-    const reqId = err instanceof ApiError ? err.requestId : undefined;
     return (
-      <Alert variant="error" title="Sales Copilot error">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <p>{msg}</p>
-            {reqId && <p className="mt-1 text-xs opacity-75">Request ID: {reqId}</p>}
-          </div>
-          <Button variant="secondary" onClick={() => void suggestionsQuery.refetch()}>
-            <RefreshCw className="mr-1.5 h-3.5 w-3.5" /> Retry
-          </Button>
-        </div>
-      </Alert>
+      <Alert
+        title="Sales Copilot error"
+        error={suggestionsQuery.error}
+        onRetry={() => void suggestionsQuery.refetch()}
+      />
     );
   }
 
@@ -176,6 +171,7 @@ export function SalesCopilotPanel({
   }
 
   const { suggestions, lead_draft: draft, provenance } = data;
+  const provenanceInfo = describeProvenanceTier(provenance.tier, provenance.model);
   const hasAnySuggestion =
     Boolean(suggestions.ai_reply.trim()) ||
     suggestions.next_questions.length > 0 ||
@@ -185,13 +181,15 @@ export function SalesCopilotPanel({
   return (
     <section
       aria-label="Sales Copilot"
-      className="space-y-4 rounded-xl border border-indigo-200 bg-white p-5"
+      className="space-y-4 rounded-xl border border-indigo-200 bg-white p-5 shadow-xs"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Sparkles className="h-4 w-4 text-indigo-600" />
           <h2 className="text-base font-semibold text-slate-900">Sales Copilot</h2>
-          <Badge tone="brand">{provenance.tier}</Badge>
+          <Badge tone={provenanceInfo.tone}>
+            {provenanceInfo.label} · {provenance.tier}
+          </Badge>
           <span className="text-xs text-slate-500">{provenance.model}</span>
         </div>
         {canCreateLead && !createdLead && (
@@ -339,6 +337,7 @@ export function SalesCopilotPanel({
                         .writeText(suggestions.ai_reply)
                         .then(() => {
                           setCopiedReply(true);
+                          toast.info("Suggested reply copied");
                           if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
                           copyTimerRef.current = setTimeout(() => {
                             setCopiedReply(false);

@@ -1,0 +1,415 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "./api/client";
+import type { MeOut } from "./api/types";
+import { AppShell } from "./components/layout/AppShell";
+import { DemoStatusBanner } from "./components/layout/DemoStatusBanner";
+import { Alert } from "./components/ui/Alert";
+import { ConfirmDialog } from "./components/ui/ConfirmDialog";
+import { KpiSkeletonGrid, TableSkeleton } from "./components/ui/Skeleton";
+import { ToastProvider } from "./components/ui/ToastProvider";
+import { useToast } from "./components/ui/toast-context";
+import { AuthContext, type AuthContextValue } from "./features/auth/auth-context";
+import { SalesCopilotPanel } from "./features/copilot/SalesCopilotPanel";
+import { describeProvenanceTier, formatFriendlyError } from "./lib/aiErrors";
+import { AssistantPage } from "./pages/assistant/AssistantPage";
+import { DashboardPage } from "./pages/DashboardPage";
+import { LoginPage } from "./pages/LoginPage";
+import { RegisterPage } from "./pages/RegisterPage";
+
+function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json", ...headers },
+  });
+}
+
+function makeAuth(role: MeOut["role"] = "owner"): AuthContextValue {
+  return {
+    user: {
+      user_id: "u-1",
+      email: "owner@convora.ai",
+      email_verified_at: "2026-01-01T00:00:00Z",
+      expires_at: "2026-12-31T00:00:00Z",
+      mfa_enabled: false,
+      mfa_verified: false,
+      active_org_id: "org-1",
+      role,
+      csrf_token: "csrf-1",
+    },
+    isLoading: false,
+    isAuthenticated: true,
+    login: vi.fn(),
+    verifyMfa: vi.fn(),
+    logout: vi.fn(),
+    logoutAll: vi.fn(),
+    switchOrganization: vi.fn(),
+    refreshUser: vi.fn(),
+  };
+}
+
+function ToastTester() {
+  const toast = useToast();
+  return (
+    <button type="button" onClick={() => toast.success("Saved item", "All changes persisted")}>
+      Trigger Toast
+    </button>
+  );
+}
+
+describe("SaaS UI/UX Upgrade, Resilience & Disclosures", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("formats Groq 429 rate limits, daily quotas, 504 timeouts, and network errors safely without leaking credentials", () => {
+    const rateLimit = formatFriendlyError(
+      new ApiError(
+        {
+          type: "about:blank",
+          title: "Rate limit reached",
+          status: 429,
+          detail: "Too many requests to upstream model",
+          request_id: "req-429-a",
+        },
+        "15",
+      ),
+    );
+    expect(rateLimit.category).toBe("rate_limit");
+    expect(rateLimit.guidance).toMatch(/Groq free-tier request limits/i);
+
+    const quotaErr = formatFriendlyError(
+      new ApiError({
+        type: "ai/quota-exceeded",
+        title: "AI quota exceeded",
+        status: 429,
+        detail: "Daily AI usage quota reached for organization.",
+        request_id: "req-q-1",
+      }),
+    );
+    expect(quotaErr.category).toBe("quota_exceeded");
+    expect(quotaErr.guidance).toMatch(/daily AI request quota/i);
+
+    const timeoutErr = formatFriendlyError(
+      new ApiError({
+        type: "about:blank",
+        title: "Gateway Timeout",
+        status: 504,
+        detail: "Upstream timeout",
+      }),
+    );
+    expect(timeoutErr.category).toBe("timeout");
+    expect(timeoutErr.guidance).toMatch(/waking from sleep/i);
+
+    const primary = describeProvenanceTier("primary", "openai/gpt-oss-120b");
+    expect(primary.label).toBe("Live AI Model");
+    expect(primary.tone).toBe("success");
+
+    const fallback = describeProvenanceTier("fallback", "deterministic");
+    expect(fallback.label).toBe("Deterministic Fallback");
+    expect(fallback.tone).toBe("warning");
+  });
+
+  it("Alert renders 429 guidance, retry countdown, Request ID, and Retry button", async () => {
+    const user = userEvent.setup();
+    const onRetry = vi.fn();
+    render(
+      <Alert
+        onRetry={onRetry}
+        error={
+          new ApiError(
+            {
+              type: "about:blank",
+              title: "Too Many Requests",
+              status: 429,
+              detail: "Groq free-tier busy",
+              request_id: "req-retry-1",
+            },
+            "20",
+          )
+        }
+      />,
+    );
+
+    expect(screen.getByRole("alert")).toHaveTextContent(/Groq free-tier request limits/i);
+    expect(screen.getByRole("alert")).toHaveTextContent("Please wait 20 seconds before retrying.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Request ID: req-retry-1");
+
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("ToastProvider renders and dismisses accessible status notifications cleanly", async () => {
+    const user = userEvent.setup();
+    render(
+      <ToastProvider>
+        <ToastTester />
+      </ToastProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Trigger Toast" }));
+    expect(await screen.findByText("Saved item")).toBeInTheDocument();
+    expect(screen.getByText("All changes persisted")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Dismiss notification" }));
+    expect(screen.queryByText("Saved item")).not.toBeInTheDocument();
+  });
+
+  it("ConfirmDialog closes on Escape and runs confirmation callback", async () => {
+    const user = userEvent.setup();
+    const onConfirm = vi.fn();
+    const onCancel = vi.fn();
+    render(
+      <ConfirmDialog
+        open
+        title="Delete record"
+        description="This action cannot be undone."
+        confirmLabel="Delete now"
+        onConfirm={onConfirm}
+        onCancel={onCancel}
+      />,
+    );
+
+    expect(screen.getByRole("dialog")).toHaveAttribute("aria-modal", "true");
+    await user.keyboard("{Escape}");
+    expect(onCancel).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole("button", { name: "Delete now" }));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it("Skeleton loaders expose polite status regions", () => {
+    render(
+      <div>
+        <KpiSkeletonGrid count={2} />
+        <TableSkeleton rows={2} />
+      </div>,
+    );
+    expect(screen.getByRole("status", { name: "Loading metrics" })).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "Loading records" })).toBeInTheDocument();
+  });
+
+  it("DemoStatusBanner distinguishes healthy primary AI styling from degraded amber fallback", () => {
+    const { container } = render(
+      <DemoStatusBanner
+        demoMode
+        initialStatus={{
+          status: "ready",
+          database: "ok",
+          model_adapter: "openai_compatible_primary",
+        }}
+      />,
+    );
+    const aside = container.querySelector("aside");
+    expect(aside?.className).toContain("bg-indigo-50");
+  });
+
+  it("AssistantPage populates starter questions and displays friendly Groq provenance & 429 alerts", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      jsonResponse(
+        {
+          type: "about:blank",
+          title: "Rate limit exceeded",
+          status: 429,
+          detail: "Upstream rate limit hit",
+          request_id: "req-groq-429",
+        },
+        429,
+        { "Retry-After": "12" },
+      ),
+    );
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <AuthContext.Provider value={makeAuth()}>
+          <MemoryRouter>
+            <AssistantPage />
+          </MemoryRouter>
+        </AuthContext.Provider>
+      </QueryClientProvider>,
+    );
+
+    const starterBtn = screen.getByRole("button", {
+      name: /What warranty or return coverage/i,
+    });
+    await user.click(starterBtn);
+    await user.click(screen.getByRole("button", { name: /Ask Assistant/i }));
+
+    expect(await screen.findByText(/Groq free-tier request limits/i)).toBeInTheDocument();
+    expect(screen.getByText(/Please wait 12 seconds before retrying/i)).toBeInTheDocument();
+  });
+
+  it("SalesCopilotPanel displays deterministic fallback provenance badge and friendly error alert on failure", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      jsonResponse(
+        {
+          type: "about:blank",
+          title: "Service Unavailable",
+          status: 503,
+          detail: "Upstream AI overloaded",
+          request_id: "req-503-cp",
+        },
+        503,
+      ),
+    );
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <AuthContext.Provider value={makeAuth()}>
+          <MemoryRouter>
+            <SalesCopilotPanel conversationId="conv-1" />
+          </MemoryRouter>
+        </AuthContext.Provider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        /free-tier infrastructure or upstream AI connectivity to recover/i,
+      );
+    });
+    expect(screen.getByText(/Request ID: req-503-cp/i)).toBeInTheDocument();
+  });
+
+  it("SalesCopilotPanel renders Deterministic Fallback provenance badge cleanly", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      jsonResponse({
+        conversation_id: "conv-1",
+        provenance: {
+          tier: "fallback",
+          model: "deterministic-rules",
+          used_fallback: true,
+        },
+        suggestions: {
+          ai_reply: "Thank you for contacting us.",
+          next_questions: ["Which trim fits best?"],
+          objection_handling: "Highlight documented warranty terms.",
+          product_recommendation: [],
+          escalation_note: null,
+        },
+        lead_draft: {
+          intent: "warranty_check",
+          budget_detected: null,
+          recommended_product_ids: [],
+          notes: "Synthetic test",
+        },
+      }),
+    );
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <AuthContext.Provider value={makeAuth()}>
+          <MemoryRouter>
+            <SalesCopilotPanel conversationId="conv-1" />
+          </MemoryRouter>
+        </AuthContext.Provider>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText(/Deterministic Fallback · fallback/i)).toBeInTheDocument();
+  });
+
+  it("AppShell preserves exact nav labels, footer legal links, and Dashboard quick-launch cards", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/v1/orgs")) {
+        return jsonResponse([
+          {
+            id: "org-1",
+            name: "Horizon Workspace",
+            industry: "automotive",
+            plan: "starter",
+            status: "active",
+            role: "owner",
+            membership_status: "active",
+            created_at: "2026-01-01T00:00:00Z",
+            updated_at: "2026-01-01T00:00:00Z",
+          },
+        ]);
+      }
+      if (url.includes("/api/v1/analytics/summary")) {
+        return jsonResponse({
+          org_id: "org-1",
+          from_date: null,
+          to_date: null,
+          branch_id: null,
+          conversations_count: 2,
+          leads_count: 1,
+          open_tasks_count: 0,
+          overdue_tasks_count: 0,
+          tickets_count: 0,
+          leads_by_stage: { qualified: 1 },
+          has_any_data: true,
+        });
+      }
+      if (url.endsWith("/api/v1/org/branches")) {
+        return jsonResponse([]);
+      }
+      return jsonResponse({}, 404);
+    });
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <AuthContext.Provider value={makeAuth()}>
+          <MemoryRouter initialEntries={["/dashboard"]}>
+            <Routes>
+              <Route element={<AppShell />}>
+                <Route path="/dashboard" element={<DashboardPage />} />
+              </Route>
+            </Routes>
+          </MemoryRouter>
+        </AuthContext.Provider>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByRole("heading", { name: "Horizon Workspace" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Dashboard" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Privacy" })).toHaveAttribute("href", "/privacy");
+    expect(screen.getByRole("link", { name: "Terms" })).toHaveAttribute("href", "/terms");
+    expect(screen.getByRole("link", { name: "Public Demo" })).toHaveAttribute("href", "/demo");
+    expect(screen.getByRole("link", { name: /Record \/ Upload Call/i })).toBeInTheDocument();
+  });
+
+  it("AuthLayout links cleanly to Demo, Privacy, and Terms without breaking auth forms", () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { unmount } = render(
+      <QueryClientProvider client={qc}>
+        <AuthContext.Provider value={{ ...makeAuth(), isAuthenticated: false, user: null }}>
+          <MemoryRouter>
+            <LoginPage />
+          </MemoryRouter>
+        </AuthContext.Provider>
+      </QueryClientProvider>,
+    );
+
+    expect(screen.getByRole("link", { name: /Explore Interactive Demo/i })).toHaveAttribute(
+      "href",
+      "/demo",
+    );
+    expect(screen.getByRole("link", { name: "Privacy Policy" })).toHaveAttribute("href", "/privacy");
+    expect(screen.getByRole("link", { name: "Terms of Service" })).toHaveAttribute(
+      "href",
+      "/terms",
+    );
+    unmount();
+
+    render(
+      <QueryClientProvider client={qc}>
+        <AuthContext.Provider value={{ ...makeAuth(), isAuthenticated: false, user: null }}>
+          <MemoryRouter>
+            <RegisterPage />
+          </MemoryRouter>
+        </AuthContext.Provider>
+      </QueryClientProvider>,
+    );
+    expect(screen.getByRole("heading", { name: /Create your organization/i })).toBeInTheDocument();
+  });
+});

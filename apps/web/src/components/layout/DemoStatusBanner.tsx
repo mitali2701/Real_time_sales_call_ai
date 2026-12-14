@@ -88,11 +88,21 @@ export function DemoStatusBanner({
     ? describeAiMode(effectiveStatus.model_adapter)
     : "AI mode: Waking free-tier backend";
 
+  const isHealthyPrimary =
+    effectiveStatus !== null &&
+    effectiveStatus.status === "ready" &&
+    !isFallbackOrDegraded;
+
+  const bannerClasses = isHealthyPrimary
+    ? "border-b border-indigo-200 bg-indigo-50/90 px-4 py-2 text-xs text-indigo-950"
+    : "border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-950";
+
+  const pillClasses = isHealthyPrimary
+    ? "rounded bg-indigo-100 px-2 py-0.5 font-mono text-[11px] text-indigo-900"
+    : "rounded bg-amber-100 px-2 py-0.5 font-mono text-[11px] text-amber-900";
+
   return (
-    <aside
-      aria-label="Environment status notice"
-      className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-950"
-    >
+    <aside aria-label="Environment status notice" className={bannerClasses}>
       <div
         role="status"
         aria-live="polite"
@@ -108,7 +118,7 @@ export function DemoStatusBanner({
           <span>{aiLabel}.</span>
         </div>
         {effectiveStatus ? (
-          <span className="rounded bg-amber-100 px-2 py-0.5 font-mono text-[11px] text-amber-900">
+          <span className={pillClasses}>
             /ready: {effectiveStatus.status} · db: {effectiveStatus.database}
           </span>
         ) : null}

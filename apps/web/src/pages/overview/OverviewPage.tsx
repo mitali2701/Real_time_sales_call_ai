@@ -197,15 +197,45 @@ export function OverviewPage() {
           }
         />
       ) : stageEntries.length > 0 ? (
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <h2 className="mb-3 text-sm font-semibold text-slate-900">Leads by Stage</h2>
-          <div className="flex flex-wrap gap-2">
+        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-slate-900">Leads by Stage</h2>
+            <Link
+              to="/analytics"
+              className="text-xs font-semibold text-indigo-600 hover:underline"
+            >
+              Open full analytics
+            </Link>
+          </div>
+          <div className="mb-4 flex flex-wrap gap-2">
             {stageEntries.map(([stage, count]) => (
               <Badge key={stage} tone="brand">
                 {stage}: {count}
               </Badge>
             ))}
           </div>
+          <ul className="space-y-2">
+            {stageEntries.map(([stage, count]) => {
+              const maxStageCount = Math.max(1, ...stageEntries.map(([, c]) => c));
+              const pct = Math.max(4, Math.min(100, Math.round((count / maxStageCount) * 100)));
+              return (
+                <li key={stage} className="flex items-center gap-3 text-xs">
+                  <span className="w-24 truncate font-medium capitalize text-slate-700">
+                    {stage}
+                  </span>
+                  <svg
+                    viewBox="0 0 100 8"
+                    preserveAspectRatio="none"
+                    aria-hidden="true"
+                    className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100"
+                  >
+                    <rect x="0" y="0" width={pct} height="8" rx="4" className="fill-indigo-600" />
+                  </svg>
+                  <span className="w-8 text-right font-semibold text-slate-900">{count}</span>
+                </li>
+              );
+            })}
+          </ul>
         </div>
       ) : null}
     </div>

@@ -1,5 +1,26 @@
 import { useQuery } from "@tanstack/react-query";
-import { Building2, ChevronDown, LogOut, Menu, Plus, ShieldCheck, Users, X } from "lucide-react";
+import {
+  BarChart3,
+  BookOpen,
+  Bot,
+  Briefcase,
+  Building2,
+  ChevronDown,
+  FileClock,
+  LayoutDashboard,
+  LifeBuoy,
+  Lock,
+  LogOut,
+  Menu,
+  Mic,
+  Package,
+  Plus,
+  ShieldCheck,
+  Sparkles,
+  Users,
+  Workflow,
+  X,
+} from "lucide-react";
 import { useState } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
 import { listUserOrganizations } from "../../api/endpoints";
@@ -8,17 +29,21 @@ import { hasPermission } from "../../lib/permissions";
 import { Alert } from "../ui/Alert";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
+import { ToastProvider } from "../ui/ToastProvider";
+import { useToast } from "../ui/toast-context";
 
 interface NavItem {
   to: string;
   label: string;
+  icon: typeof LayoutDashboard;
   visible: boolean;
 }
 
 const UPCOMING_MODULES = ["Cloud Dialer & SIP", "Email & Calendar Sync"] as const;
 
-export function AppShell() {
+function AppShellContent() {
   const { user, logout, logoutAll, switchOrganization } = useAuth();
+  const toast = useToast();
   const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [switchingOrgId, setSwitchingOrgId] = useState<string | null>(null);
@@ -35,68 +60,80 @@ export function AppShell() {
   const currentOrg = activeOrgs.find((o) => o.id === user?.active_org_id) ?? null;
 
   const navItems: NavItem[] = [
-    { to: "/dashboard", label: "Dashboard", visible: true },
+    { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard, visible: true },
     {
       to: "/settings/team",
       label: "Team & Invitations",
+      icon: Users,
       visible: hasPermission(user?.role, "users:read"),
     },
     {
       to: "/onboarding",
       label: "Onboarding Wizard",
+      icon: Sparkles,
       visible: hasPermission(user?.role, "org:read"),
     },
     {
       to: "/settings/org",
       label: "Organization",
+      icon: Building2,
       visible: hasPermission(user?.role, "org:read"),
     },
     {
       to: "/products",
       label: "Products & Offers",
+      icon: Package,
       visible: hasPermission(user?.role, "catalog:read"),
     },
     {
       to: "/knowledge",
       label: "Knowledge Base",
+      icon: BookOpen,
       visible: hasPermission(user?.role, "kb:read"),
     },
     {
       to: "/conversations",
       label: "Conversations",
+      icon: Mic,
       visible: hasPermission(user?.role, "conv:read"),
     },
     {
       to: "/crm",
       label: "CRM & Leads",
+      icon: Briefcase,
       visible: hasPermission(user?.role, "crm:read"),
     },
     {
       to: "/tickets",
       label: "Support Tickets",
+      icon: LifeBuoy,
       visible: hasPermission(user?.role, "support:read"),
     },
     {
       to: "/assistant",
       label: "AI Assistant",
+      icon: Bot,
       visible: hasPermission(user?.role, "assistant:use"),
     },
     {
       to: "/analytics",
       label: "Analytics",
+      icon: BarChart3,
       visible: hasPermission(user?.role, "analytics:read"),
     },
     {
       to: "/workflows",
       label: "Automation",
+      icon: Workflow,
       visible: hasPermission(user?.role, "wf:read"),
     },
     {
       to: "/settings/audit",
       label: "Audit Logs",
+      icon: FileClock,
       visible: hasPermission(user?.role, "audit:read"),
     },
-    { to: "/settings/security", label: "Security & MFA", visible: true },
+    { to: "/settings/security", label: "Security & MFA", icon: Lock, visible: true },
   ];
 
   async function handleSwitchOrg(orgId: string) {
@@ -107,6 +144,8 @@ export function AppShell() {
     setSwitchingOrgId(orgId);
     try {
       await switchOrganization(orgId);
+      const nextOrg = activeOrgs.find((o) => o.id === orgId);
+      toast.success("Workspace switched", nextOrg ? `Active org: ${nextOrg.name}` : undefined);
       navigate("/dashboard");
     } catch (err) {
       setSwitchError(err);
@@ -237,20 +276,24 @@ export function AppShell() {
             mobileMenuOpen ? "block" : "hidden"
           } w-full shrink-0 lg:block lg:w-64`}
         >
-          <div className="space-y-6 rounded-xl border border-slate-200 bg-white p-4">
+          <div className="space-y-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
             <nav aria-label="Primary navigation" className="space-y-1">
               {navItems
                 .filter((item) => item.visible)
-                .map((item) => (
-                  <NavLink
-                    key={item.to}
-                    to={item.to}
-                    className={navLinkClass}
-                    onClick={() => setMobileMenuOpen(false)}
-                  >
-                    <span>{item.label}</span>
-                  </NavLink>
-                ))}
+                .map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <NavLink
+                      key={item.to}
+                      to={item.to}
+                      className={navLinkClass}
+                      onClick={() => setMobileMenuOpen(false)}
+                    >
+                      <Icon className="h-4 w-4 shrink-0 opacity-80" aria-hidden="true" />
+                      <span>{item.label}</span>
+                    </NavLink>
+                  );
+                })}
             </nav>
 
             <div className="border-t border-slate-200 pt-4">
@@ -296,6 +339,17 @@ export function AppShell() {
                   Sign out
                 </Button>
               </div>
+              <div className="flex flex-wrap gap-3 px-2 pt-2 text-[11px] text-slate-500">
+                <Link to="/privacy" className="hover:text-indigo-600 hover:underline">
+                  Privacy
+                </Link>
+                <Link to="/terms" className="hover:text-indigo-600 hover:underline">
+                  Terms
+                </Link>
+                <Link to="/demo" className="hover:text-indigo-600 hover:underline">
+                  Public Demo
+                </Link>
+              </div>
             </div>
           </div>
         </aside>
@@ -310,5 +364,13 @@ export function AppShell() {
         </main>
       </div>
     </div>
+  );
+}
+
+export function AppShell() {
+  return (
+    <ToastProvider>
+      <AppShellContent />
+    </ToastProvider>
   );
 }

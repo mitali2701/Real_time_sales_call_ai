@@ -8,8 +8,16 @@ import { Alert } from "../../components/ui/Alert";
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/LoadingState";
+import { useToast } from "../../components/ui/toast-context";
 import { useAuth } from "../../features/auth/auth-context";
+import { describeProvenanceTier } from "../../lib/aiErrors";
 import { hasPermission } from "../../lib/permissions";
+
+const STARTER_QUESTIONS = [
+  "What warranty or return coverage applies to our products?",
+  "What is our standard onboarding timeline?",
+  "How should pricing exceptions be handled?",
+] as const;
 
 interface ConversationTurn {
   id: string;
@@ -20,6 +28,7 @@ interface ConversationTurn {
 
 export function AssistantPage() {
   const { user } = useAuth();
+  const toast = useToast();
   const orgId = user?.active_org_id ?? null;
   const canCreateTicket = hasPermission(user?.role, "support:write");
 
@@ -77,6 +86,7 @@ export function AssistantPage() {
     onSuccess: (ticket, turn) => {
       setBannerError(null);
       setEscalatingTurnId(null);
+      toast.success("Escalation ticket draft created", `Status: ${ticket.status}`);
       setTurns((prev) =>
         prev.map((t) => (t.id === turn.id ? { ...t, escalatedTicket: ticket } : t)),
       );
@@ -165,31 +175,51 @@ export function AssistantPage() {
         <EmptyState
           title="No assistant queries yet"
           description="Submit a customer question above to inspect citations, relevance gating, and escalation drafts."
+          action={
+            <div className="flex flex-wrap justify-center gap-2">
+              {STARTER_QUESTIONS.map((sample) => (
+                <button
+                  key={sample}
+                  type="button"
+                  onClick={() => setQuestion(sample)}
+                  className="rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-medium text-indigo-800 hover:bg-indigo-100"
+                >
+                  {sample}
+                </button>
+              ))}
+            </div>
+          }
         />
       ) : (
         <div className="space-y-4">
-          {turns.map((turn) => (
-            <article
-              key={turn.id}
-              className="space-y-3 rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
-                <p className="text-sm font-semibold text-slate-900">Q: {turn.question}</p>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge tone={turn.response.refused ? "warning" : "success"}>
-                    {turn.response.refused ? "Refused / Escalate" : "Grounded"}
-                  </Badge>
-                  <Badge tone="neutral">
-                    Tier: {turn.response.provenance.tier} ({Math.round(turn.response.confidence * 100)}%)
-                  </Badge>
-                  {turn.response.injection_flagged ? (
-                    <Badge tone="warning">
-                      <ShieldAlert className="mr-1 inline h-3 w-3" />
-                      Injection Guard Active
+          {turns.map((turn) => {
+            const provenanceInfo = describeProvenanceTier(
+              turn.response.provenance.tier,
+              turn.response.provenance.model,
+            );
+            return (
+              <article
+                key={turn.id}
+                className="space-y-3 rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                  <p className="text-sm font-semibold text-slate-900">Q: {turn.question}</p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge tone={turn.response.refused ? "warning" : "success"}>
+                      {turn.response.refused ? "Refused / Escalate" : "Grounded"}
                     </Badge>
-                  ) : null}
+                    <Badge tone={provenanceInfo.tone}>
+                      {provenanceInfo.label} · {turn.response.provenance.tier} (
+                      {Math.round(turn.response.confidence * 100)}%)
+                    </Badge>
+                    {turn.response.injection_flagged ? (
+                      <Badge tone="warning">
+                        <ShieldAlert className="mr-1 inline h-3 w-3" />
+                        Injection Guard Active
+                      </Badge>
+                    ) : null}
+                  </div>
                 </div>
-              </div>
 
               <div className="rounded-lg bg-slate-50 p-3 text-sm whitespace-pre-wrap text-slate-800">
                 {turn.response.text}
@@ -244,8 +274,10 @@ export function AssistantPage() {
                   </Button>
                 ) : null}
               </div>
+              <p className="text-[11px] text-slate-500">{provenanceInfo.description}</p>
             </article>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>
