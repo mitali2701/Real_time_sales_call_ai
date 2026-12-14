@@ -23,6 +23,12 @@ class RegisterIn(_StrictModel):
     industry: str = Field(default="general", min_length=2, max_length=100)
 
 
+class ResendVerificationIn(_StrictModel):
+    """Non-enumerating verification email resend payload."""
+
+    email: str = Field(min_length=3, max_length=320)
+
+
 class MessageOut(_StrictModel):
     """Generic non-enumerating acknowledgment returned by registration."""
 

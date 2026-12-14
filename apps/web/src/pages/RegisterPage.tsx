@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { Link } from "react-router-dom";
 import { z } from "zod";
-import { registerAccount } from "../api/endpoints";
+import { registerAccount, resendVerificationEmail } from "../api/endpoints";
 import { Alert } from "../components/ui/Alert";
 import { Button } from "../components/ui/Button";
 import { Input } from "../components/ui/Input";
@@ -35,6 +35,10 @@ type RegisterFormValues = z.infer<typeof registerSchema>;
 export function RegisterPage() {
   const [submitError, setSubmitError] = useState<unknown>(null);
   const [confirmationMessage, setConfirmationMessage] = useState<string | null>(null);
+  const [registeredEmail, setRegisteredEmail] = useState<string>("");
+  const [resendBusy, setResendBusy] = useState(false);
+  const [resendError, setResendError] = useState<unknown>(null);
+  const [resendMessage, setResendMessage] = useState<string | null>(null);
 
   const {
     register,
@@ -63,9 +67,27 @@ export function RegisterPage() {
         organization_name: values.organizationName,
         industry: values.industry || "general",
       });
+      setRegisteredEmail(values.email.trim());
       setConfirmationMessage(res.message);
     } catch (err) {
       setSubmitError(err);
+    }
+  }
+
+  async function onResendClick() {
+    if (!registeredEmail) {
+      return;
+    }
+    setResendBusy(true);
+    setResendError(null);
+    setResendMessage(null);
+    try {
+      const res = await resendVerificationEmail({ email: registeredEmail });
+      setResendMessage(res.message);
+    } catch (err) {
+      setResendError(err);
+    } finally {
+      setResendBusy(false);
     }
   }
 
@@ -90,6 +112,21 @@ export function RegisterPage() {
           <p className="text-sm text-slate-600">
             Open the verification link sent to your inbox before signing in.
           </p>
+          {resendError ? <Alert error={resendError} /> : null}
+          {resendMessage ? (
+            <Alert variant="info" title="Verification link resent">
+              {resendMessage}
+            </Alert>
+          ) : null}
+          <Button
+            type="button"
+            variant="secondary"
+            isLoading={resendBusy}
+            onClick={() => void onResendClick()}
+            className="w-full"
+          >
+            Resend verification email
+          </Button>
           <Link
             to="/login"
             className="inline-flex w-full items-center justify-center rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"

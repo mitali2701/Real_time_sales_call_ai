@@ -85,9 +85,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         engine = None
         worker: KnowledgeWorker | None = None
-        if resolved.database_url.strip():
+        if resolved.database_url.get_secret_value().strip():
             engine = create_async_db_engine(
-                resolved.database_url,
+                resolved.database_url.get_secret_value(),
                 app_env=resolved.app_env,
                 echo=resolved.db_echo,
             )

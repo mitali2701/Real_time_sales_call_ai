@@ -452,6 +452,25 @@ class InMemoryAuthRepository:
         )
         return user_id, org_id
 
+    async def replace_email_verification_token(
+        self,
+        *,
+        user_id: uuid.UUID,
+        token_hash: str,
+        expires_at: datetime,
+        now: datetime,
+    ) -> None:
+        for tok in self.email_tokens.values():
+            if tok.user_id == user_id and tok.purpose == "verify_email" and tok.used_at is None:
+                tok.used_at = now
+        self.email_tokens[token_hash] = InMemoryEmailToken(
+            id=uuid.uuid4(),
+            user_id=user_id,
+            token_hash=token_hash,
+            purpose="verify_email",
+            expires_at=expires_at,
+        )
+
     async def claim_email_verification_token(
         self,
         *,

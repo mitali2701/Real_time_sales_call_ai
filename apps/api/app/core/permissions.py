@@ -156,6 +156,7 @@ PUBLIC_ROUTE_PATHS: Final[frozenset[tuple[str, str]]] = frozenset(
         ("GET", "/api/v1/ready"),
         ("POST", "/api/v1/auth/register"),
         ("GET", "/api/v1/auth/verify"),
+        ("POST", "/api/v1/auth/verify/resend"),
         ("POST", "/api/v1/auth/login"),
         ("POST", "/api/v1/auth/password-reset/request"),
         ("POST", "/api/v1/auth/forgot-password"),

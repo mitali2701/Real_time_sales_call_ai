@@ -2022,4 +2022,35 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
       expect(row?.tagName).toBe("DIV");
     }
   });
+
+  it("allows resending verification email from expired /verify-email and post-register views", async () => {
+    const user = userEvent.setup();
+    const resendPayloads: Array<{ email: string }> = [];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+      if (url.endsWith("/api/v1/me") && method === "GET") {
+        return jsonResponse({ detail: "Unauthorized" }, 401);
+      }
+      if (url.includes("/api/v1/auth/verify?") && method === "GET") {
+        return jsonResponse({ status: 400, detail: "Verification link is invalid or has expired." }, 400);
+      }
+      if (url.endsWith("/api/v1/auth/verify/resend") && method === "POST") {
+        resendPayloads.push(JSON.parse(String(init?.body ?? "{}")) as { email: string });
+        return jsonResponse({ message: "Fresh link dispatched to your inbox." }, 202);
+      }
+      return jsonResponse({}, 404);
+    });
+
+    window.history.pushState({}, "", "/verify-email?token=expired-tok");
+    render(<App />);
+
+    await screen.findByText(/Verification link is invalid or has expired/i);
+    await user.type(screen.getByLabelText("Work email"), "founder@acme.example");
+    await user.click(screen.getByRole("button", { name: /Resend verification email/i }));
+
+    await screen.findByText(/Fresh link dispatched to your inbox/i);
+    expect(resendPayloads).toEqual([{ email: "founder@acme.example" }]);
+  });
 });

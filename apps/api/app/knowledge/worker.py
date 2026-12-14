@@ -168,10 +168,11 @@ def build_standalone_knowledge_worker(
 
 async def _run_cli() -> None:  # pragma: no cover
     settings = get_settings()
-    if not settings.database_url.strip():
+    db_dsn = settings.database_url.get_secret_value().strip()
+    if not db_dsn:
         raise RuntimeError("DATABASE_URL must be configured to run knowledge worker.")
     engine = create_async_db_engine(
-        settings.database_url, app_env=settings.app_env, echo=settings.db_echo
+        db_dsn, app_env=settings.app_env, echo=settings.db_echo
     )
     factory = create_session_factory(engine)
     worker = build_standalone_knowledge_worker(session_factory=factory, settings=settings)

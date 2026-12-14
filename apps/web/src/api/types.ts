@@ -71,6 +71,10 @@ export interface RegisterIn {
   industry?: string;
 }
 
+export interface ResendVerificationIn {
+  email: string;
+}
+
 export interface LoginIn {
   email: string;
   password: string;

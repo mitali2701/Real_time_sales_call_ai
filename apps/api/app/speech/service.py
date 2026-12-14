@@ -8,6 +8,8 @@ import logging
 import uuid
 from datetime import UTC, datetime, timedelta
 
+from sqlalchemy.exc import SQLAlchemyError
+
 from app.ai.guards.security import mask_sensitive_text
 from app.auth.service import AuthenticatedSession
 from app.config import Settings
@@ -155,6 +157,13 @@ class SpeechPipelineService:
                 speech_repo=speech_repo,
                 jobs=jobs,
                 job=job,
+            )
+        # Opportunistically purge expired temporary audio blobs for this tenant under RLS
+        with contextlib.suppress(SQLAlchemyError, FileStorageError, ProblemError):
+            await self.sweep_expired_temp_audio(
+                speech_repo=speech_repo,
+                org_id=org_id,
+                now=now,
             )
         return job, segments
 

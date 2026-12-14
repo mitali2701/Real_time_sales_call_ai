@@ -27,24 +27,24 @@ class Settings(BaseSettings):
     api_v1_prefix: str = "/api/v1"
     app_base_url: str = "http://localhost:5173"
     allowed_origins: str = "http://127.0.0.1:5173,http://localhost:5173"
-    database_url: str = ""
-    database_url_migrations: str = ""
+    database_url: SecretStr = SecretStr("")
+    database_url_migrations: SecretStr = SecretStr("")
     db_echo: bool = False
-    secret_key: str = ""
+    secret_key: SecretStr = SecretStr("")
     session_idle_minutes: int = 60
     session_absolute_hours: int = 12
     session_cookie_secure: bool | None = None
     email_transport: str = "console"
     email_console_outbox_path: str = ""
     email_api_url: str = ""
-    email_api_key: str = ""
+    email_api_key: SecretStr = SecretStr("")
     email_from: str = "noreply@convora.example"
     email_verification_ttl_hours: int = 24
     email_reset_ttl_minutes: int = 15
     invitation_ttl_hours: int = 168
-    data_encryption_key: str = ""
+    data_encryption_key: SecretStr = SecretStr("")
     data_encryption_key_id: str = "dek-v1"
-    data_encryption_previous_keys: str = ""
+    data_encryption_previous_keys: SecretStr = SecretStr("")
     mfa_issuer: str = "CONVORA AI"
     mfa_step_up_ttl_seconds: int = 300
     rate_limit_mfa_limit: int = 5
@@ -63,6 +63,8 @@ class Settings(BaseSettings):
     rate_limit_reset_request_window_seconds: int = 900
     rate_limit_reset_confirm_limit: int = 5
     rate_limit_reset_confirm_window_seconds: int = 900
+    rate_limit_verify_resend_limit: int = 3
+    rate_limit_verify_resend_window_seconds: int = 900
     rate_limit_upload_limit: int = 20
     rate_limit_upload_window_seconds: int = 60
     rate_limit_ai_limit: int = 30
@@ -170,7 +172,8 @@ class Settings(BaseSettings):
     @property
     def validated_secret_key(self) -> str:
         """Return signing secret, rejecting missing or placeholder keys outside local/test."""
-        cleaned = self.secret_key.strip()
+        raw = self.secret_key.get_secret_value()
+        cleaned = raw.strip()
         lowered = cleaned.lower()
         is_placeholder = (
             len(cleaned) < 32
@@ -183,14 +186,14 @@ class Settings(BaseSettings):
             )
         if not cleaned:
             ephemeral = secrets.token_hex(32)
-            self.secret_key = ephemeral
+            self.secret_key = SecretStr(ephemeral)
             return ephemeral
-        return self.secret_key
+        return raw
 
     @property
     def validated_data_encryption_key(self) -> str:
         """Return envelope encryption key, rejecting missing/short keys outside local/test."""
-        cleaned = self.data_encryption_key.strip()
+        cleaned = self.data_encryption_key.get_secret_value().strip()
         if not self.is_local_or_test and len(cleaned) < 32:
             raise ValueError("DATA_ENCRYPTION_KEY (>= 32 chars) is required outside local/test.")
         return cleaned or self.validated_secret_key
@@ -199,7 +202,7 @@ class Settings(BaseSettings):
     def parsed_previous_data_encryption_keys(self) -> tuple[str, ...]:
         """Return validated retired DEK materials accepted during key rotation windows."""
         keys: list[str] = []
-        for entry in self.data_encryption_previous_keys.split(","):
+        for entry in self.data_encryption_previous_keys.get_secret_value().split(","):
             cleaned = entry.strip()
             if not cleaned:
                 continue
@@ -214,8 +217,8 @@ class Settings(BaseSettings):
         """Enforce safe environment defaults and forbid SQL echo logging outside local/test."""
         if not self.is_local_or_test and self.db_echo:
             raise ValueError("DB_ECHO cannot be enabled outside local/test environments.")
-        if self.is_local_or_test and not self.secret_key.strip():
-            self.secret_key = secrets.token_hex(32)
+        if self.is_local_or_test and not self.secret_key.get_secret_value().strip():
+            self.secret_key = SecretStr(secrets.token_hex(32))
 
 
 @lru_cache

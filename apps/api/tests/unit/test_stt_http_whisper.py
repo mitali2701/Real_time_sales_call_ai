@@ -22,6 +22,7 @@ from app.deps import get_app_settings
 from app.knowledge.parsers import DocumentParseError
 from app.knowledge.parsers.pdf import _strip_hidden_pdf_operators
 from app.speech.transcriber import (
+    DeterministicStubTranscriber,
     FasterWhisperTranscriber,
     HttpWhisperTranscriber,
     TranscriptionError,
@@ -553,3 +554,94 @@ async def test_phase6_security_guards_db_echo_email_ssrf_pdf_bomb_and_whisper_lo
         fw._get_model("tiny")
     assert "RuntimeError" in str(fw_exc.value)
     assert "/internal/secret/path" not in str(fw_exc.value)
+
+
+def test_secretstr_config_masking_and_ssrf_numeric_hosts() -> None:
+    """Verify SecretStr masks sensitive settings and SSRF rejects non-canonical numeric hosts."""
+    from app.ai.adapters.base import LLMUnsafeUrlError, validate_public_https_endpoint
+    from app.speech.transcriber import validate_stt_https_url
+
+    secret_val = "sentinel-secret-value-for-repr-masking-check"
+    s = Settings(
+        _env_file=None,
+        app_env="test",
+        database_url=f"postgresql+asyncpg://u:{secret_val}@localhost/db",
+        database_url_migrations=f"postgresql+asyncpg://admin:{secret_val}@localhost/db",
+        secret_key=secret_val,
+        email_api_key=secret_val,
+        data_encryption_key=secret_val,
+        data_encryption_previous_keys=secret_val,
+        llm_api_key=secret_val,
+        stt_api_key=secret_val,
+    )
+    rendered = repr(s) + "\n" + str(s)
+    assert secret_val not in rendered
+    assert s.validated_secret_key == secret_val
+    assert s.validated_data_encryption_key == secret_val
+    assert s.parsed_previous_data_encryption_keys == (secret_val,)
+
+    # Non-canonical numeric IPv4 SSRF forms blocked even with resolve_dns=False
+    for bad_host in ("https://2130706433/v1", "https://0x7f000001/v1", "https://127.1/v1"):
+        with pytest.raises(TranscriptionError, match="non-canonical numeric IPv4"):
+            validate_stt_https_url(bad_host, resolve_dns=False)
+        with pytest.raises(LLMUnsafeUrlError, match="non-canonical numeric IPv4"):
+            validate_public_https_endpoint(bad_host, resolve_dns=False)
+
+
+def test_upload_audio_opportunistically_sweeps_expired_temp_blobs(
+    auth_harness: AuthTestHarness,
+) -> None:
+    """Uploading audio sweeps previously expired temp audio blobs for the active org."""
+    from dataclasses import replace as dc_replace
+    from datetime import UTC, datetime, timedelta
+
+    client, csrf, _uid, org_id = _register_and_login(
+        auth_harness, email="sweep@example.com", org_name="Audio Sweep Org"
+    )
+    headers = _csrf(csrf)
+    conv_id = client.post(
+        "/api/v1/conversations",
+        headers=headers,
+        json={"channel": "upload", "title": "Sweep Check"},
+    ).json()["id"]
+    for kind in ("recording", "transcription"):
+        assert (
+            client.post(
+                f"/api/v1/conversations/{conv_id}/consent",
+                headers=headers,
+                json={
+                    "consent_type": kind,
+                    "granted": True,
+                    "lawful_basis": "uploader_attestation",
+                },
+            ).status_code
+            == 201
+        )
+
+    app_ref = client.app
+    assert isinstance(app_ref, FastAPI)
+    app_ref.state.speech_transcriber = DeterministicStubTranscriber(always_fail=True)
+    fail_res = client.post(
+        f"/api/v1/conversations/{conv_id}/audio",
+        headers=headers,
+        files={"file": ("fail.wav", _make_valid_wav_bytes(), "audio/wav")},
+    )
+    assert fail_res.status_code == 202
+    assert fail_res.json()["job"]["state"] == "failed"
+    assert len(auth_harness.repo.file_objects) == 1
+    stale_fid = next(iter(auth_harness.repo.file_objects))
+    auth_harness.repo.file_objects[stale_fid] = dc_replace(
+        auth_harness.repo.file_objects[stale_fid],
+        expires_at=datetime.now(UTC) - timedelta(hours=1),
+    )
+
+    # Next upload under stub transcriber succeeds and opportunistically sweeps expired blob
+    app_ref.state.speech_transcriber = DeterministicStubTranscriber()
+    ok_res = client.post(
+        f"/api/v1/conversations/{conv_id}/audio",
+        headers=headers,
+        files={"file": ("ok.wav", _make_valid_wav_bytes(), "audio/wav")},
+    )
+    assert ok_res.status_code == 202
+    assert stale_fid not in auth_harness.repo.file_objects
+    assert org_id is not None
