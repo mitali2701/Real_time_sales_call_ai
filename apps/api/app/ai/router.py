@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 import uuid
 from collections.abc import Callable
@@ -35,6 +36,8 @@ from app.core.db import session_scope, set_tenant_context
 from app.core.models import AiQuota, AiUsageLog
 from app.core.tenancy import TenantScopedRepository
 from app.errors import ProblemError
+
+logger = logging.getLogger(__name__)
 
 RouteTier = Literal["primary", "secondary", "fallback", "escalation"]
 RouteStatus = Literal["succeeded", "fallback", "escalated", "quota_denied", "failed"]
@@ -853,6 +856,12 @@ class ModelRouter:
                 except (LLMAdapterError, ValueError) as exc:
                     self._breaker.record_failure(circuit_key)
                     last_error = f"{tier_name}:{type(exc).__name__}"
+                    logger.warning(
+                        "ai.router.tier_failed task=%s tier=%s err_type=%s",
+                        task_type,
+                        tier_name,
+                        type(exc).__name__,
+                    )
                     if (
                         isinstance(exc, LLMConfigurationError)
                         and self._secondary_adapter is self._primary_adapter
