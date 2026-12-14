@@ -12,6 +12,7 @@ from app.ai.adapters.base import (
     LLMUnavailableError,
     LLMUnsafeUrlError,
     validate_private_ollama_url,
+    validate_public_https_endpoint,
 )
 from app.ai.adapters.health import (
     AiHealthOut,
@@ -26,6 +27,7 @@ from app.ai.adapters.ollama import (
     StubCallRecord,
     build_llm_adapter,
 )
+from app.ai.adapters.openai_compat import OpenAICompatibleLLMAdapter
 from app.ai.adapters.repository import (
     ModelConfigRecord,
     ModelConfigRepository,
@@ -50,6 +52,7 @@ __all__ = [
     "ModelConfigRecord",
     "ModelConfigRepository",
     "OllamaHttpLLMAdapter",
+    "OpenAICompatibleLLMAdapter",
     "SqlModelConfigRepository",
     "StaticModelConfigRepository",
     "StubCallRecord",
@@ -60,4 +63,5 @@ __all__ = [
     "get_model_config_repository",
     "resolve_task_model_config",
     "validate_private_ollama_url",
+    "validate_public_https_endpoint",
 ]

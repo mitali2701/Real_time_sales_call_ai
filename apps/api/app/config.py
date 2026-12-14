@@ -88,6 +88,9 @@ class Settings(BaseSettings):
     ffmpeg_timeout_seconds: float = 30.0
     ollama_base_url: str = "http://127.0.0.1:11434"
     ollama_allowed_private_hosts: str = "ollama,ollama-local"
+    llm_provider: str = "ollama"
+    llm_api_base_url: str = ""
+    llm_api_key: SecretStr | None = None
     llm_primary_model: str = "qwen3:8b"
     llm_secondary_model: str = "gemma4:e4b"
     llm_fallback_model: str = "phi3:mini"

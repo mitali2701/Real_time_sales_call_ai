@@ -331,7 +331,17 @@ class DeterministicStubLLMAdapter(LLMAdapter):
 
 
 def build_llm_adapter(settings: Settings) -> LLMAdapter:
-    """Build primary LLMAdapter from Settings (never exposes public endpoints)."""
+    """Build primary LLMAdapter from Settings (private Ollama by default; gated HTTPS cloud)."""
+    provider = settings.llm_provider.strip().lower()
+    if provider == "openai_compatible":
+        from app.ai.adapters.openai_compat import OpenAICompatibleLLMAdapter
+
+        api_key = settings.llm_api_key.get_secret_value() if settings.llm_api_key else ""
+        return OpenAICompatibleLLMAdapter(
+            base_url=settings.llm_api_base_url,
+            api_key=api_key,
+            allow_cloud_inference=settings.allow_cloud_inference,
+        )
     return OllamaHttpLLMAdapter(
         base_url=settings.ollama_base_url,
         allowed_service_hosts=settings.allowed_ollama_hosts,
