@@ -1,0 +1,678 @@
+import {
+  AlertTriangle,
+  ArrowRight,
+  BarChart3,
+  Bot,
+  Check,
+  CheckCircle2,
+  Copy,
+  FileText,
+  Info,
+  Mic,
+  ShieldCheck,
+  Sparkles,
+  Users,
+} from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { Badge } from "../../components/ui/Badge";
+import { PublicLayout } from "./PublicLayout";
+import {
+  SYNTHETIC_ASSISTANT_PRESETS,
+  SYNTHETIC_CONVERSATIONS,
+  SYNTHETIC_KB_DOCS,
+  SYNTHETIC_LEADS,
+  SYNTHETIC_OVERVIEW_KPIS,
+} from "./syntheticDemoData";
+
+type DemoTab = "overview" | "conversation" | "copilot" | "assistant" | "crm";
+
+export function DemoPage() {
+  const [activeTab, setActiveTab] = useState<DemoTab>("overview");
+  const [selectedConvId, setSelectedConvId] = useState(SYNTHETIC_CONVERSATIONS[0].id);
+  const [speakerFilter, setSpeakerFilter] = useState<"all" | "customer" | "staff">("all");
+  const [consentPreviewOn, setConsentPreviewOn] = useState(true);
+  const [copiedReply, setCopiedReply] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+  const [leadPreviewConfirmed, setLeadPreviewConfirmed] = useState(false);
+  const [stageFilter, setStageFilter] = useState<string>("all");
+  const [assistantInput, setAssistantInput] = useState("");
+  const [assistantTurns, setAssistantTurns] = useState(
+    SYNTHETIC_ASSISTANT_PRESETS.slice(0, 2).map((q) => ({
+      id: q.id,
+      prompt: q.prompt,
+      answer: q.answer,
+      sourceTitle: q.sourceTitle,
+      sourceType: q.sourceType,
+      confidence: q.confidence,
+      refused: q.refused,
+    })),
+  );
+
+  const activeConv =
+    SYNTHETIC_CONVERSATIONS.find((c) => c.id === selectedConvId) ?? SYNTHETIC_CONVERSATIONS[0];
+  const filteredTranscript = activeConv.transcript.filter((t) =>
+    speakerFilter === "all" ? true : t.speakerRole === speakerFilter,
+  );
+  const filteredLeads = SYNTHETIC_LEADS.filter((lead) =>
+    stageFilter === "all" ? true : lead.stage === stageFilter,
+  );
+
+  function handlePresetAsk(preset: (typeof SYNTHETIC_ASSISTANT_PRESETS)[number]) {
+    setAssistantTurns((prev) => [
+      {
+        id: `${preset.id}-${prev.length}`,
+        prompt: preset.prompt,
+        answer: preset.answer,
+        sourceTitle: preset.sourceTitle,
+        sourceType: preset.sourceType,
+        confidence: preset.confidence,
+        refused: preset.refused,
+      },
+      ...prev,
+    ]);
+  }
+
+  function handleCustomDemoAsk(e: React.FormEvent) {
+    e.preventDefault();
+    const cleaned = assistantInput.trim();
+    if (cleaned.length < 2) {
+      return;
+    }
+    const lower = cleaned.toLowerCase();
+    const match = SYNTHETIC_KB_DOCS.find((doc) =>
+      doc.keywords.some((kw) => lower.includes(kw)),
+    );
+    setAssistantTurns((prev) => [
+      match
+        ? {
+            id: `custom-${prev.length}`,
+            prompt: cleaned,
+            answer: `Simulated synthetic match: ${match.snippet}`,
+            sourceTitle: match.title,
+            sourceType: match.kind,
+            confidence: 0.88,
+            refused: false,
+          }
+        : {
+            id: `custom-${prev.length}`,
+            prompt: cleaned,
+            answer:
+              "Insufficient verified evidence in the two synthetic demo documents. In your real workspace, CONVORA AI refuses ungrounded claims and drafts a human support escalation.",
+            sourceTitle: "No matching synthetic document",
+            sourceType: "policy",
+            confidence: 0.18,
+            refused: true,
+          },
+      ...prev,
+    ]);
+    setAssistantInput("");
+  }
+
+  return (
+    <PublicLayout>
+      <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
+        <aside
+          aria-label="Read-only synthetic demo boundary"
+          className="rounded-2xl border border-indigo-200 bg-indigo-50/90 p-4 text-sm text-indigo-950 shadow-xs"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <Info className="mt-0.5 h-5 w-5 shrink-0 text-indigo-700" aria-hidden="true" />
+              <div>
+                <p className="font-semibold">
+                  Read-Only Recruiter &amp; Evaluator Demo · 100% Synthetic Sample Data
+                </p>
+                <p className="mt-0.5 text-xs leading-relaxed text-indigo-900">
+                  No sign-in required. All metrics, calls, transcripts, and leads shown here are
+                  client-side synthetic fixtures. This route cannot view private tenant data,
+                  call backend LLM APIs, or persist changes.
+                </p>
+              </div>
+            </div>
+            <Link
+              to="/register"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+            >
+              Create Real Workspace
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </Link>
+          </div>
+        </aside>
+
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+                Interactive Product Preview
+              </h1>
+              <Badge tone="brand">Synthetic Mode</Badge>
+            </div>
+            <p className="mt-1 text-sm text-slate-600">
+              Explore CONVORA AI workflows safely across Dashboard, Conversation Intelligence,
+              Grounded Copilot, Assistant Q&amp;A, and CRM Pipeline.
+            </p>
+          </div>
+          <Link
+            to="/login"
+            className="text-sm font-semibold text-indigo-700 hover:underline"
+          >
+            Already have a beta workspace? Sign in
+          </Link>
+        </div>
+
+        <div
+          role="tablist"
+          aria-label="Demo workspace modules"
+          className="flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-white p-2 shadow-xs"
+        >
+          {[
+            { id: "overview", label: "Dashboard Overview", icon: BarChart3 },
+            { id: "conversation", label: "Call Analysis & Consent", icon: Mic },
+            { id: "copilot", label: "Sales Copilot", icon: Sparkles },
+            { id: "assistant", label: "AI Assistant", icon: Bot },
+            { id: "crm", label: "CRM & Knowledge", icon: Users },
+          ].map((tab) => {
+            const Icon = tab.icon;
+            const selected = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                role="tab"
+                type="button"
+                aria-selected={selected}
+                onClick={() => setActiveTab(tab.id as DemoTab)}
+                className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 ${
+                  selected
+                    ? "bg-indigo-600 text-white shadow-xs"
+                    : "text-slate-700 hover:bg-slate-100"
+                }`}
+              >
+                <Icon className="h-4 w-4" aria-hidden="true" />
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {activeTab === "overview" ? (
+          <section aria-label="Synthetic dashboard overview" className="space-y-6">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {[
+                { label: "Sample Conversations", value: SYNTHETIC_OVERVIEW_KPIS.conversationsCount, hint: "Consented + analyzed" },
+                { label: "Sample CRM Leads", value: SYNTHETIC_OVERVIEW_KPIS.leadsCount, hint: "Human-confirmed drafts" },
+                { label: "Open Follow-up Tasks", value: SYNTHETIC_OVERVIEW_KPIS.openTasksCount, hint: "Scheduled callbacks" },
+                { label: "Support Escalations", value: SYNTHETIC_OVERVIEW_KPIS.ticketsCount, hint: "Low-confidence handoffs" },
+              ].map((kpi) => (
+                <div
+                  key={kpi.label}
+                  className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-semibold tracking-wider text-slate-500 uppercase">
+                      {kpi.label}
+                    </p>
+                    <Badge tone="muted">Synthetic</Badge>
+                  </div>
+                  <p className="mt-2 text-3xl font-bold text-slate-900">{kpi.value}</p>
+                  <p className="mt-1 text-xs text-slate-600">{kpi.hint}</p>
+                </div>
+              ))}
+            </div>
+
+            <div className="grid gap-6 lg:grid-cols-2">
+              <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-base font-semibold text-slate-900">
+                    Synthetic Pipeline Breakdown
+                  </h2>
+                  <Badge tone="brand">Sample SQL Funnel</Badge>
+                </div>
+                <ul className="mt-5 space-y-3">
+                  {SYNTHETIC_OVERVIEW_KPIS.leadsByStage.map((row) => (
+                    <li key={row.key} className="space-y-1">
+                      <div className="flex items-center justify-between text-xs font-medium text-slate-700">
+                        <span>{row.stage}</span>
+                        <span className="text-slate-900">
+                          {row.count} leads ({row.sharePct}%)
+                        </span>
+                      </div>
+                      <svg
+                        viewBox="0 0 100 8"
+                        preserveAspectRatio="none"
+                        aria-hidden="true"
+                        className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100"
+                      >
+                        <rect
+                          x="0"
+                          y="0"
+                          width={row.sharePct}
+                          height="8"
+                          rx="4"
+                          className="fill-indigo-600"
+                        />
+                      </svg>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-base font-semibold text-slate-900">
+                    Weekly Call Activity (Synthetic)
+                  </h2>
+                  <Badge tone="success">Zero Live DB Writes</Badge>
+                </div>
+                <div className="mt-5 grid grid-cols-4 items-end gap-4 pt-4">
+                  {SYNTHETIC_OVERVIEW_KPIS.dailyCalls.map((day) => (
+                    <div key={day.day} className="flex flex-col items-center gap-2">
+                      <span className="text-xs font-semibold text-slate-800">{day.count}</span>
+                      <div className="flex h-28 w-full items-end justify-center rounded-lg bg-slate-50 p-2">
+                        <svg viewBox="0 0 40 100" className="h-full w-10" aria-hidden="true">
+                          <rect
+                            x="4"
+                            y={100 - Math.round((day.count / 6) * 90)}
+                            width="32"
+                            height={Math.round((day.count / 6) * 90)}
+                            rx="6"
+                            className="fill-indigo-600"
+                          />
+                        </svg>
+                      </div>
+                      <span className="text-xs font-medium text-slate-600">{day.day}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </section>
+        ) : null}
+
+        {activeTab === "conversation" ? (
+          <section aria-label="Synthetic conversation intelligence" className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+              <div className="flex flex-wrap gap-2">
+                {SYNTHETIC_CONVERSATIONS.map((conv) => (
+                  <button
+                    key={conv.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedConvId(conv.id);
+                      setLeadPreviewConfirmed(false);
+                    }}
+                    className={`rounded-lg border px-3 py-2 text-left text-xs font-medium transition ${
+                      selectedConvId === conv.id
+                        ? "border-indigo-600 bg-indigo-50 text-indigo-900"
+                        : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                    }`}
+                  >
+                    <span className="block font-semibold">{conv.customerLabel}</span>
+                    <span className="block text-[11px] opacity-80">{conv.industryLabel}</span>
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setConsentPreviewOn((v) => !v)}
+                className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+              >
+                <ShieldCheck
+                  className={`h-4 w-4 ${consentPreviewOn ? "text-emerald-600" : "text-amber-600"}`}
+                  aria-hidden="true"
+                />
+                {consentPreviewOn
+                  ? "Consent Gate: Active (Click to preview locked)"
+                  : "Consent Gate: Locked (Click to restore)"}
+              </button>
+            </div>
+
+            {!consentPreviewOn ? (
+              <div className="rounded-xl border border-amber-300 bg-amber-50 p-6 text-sm text-amber-950">
+                <p className="font-semibold">Audio Capture &amp; Upload Locked Until Consent Recorded</p>
+                <p className="mt-1 text-xs leading-relaxed">
+                  In the real application, microphone recording and file upload stay disabled until
+                  a staff member logs lawful consent basis. Withdrawing consent removes stored audio
+                  and transcript turns.
+                </p>
+              </div>
+            ) : (
+              <div className="grid gap-6 lg:grid-cols-5">
+                <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                    <div>
+                      <h2 className="text-base font-semibold text-slate-900">{activeConv.title}</h2>
+                      <p className="text-xs text-slate-600">
+                        Duration {activeConv.durationLabel} · {activeConv.consentBasis}
+                      </p>
+                    </div>
+                    <div className="flex gap-1.5">
+                      {(["all", "customer", "staff"] as const).map((role) => (
+                        <button
+                          key={role}
+                          type="button"
+                          onClick={() => setSpeakerFilter(role)}
+                          className={`rounded-md px-2.5 py-1 text-xs font-medium capitalize ${
+                            speakerFilter === role
+                              ? "bg-slate-900 text-white"
+                              : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                          }`}
+                        >
+                          {role}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-3">
+                    {filteredTranscript.map((turn) => (
+                      <div
+                        key={turn.id}
+                        className="rounded-lg border border-slate-200 bg-slate-50/70 p-3"
+                      >
+                        <div className="flex items-center justify-between text-xs">
+                          <Badge tone={turn.speakerRole === "customer" ? "brand" : "neutral"}>
+                            {turn.speakerRole === "customer" ? "Customer" : "Sales Staff"}
+                          </Badge>
+                          <span className="font-mono text-slate-500">{turn.timestamp}</span>
+                        </div>
+                        <p className="mt-1.5 text-sm leading-relaxed text-slate-800">{turn.text}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-base font-semibold text-slate-900">AI Call Analysis</h3>
+                    <Badge tone="success">{activeConv.sentiment}</Badge>
+                  </div>
+                  <p className="text-[11px] font-medium text-indigo-700">
+                    {activeConv.modelProvenance}
+                  </p>
+                  <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-800">
+                    <p className="font-semibold text-slate-900">Detected Intent</p>
+                    <p className="mt-1">{activeConv.intent}</p>
+                  </div>
+                  <div className="text-xs text-slate-700">
+                    <p className="font-semibold text-slate-900">Summary</p>
+                    <p className="mt-1 leading-relaxed">{activeConv.summary}</p>
+                  </div>
+                  <div className="text-xs text-slate-700">
+                    <p className="font-semibold text-slate-900">Objections Detected</p>
+                    <ul className="mt-1 list-disc space-y-1 pl-4">
+                      {activeConv.objections.map((obj) => (
+                        <li key={obj}>{obj}</li>
+                      ))}
+                    </ul>
+                  </div>
+                  <div className="text-xs text-slate-700">
+                    <p className="font-semibold text-slate-900">Suggested Next Steps</p>
+                    <ul className="mt-1 list-disc space-y-1 pl-4">
+                      {activeConv.actionItems.map((item) => (
+                        <li key={item}>{item}</li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            )}
+          </section>
+        ) : null}
+
+        {activeTab === "copilot" ? (
+          <section
+            aria-label="Synthetic sales copilot"
+            className="space-y-4 rounded-xl border border-indigo-200 bg-white p-6 shadow-xs"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-5 w-5 text-indigo-600" aria-hidden="true" />
+                <h2 className="text-lg font-semibold text-slate-900">
+                  Sales Copilot Draft ({activeConv.customerLabel})
+                </h2>
+                <Badge tone="brand">Grounded Sample</Badge>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (navigator.clipboard?.writeText) {
+                    void navigator.clipboard.writeText(activeConv.copilot.aiReply);
+                  }
+                  setCopiedReply(true);
+                  if (copyTimerRef.current) {
+                    clearTimeout(copyTimerRef.current);
+                  }
+                  copyTimerRef.current = setTimeout(() => setCopiedReply(false), 1800);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+              >
+                {copiedReply ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+                    Copied Draft
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                    Copy Suggested Reply
+                  </>
+                )}
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <p className="text-xs font-semibold tracking-wider text-slate-500 uppercase">
+                Draft Reply (Requires Human Review)
+              </p>
+              <p className="mt-1.5 text-sm leading-relaxed text-slate-800">
+                {activeConv.copilot.aiReply}
+              </p>
+            </div>
+
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="rounded-xl border border-slate-200 p-4">
+                <p className="text-xs font-semibold tracking-wider text-slate-500 uppercase">
+                  Objection Handling Guidance
+                </p>
+                <p className="mt-1.5 text-sm text-slate-700">
+                  {activeConv.copilot.objectionHandling}
+                </p>
+              </div>
+              <div className="rounded-xl border border-slate-200 p-4">
+                <p className="text-xs font-semibold tracking-wider text-slate-500 uppercase">
+                  Next Discovery Questions
+                </p>
+                <ul className="mt-1.5 list-disc space-y-1 pl-4 text-sm text-slate-700">
+                  {activeConv.copilot.nextQuestions.map((q) => (
+                    <li key={q}>{q}</li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <div className="text-sm">
+                <p className="font-semibold text-slate-900">Lead Draft Preview</p>
+                <p className="text-xs text-slate-600">
+                  {activeConv.copilot.leadTitle} · Suggested Stage:{" "}
+                  <span className="font-semibold">{activeConv.copilot.suggestedStage}</span>
+                </p>
+              </div>
+              {leadPreviewConfirmed ? (
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
+                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                  Simulated confirmation shown (no real CRM database record created)
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setLeadPreviewConfirmed(true)}
+                  className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+                >
+                  Simulate Lead Confirmation
+                </button>
+              )}
+            </div>
+          </section>
+        ) : null}
+
+        {activeTab === "assistant" ? (
+          <section aria-label="Synthetic AI assistant preview" className="space-y-4">
+            <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-base font-semibold text-slate-900">
+                  Grounded Knowledge Assistant (Simulated Synthetic Preview)
+                </h2>
+                <Badge tone="muted">Zero Live LLM Calls</Badge>
+              </div>
+              <p className="mt-1 text-xs text-slate-600">
+                Try preset prompts or search terms like &ldquo;warranty&rdquo; or &ldquo;consent&rdquo;
+                against the 2 synthetic documents. Undocumented requests demonstrate safe refusal.
+              </p>
+
+              <div className="mt-3 flex flex-wrap gap-2">
+                {SYNTHETIC_ASSISTANT_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => handlePresetAsk(preset)}
+                    className="rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-medium text-indigo-800 hover:bg-indigo-100"
+                  >
+                    {preset.prompt}
+                  </button>
+                ))}
+              </div>
+
+              <form onSubmit={handleCustomDemoAsk} className="mt-4 flex flex-col gap-2 sm:flex-row">
+                <label htmlFor="demo-assistant-input" className="sr-only">
+                  Try a simulated knowledge question
+                </label>
+                <input
+                  id="demo-assistant-input"
+                  type="text"
+                  value={assistantInput}
+                  onChange={(e) => setAssistantInput(e.target.value)}
+                  placeholder="Type a synthetic test question (e.g. battery warranty or custom discount)..."
+                  className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
+                >
+                  Simulate Query
+                </button>
+              </form>
+            </div>
+
+            <div className="space-y-3">
+              {assistantTurns.map((turn) => (
+                <article
+                  key={turn.id}
+                  className="space-y-2 rounded-xl border border-slate-200 bg-white p-4 shadow-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-sm font-semibold text-slate-900">Q: {turn.prompt}</p>
+                    <div className="flex items-center gap-2">
+                      <Badge tone={turn.refused ? "warning" : "success"}>
+                        {turn.refused ? "Refused / Escalate" : "Grounded"}
+                      </Badge>
+                      <Badge tone="neutral">
+                        Simulated ({Math.round(turn.confidence * 100)}%)
+                      </Badge>
+                    </div>
+                  </div>
+                  <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-800">{turn.answer}</p>
+                  <p className="flex items-center gap-1.5 text-xs text-slate-600">
+                    {turn.refused ? (
+                      <AlertTriangle className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
+                    ) : (
+                      <FileText className="h-3.5 w-3.5 text-indigo-600" aria-hidden="true" />
+                    )}
+                    Source check: {turn.sourceTitle} ({turn.sourceType})
+                  </p>
+                </article>
+              ))}
+            </div>
+          </section>
+        ) : null}
+
+        {activeTab === "crm" ? (
+          <section aria-label="Synthetic CRM and knowledge base" className="grid gap-6 lg:grid-cols-3">
+            <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-base font-semibold text-slate-900">
+                  Synthetic CRM Leads Pipeline
+                </h2>
+                <div className="flex flex-wrap gap-1.5">
+                  {["all", "new", "qualified", "proposal", "negotiation", "won"].map((stage) => (
+                    <button
+                      key={stage}
+                      type="button"
+                      onClick={() => setStageFilter(stage)}
+                      className={`rounded-md px-2.5 py-1 text-xs font-medium capitalize ${
+                        stageFilter === stage
+                          ? "bg-indigo-600 text-white"
+                          : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                      }`}
+                    >
+                      {stage}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="divide-y divide-slate-200">
+                {filteredLeads.map((lead) => (
+                  <div
+                    key={lead.id}
+                    className="flex flex-wrap items-center justify-between gap-3 py-3"
+                  >
+                    <div>
+                      <p className="text-sm font-semibold text-slate-900">
+                        {lead.customerName} · Score {lead.score}
+                      </p>
+                      <p className="text-xs text-slate-600">{lead.dealTitle}</p>
+                      <p className="mt-0.5 text-xs text-slate-500">Next: {lead.nextTask}</p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Badge tone="brand">{lead.stage}</Badge>
+                      <Badge tone="muted">{lead.source}</Badge>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
+              <h2 className="text-base font-semibold text-slate-900">Synthetic Knowledge Base</h2>
+              <p className="text-xs text-slate-600">
+                Only approved tenant documents &amp; catalog attributes ground AI suggestions.
+              </p>
+              <div className="space-y-3 pt-1">
+                {SYNTHETIC_KB_DOCS.map((doc) => (
+                  <div key={doc.id} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-semibold text-slate-900">{doc.title}</p>
+                      <Badge tone="neutral">{doc.kind}</Badge>
+                    </div>
+                    <p className="mt-1.5 text-xs leading-relaxed text-slate-700">{doc.snippet}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </section>
+        ) : null}
+      </div>
+    </PublicLayout>
+  );
+}
