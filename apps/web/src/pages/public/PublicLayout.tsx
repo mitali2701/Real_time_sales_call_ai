@@ -1,5 +1,5 @@
 import { ArrowRight, Lock, Menu, ShieldCheck, X } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useAuth } from "../../features/auth/auth-context";
 
@@ -43,6 +43,7 @@ const NAV_LINKS = [
 export function PublicLayout({ children }: PublicLayoutProps) {
   const { isAuthenticated } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
   const location = useLocation();
   const routeKey = `${location.pathname}${location.hash}`;
   const [prevRouteKey, setPrevRouteKey] = useState(routeKey);
@@ -61,6 +62,7 @@ export function PublicLayout({ children }: PublicLayoutProps) {
     function onKeyDown(evt: KeyboardEvent) {
       if (evt.key === "Escape") {
         setMobileMenuOpen(false);
+        menuButtonRef.current?.focus();
       }
     }
     window.addEventListener("keydown", onKeyDown);
@@ -142,10 +144,12 @@ export function PublicLayout({ children }: PublicLayoutProps) {
           </div>
 
           <button
+            ref={menuButtonRef}
             type="button"
             className="inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white p-2 text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 md:hidden"
             aria-label={mobileMenuOpen ? "Close public menu" : "Open public menu"}
             aria-expanded={mobileMenuOpen}
+            aria-controls="public-mobile-nav"
             onClick={() => setMobileMenuOpen((v) => !v)}
           >
             {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
@@ -153,7 +157,7 @@ export function PublicLayout({ children }: PublicLayoutProps) {
         </div>
 
         {mobileMenuOpen ? (
-          <div className="border-t border-slate-200 bg-white px-4 py-4 md:hidden">
+          <div id="public-mobile-nav" className="border-t border-slate-200 bg-white px-4 py-4 md:hidden">
             <nav aria-label="Mobile public navigation" className="flex flex-col gap-2">
               {NAV_LINKS.map((item) => (
                 <Link

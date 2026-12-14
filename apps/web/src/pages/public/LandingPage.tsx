@@ -56,7 +56,11 @@ export function LandingPage() {
     }
     const target = document.getElementById(hash.slice(1));
     if (target && typeof target.scrollIntoView === "function") {
-      target.scrollIntoView({ behavior: "smooth" });
+      const prefersReduced =
+        typeof window !== "undefined" &&
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      target.scrollIntoView({ behavior: prefersReduced ? "auto" : "smooth" });
     }
   }, [hash]);
 
@@ -138,7 +142,11 @@ export function LandingPage() {
                       Synthetic illustrative view · Zero real customer records
                     </p>
                   </div>
-                  <div className="flex flex-wrap gap-1">
+                  <div
+                    role="tablist"
+                    aria-label="Product preview views"
+                    className="flex flex-wrap gap-1"
+                  >
                     {(
                       [
                         { id: "dashboard", label: "Dashboard" },
@@ -146,24 +154,51 @@ export function LandingPage() {
                         { id: "copilot", label: "Copilot" },
                         { id: "crm", label: "CRM" },
                       ] as const
-                    ).map((tab) => (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        onClick={() => setPreviewTab(tab.id)}
-                        className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
-                          previewTab === tab.id
-                            ? "bg-indigo-600 text-white"
-                            : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                        }`}
-                      >
-                        {tab.label}
-                      </button>
-                    ))}
+                    ).map((tab, idx, arr) => {
+                      const selected = previewTab === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          id={`preview-tab-${tab.id}`}
+                          role="tab"
+                          type="button"
+                          aria-selected={selected}
+                          aria-controls={`preview-panel-${tab.id}`}
+                          tabIndex={selected ? 0 : -1}
+                          onClick={() => setPreviewTab(tab.id)}
+                          onKeyDown={(evt) => {
+                            let nextIdx: number | null = null;
+                            if (evt.key === "ArrowRight") nextIdx = (idx + 1) % arr.length;
+                            else if (evt.key === "ArrowLeft")
+                              nextIdx = (idx - 1 + arr.length) % arr.length;
+                            else if (evt.key === "Home") nextIdx = 0;
+                            else if (evt.key === "End") nextIdx = arr.length - 1;
+                            if (nextIdx !== null) {
+                              evt.preventDefault();
+                              const nextTab = arr[nextIdx];
+                              setPreviewTab(nextTab.id);
+                              document.getElementById(`preview-tab-${nextTab.id}`)?.focus();
+                            }
+                          }}
+                          className={`rounded-lg px-2.5 py-1 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 ${
+                            selected
+                              ? "bg-indigo-600 text-white"
+                              : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 
-                {previewTab === "dashboard" ? (
+                <div
+                  role="tabpanel"
+                  id={`preview-panel-${previewTab}`}
+                  aria-labelledby={`preview-tab-${previewTab}`}
+                >
+                  {previewTab === "dashboard" ? (
                   <div className="mt-4 space-y-4">
                     <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                       {[
@@ -275,6 +310,7 @@ export function LandingPage() {
                     ))}
                   </div>
                 ) : null}
+                </div>
               </div>
             </div>
           </div>

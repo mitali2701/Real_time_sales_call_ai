@@ -180,16 +180,33 @@ export function DemoPage() {
             { id: "copilot", label: "Sales Copilot", icon: Sparkles },
             { id: "assistant", label: "AI Assistant", icon: Bot },
             { id: "crm", label: "CRM & Knowledge", icon: Users },
-          ].map((tab) => {
+          ].map((tab, idx, arr) => {
             const Icon = tab.icon;
             const selected = activeTab === tab.id;
             return (
               <button
                 key={tab.id}
+                id={`demo-tab-${tab.id}`}
                 role="tab"
                 type="button"
                 aria-selected={selected}
+                aria-controls={`demo-panel-${tab.id}`}
+                tabIndex={selected ? 0 : -1}
                 onClick={() => setActiveTab(tab.id as DemoTab)}
+                onKeyDown={(evt) => {
+                  let nextIdx: number | null = null;
+                  if (evt.key === "ArrowRight") nextIdx = (idx + 1) % arr.length;
+                  else if (evt.key === "ArrowLeft")
+                    nextIdx = (idx - 1 + arr.length) % arr.length;
+                  else if (evt.key === "Home") nextIdx = 0;
+                  else if (evt.key === "End") nextIdx = arr.length - 1;
+                  if (nextIdx !== null) {
+                    evt.preventDefault();
+                    const nextTab = arr[nextIdx];
+                    setActiveTab(nextTab.id as DemoTab);
+                    document.getElementById(`demo-tab-${nextTab.id}`)?.focus();
+                  }
+                }}
                 className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 ${
                   selected
                     ? "bg-indigo-600 text-white shadow-xs"
@@ -204,7 +221,12 @@ export function DemoPage() {
         </div>
 
         {activeTab === "overview" ? (
-          <section aria-label="Synthetic dashboard overview" className="space-y-6">
+          <section
+            id="demo-panel-overview"
+            role="tabpanel"
+            aria-labelledby="demo-tab-overview"
+            className="space-y-6"
+          >
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {[
                 { label: "Sample Conversations", value: SYNTHETIC_OVERVIEW_KPIS.conversationsCount, hint: "Consented + analyzed" },
@@ -298,13 +320,19 @@ export function DemoPage() {
         ) : null}
 
         {activeTab === "conversation" ? (
-          <section aria-label="Synthetic conversation intelligence" className="space-y-5">
+          <section
+            id="demo-panel-conversation"
+            role="tabpanel"
+            aria-labelledby="demo-tab-conversation"
+            className="space-y-5"
+          >
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
               <div className="flex flex-wrap gap-2">
                 {SYNTHETIC_CONVERSATIONS.map((conv) => (
                   <button
                     key={conv.id}
                     type="button"
+                    aria-pressed={selectedConvId === conv.id}
                     onClick={() => {
                       setSelectedConvId(conv.id);
                       setLeadPreviewConfirmed(false);
@@ -323,6 +351,7 @@ export function DemoPage() {
 
               <button
                 type="button"
+                aria-pressed={consentPreviewOn}
                 onClick={() => setConsentPreviewOn((v) => !v)}
                 className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
               >
@@ -360,6 +389,7 @@ export function DemoPage() {
                         <button
                           key={role}
                           type="button"
+                          aria-pressed={speakerFilter === role}
                           onClick={() => setSpeakerFilter(role)}
                           className={`rounded-md px-2.5 py-1 text-xs font-medium capitalize ${
                             speakerFilter === role
@@ -393,7 +423,7 @@ export function DemoPage() {
 
                 <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-2">
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-base font-semibold text-slate-900">AI Call Analysis</h3>
+                    <h2 className="text-base font-semibold text-slate-900">AI Call Analysis</h2>
                     <Badge tone="success">{activeConv.sentiment}</Badge>
                   </div>
                   <p className="text-[11px] font-medium text-indigo-700">
@@ -431,7 +461,9 @@ export function DemoPage() {
 
         {activeTab === "copilot" ? (
           <section
-            aria-label="Synthetic sales copilot"
+            id="demo-panel-copilot"
+            role="tabpanel"
+            aria-labelledby="demo-tab-copilot"
             className="space-y-4 rounded-xl border border-indigo-200 bg-white p-6 shadow-xs"
           >
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -445,14 +477,21 @@ export function DemoPage() {
               <button
                 type="button"
                 onClick={() => {
-                  if (navigator.clipboard?.writeText) {
-                    void navigator.clipboard.writeText(activeConv.copilot.aiReply);
+                  if (!navigator.clipboard?.writeText) {
+                    return;
                   }
-                  setCopiedReply(true);
-                  if (copyTimerRef.current) {
-                    clearTimeout(copyTimerRef.current);
-                  }
-                  copyTimerRef.current = setTimeout(() => setCopiedReply(false), 1800);
+                  void navigator.clipboard
+                    .writeText(activeConv.copilot.aiReply)
+                    .then(() => {
+                      setCopiedReply(true);
+                      if (copyTimerRef.current) {
+                        clearTimeout(copyTimerRef.current);
+                      }
+                      copyTimerRef.current = setTimeout(() => setCopiedReply(false), 1800);
+                    })
+                    .catch(() => {
+                      setCopiedReply(false);
+                    });
                 }}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50"
               >
@@ -527,7 +566,12 @@ export function DemoPage() {
         ) : null}
 
         {activeTab === "assistant" ? (
-          <section aria-label="Synthetic AI assistant preview" className="space-y-4">
+          <section
+            id="demo-panel-assistant"
+            role="tabpanel"
+            aria-labelledby="demo-tab-assistant"
+            className="space-y-4"
+          >
             <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-base font-semibold text-slate-900">
@@ -563,7 +607,7 @@ export function DemoPage() {
                   value={assistantInput}
                   onChange={(e) => setAssistantInput(e.target.value)}
                   placeholder="Type a synthetic test question (e.g. battery warranty or custom discount)..."
-                  className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+                  className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
                 />
                 <button
                   type="submit"
@@ -607,7 +651,12 @@ export function DemoPage() {
         ) : null}
 
         {activeTab === "crm" ? (
-          <section aria-label="Synthetic CRM and knowledge base" className="grid gap-6 lg:grid-cols-3">
+          <section
+            id="demo-panel-crm"
+            role="tabpanel"
+            aria-labelledby="demo-tab-crm"
+            className="grid gap-6 lg:grid-cols-3"
+          >
             <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-base font-semibold text-slate-900">
@@ -618,6 +667,7 @@ export function DemoPage() {
                     <button
                       key={stage}
                       type="button"
+                      aria-pressed={stageFilter === stage}
                       onClick={() => setStageFilter(stage)}
                       className={`rounded-md px-2.5 py-1 text-xs font-medium capitalize ${
                         stageFilter === stage

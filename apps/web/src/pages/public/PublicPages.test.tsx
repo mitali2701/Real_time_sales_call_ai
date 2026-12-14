@@ -61,8 +61,11 @@ describe("Public SaaS Landing, Synthetic Demo & Legal Pages", () => {
       screen.getByRole("heading", { name: /Built Defense-First Without Exaggerated Claims/i }),
     ).toBeInTheDocument();
 
-    // Switch preview tabs cleanly
-    await user.click(screen.getByRole("button", { name: "Copilot" }));
+    // Switch preview tabs cleanly and verify ARIA tab/tabpanel semantics
+    const copilotTab = screen.getByRole("tab", { name: "Copilot" });
+    await user.click(copilotTab);
+    expect(copilotTab).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tabpanel")).toBeInTheDocument();
     expect(screen.getByText(/Grounded Copilot Suggestion/i)).toBeInTheDocument();
 
     // Footer legal links exist
