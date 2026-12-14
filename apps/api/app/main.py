@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -15,8 +16,9 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.ai.adapters.base import LLMUnsafeUrlError
+from app.ai.adapters.base import LLMConfigurationError, LLMUnsafeUrlError
 from app.ai.adapters.health import ai_health_router, get_llm_adapter
+from app.ai.adapters.repository import resolve_provider_model_names
 from app.ai.agents.sales_copilot import sales_copilot_router
 from app.ai.agents.support import assistant_router
 from app.analytics.router import analytics_router, exports_router
@@ -239,28 +241,29 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         model_adapter_state = "deterministic_fallback"
         try:
-            adapter = get_llm_adapter(request, app_settings)
+            primary_model, secondary_model, _ = resolve_provider_model_names(app_settings)
+            adapter = await asyncio.to_thread(get_llm_adapter, request, app_settings)
             connect_to = min(1.5, app_settings.llm_connect_timeout_seconds)
             first_token_to = min(2.0, app_settings.llm_first_token_timeout_seconds)
             total_to = min(3.0, app_settings.llm_total_timeout_seconds)
             primary_status = await adapter.health_check(
-                model=app_settings.llm_primary_model,
+                model=primary_model,
                 connect_timeout_seconds=connect_to,
                 first_token_timeout_seconds=first_token_to,
                 total_timeout_seconds=total_to,
             )
             if primary_status.healthy:
                 model_adapter_state = f"{adapter.provider_name}_primary"
-            else:
+            elif secondary_model != primary_model:
                 secondary_status = await adapter.health_check(
-                    model=app_settings.llm_secondary_model,
+                    model=secondary_model,
                     connect_timeout_seconds=connect_to,
                     first_token_timeout_seconds=first_token_to,
                     total_timeout_seconds=total_to,
                 )
                 if secondary_status.healthy:
                     model_adapter_state = f"{adapter.provider_name}_secondary"
-        except (LLMUnsafeUrlError, Exception):
+        except (LLMConfigurationError, LLMUnsafeUrlError, Exception):
             model_adapter_state = "deterministic_fallback"
 
         return JSONResponse(

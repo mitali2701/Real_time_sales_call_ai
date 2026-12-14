@@ -87,11 +87,19 @@ class OpenAICompatibleLLMAdapter(LLMAdapter):
         request: LLMGenerateRequest,
     ) -> LLMGenerateResult:
         started = time.monotonic()
+        system_content = request.system_prompt
+        if request.response_schema is not None:
+            compact_schema = json.dumps(request.response_schema, separators=(",", ":"))
+            system_content = (
+                f"{request.system_prompt}\n\n"
+                "Return ONLY a single valid JSON object strictly matching this JSON Schema "
+                f"(no markdown fences, no extra keys): {compact_schema}"
+            )
         payload: dict[str, Any] = {
             "model": request.model,
             "temperature": float(request.temperature),
             "messages": [
-                {"role": "system", "content": request.system_prompt},
+                {"role": "system", "content": system_content},
                 {"role": "user", "content": request.user_prompt},
             ],
         }
@@ -155,11 +163,12 @@ class OpenAICompatibleLLMAdapter(LLMAdapter):
         raw_usage = body.get("usage")
         usage = raw_usage if isinstance(raw_usage, dict) else {}
         latency_ms = int((time.monotonic() - started) * 1000)
-        resolved_model = str(body.get("model") or request.model)
+        resolved_model = (str(body.get("model") or "").strip() or request.model)[:120]
+        resolved_digest = str(body.get("system_fingerprint") or "").strip()[:128]
         return LLMGenerateResult(
             text=content,
             model=resolved_model,
-            digest=str(body.get("system_fingerprint") or ""),
+            digest=resolved_digest,
             prompt_tokens=int(usage.get("prompt_tokens") or 0),
             completion_tokens=int(usage.get("completion_tokens") or 0),
             latency_ms=latency_ms,

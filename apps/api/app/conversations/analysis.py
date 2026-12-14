@@ -15,8 +15,15 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.adapters.base import LLMGenerateResult, LLMStructuredOutputError
-from app.ai.adapters.ollama import OllamaHttpLLMAdapter
+from app.ai.adapters.base import (
+    LLMAdapter,
+    LLMConfigurationError,
+    LLMGenerateResult,
+    LLMStructuredOutputError,
+    LLMUnsafeUrlError,
+)
+from app.ai.adapters.health import get_llm_adapter
+from app.ai.adapters.ollama import MisconfiguredLLMAdapter
 from app.ai.adapters.repository import SqlModelConfigRepository
 from app.ai.fallback.rules import (
     classify_intent_rules,
@@ -379,6 +386,25 @@ def _deterministic_analysis_fallback(
     return analysis.model_dump(mode="json")
 
 
+def _analysis_llm_schema() -> dict[str, Any]:
+    """Return a compact LLM-facing schema omitting server-owned provenance and unused catalogue."""
+    schema = ConversationAnalysisV1Out.model_json_schema()
+    props = dict(schema.get("properties") or {})
+    for server_only in ("schema_version", "provenance", "product_recommendation"):
+        props.pop(server_only, None)
+    schema["properties"] = props
+    req = [r for r in (schema.get("required") or []) if r in props]
+    schema["required"] = req
+    defs = dict(schema.get("$defs") or {})
+    for unused_def in ("ProvenanceOut", "ProductRecommendationOut"):
+        defs.pop(unused_def, None)
+    if defs:
+        schema["$defs"] = defs
+    else:
+        schema.pop("$defs", None)
+    return schema
+
+
 class ConversationAnalysisService:
     """Orchestrates template-driven, PII-masked, provenance-tracked conversation analysis."""
 
@@ -445,16 +471,14 @@ class ConversationAnalysisService:
                 raise LLMStructuredOutputError("Model response must be a JSON object.")
 
             candidate = dict(raw)
-            candidate.setdefault("schema_version", "1")
-            candidate.setdefault(
-                "provenance",
-                {
-                    "model": res.model,
-                    "digest": res.digest,
-                    "tier": "primary",
-                    "latency_ms": res.latency_ms,
-                },
-            )
+            # Server always owns schema_version and provenance; never let LLM output fail validation
+            candidate["schema_version"] = "1"
+            candidate["provenance"] = {
+                "model": res.model,
+                "digest": res.digest,
+                "tier": "primary",
+                "latency_ms": res.latency_ms,
+            }
             try:
                 parsed = ConversationAnalysisV1Out.model_validate(candidate)
             except ValidationError as exc:
@@ -497,7 +521,7 @@ class ConversationAnalysisService:
             system_prompt=prompt.system_prompt,
             user_prompt=prompt.user_prompt,
             request_id=request_id,
-            response_schema=ConversationAnalysisV1Out.model_json_schema(),
+            response_schema=_analysis_llm_schema(),
             validator=_validate_model_result,
             fallback_fn=lambda: _deterministic_analysis_fallback(
                 transcript=masked_transcript,
@@ -570,10 +594,14 @@ def get_model_router(
             max_per_org=settings.ai_max_concurrent_per_org,
         )
         request.app.state.ai_fair_scheduler = scheduler
-    adapter = OllamaHttpLLMAdapter(
-        base_url=settings.ollama_base_url,
-        allowed_service_hosts=settings.allowed_ollama_hosts,
-    )
+    adapter: LLMAdapter
+    try:
+        adapter = get_llm_adapter(request, settings)
+    except (LLMConfigurationError, LLMUnsafeUrlError) as exc:
+        adapter = MisconfiguredLLMAdapter(
+            provider_name=settings.llm_provider.strip().lower() or "ollama",
+            detail=str(exc),
+        )
     return ModelRouter(
         settings=settings,
         primary_adapter=adapter,
