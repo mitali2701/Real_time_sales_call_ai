@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { PublicOnlyRoute, RequireAuth, RequirePermission } from "./components/guards/RouteGuards";
 import { AppShell } from "./components/layout/AppShell";
 import { DemoStatusBanner } from "./components/layout/DemoStatusBanner";
@@ -28,10 +28,19 @@ import { TeamSettingsPage } from "./pages/TeamSettingsPage";
 import { TicketsPage } from "./pages/tickets/TicketsPage";
 import { VerifyEmailPage } from "./pages/VerifyEmailPage";
 import { WorkflowsPage } from "./pages/workflows/WorkflowsPage";
+import { DemoPage } from "./pages/public/DemoPage";
+import { LandingPage } from "./pages/public/LandingPage";
+import { PrivacyPage } from "./pages/public/PrivacyPage";
+import { TermsPage } from "./pages/public/TermsPage";
 
 export function AppRoutes() {
   return (
     <Routes>
+      <Route path="/" element={<LandingPage />} />
+      <Route path="/demo" element={<DemoPage />} />
+      <Route path="/privacy" element={<PrivacyPage />} />
+      <Route path="/terms" element={<TermsPage />} />
+
       <Route element={<PublicOnlyRoute />}>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
@@ -85,7 +94,6 @@ export function AppRoutes() {
         </Route>
       </Route>
 
-      <Route path="/" element={<Navigate to="/dashboard" replace />} />
       <Route path="*" element={<NotFoundPage />} />
     </Routes>
   );
