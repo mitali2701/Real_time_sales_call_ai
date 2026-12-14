@@ -211,7 +211,9 @@ class Settings(BaseSettings):
         return tuple(keys)
 
     def model_post_init(self, __context: Any) -> None:
-        """Populate an ephemeral signing secret for unconfigured local/test runs."""
+        """Enforce safe environment defaults and forbid SQL echo logging outside local/test."""
+        if not self.is_local_or_test and self.db_echo:
+            raise ValueError("DB_ECHO cannot be enabled outside local/test environments.")
         if self.is_local_or_test and not self.secret_key.strip():
             self.secret_key = secrets.token_hex(32)
 

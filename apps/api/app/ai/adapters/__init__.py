@@ -1,4 +1,4 @@
-﻿"""Provider-neutral LLM adapter interfaces and private-network Ollama implementation."""
+"""Provider-neutral LLM adapter interfaces and private-network Ollama implementation."""
 
 from app.ai.adapters.base import (
     AdapterHealthStatus,
@@ -23,6 +23,7 @@ from app.ai.adapters.health import (
 )
 from app.ai.adapters.ollama import (
     DeterministicStubLLMAdapter,
+    MisconfiguredLLMAdapter,
     OllamaHttpLLMAdapter,
     StubCallRecord,
     build_llm_adapter,
@@ -33,7 +34,11 @@ from app.ai.adapters.repository import (
     ModelConfigRepository,
     SqlModelConfigRepository,
     StaticModelConfigRepository,
+    apply_provider_model_precedence,
     default_model_config_for_task,
+    normalize_llm_provider,
+    resolve_effective_task_model_config,
+    resolve_provider_model_names,
 )
 
 __all__ = [
@@ -49,6 +54,7 @@ __all__ = [
     "LLMTimeoutError",
     "LLMUnavailableError",
     "LLMUnsafeUrlError",
+    "MisconfiguredLLMAdapter",
     "ModelConfigRecord",
     "ModelConfigRepository",
     "OllamaHttpLLMAdapter",
@@ -57,10 +63,14 @@ __all__ = [
     "StaticModelConfigRepository",
     "StubCallRecord",
     "ai_health_router",
+    "apply_provider_model_precedence",
     "build_llm_adapter",
     "default_model_config_for_task",
     "get_llm_adapter",
     "get_model_config_repository",
+    "normalize_llm_provider",
+    "resolve_effective_task_model_config",
+    "resolve_provider_model_names",
     "resolve_task_model_config",
     "validate_private_ollama_url",
     "validate_public_https_endpoint",

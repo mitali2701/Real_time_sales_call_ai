@@ -543,7 +543,7 @@ class KnowledgeIngestionService:
                 document_id=document_id,
                 version_id=version_id,
                 reason="Document parsing exceeded CPU/time cap.",
-                retryable=True,
+                retryable=False,
             )
         except (DocumentParseError, FileStorageError) as exc:
             await repo.rollback()
