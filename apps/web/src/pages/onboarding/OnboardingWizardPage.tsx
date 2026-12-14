@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Circle, UploadCloud } from "lucide-react";
+import { CheckCircle2, Circle, Sparkles, UploadCloud } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -27,6 +27,7 @@ import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
 import { LoadingState } from "../../components/ui/LoadingState";
+import { PageHeader } from "../../components/ui/PageHeader";
 import { useAuth } from "../../features/auth/auth-context";
 import { hasPermission } from "../../lib/permissions";
 
@@ -480,26 +481,28 @@ export function OnboardingWizardPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Organization Onboarding Wizard</h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Resumable 7-step configuration for {setup?.organization_name ?? "your workspace"}.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Badge tone={setup?.is_completed ? "success" : "brand"}>
-            {setup?.completed_steps.length ?? 0} / {STEP_META.length} completed
-          </Badge>
-          {setup?.is_completed ? <Badge tone="success">Setup Complete</Badge> : null}
-        </div>
-      </div>
+      <PageHeader
+        eyebrow="Workspace Setup"
+        title="Organization Onboarding Wizard"
+        subtitle={`Resumable 7-step configuration for ${setup?.organization_name ?? "your workspace"}.`}
+        icon={Sparkles}
+        tone="amber"
+        breadcrumbs={[{ label: "Workspace", to: "/dashboard" }, { label: "Onboarding Wizard" }]}
+        badges={
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone={setup?.is_completed ? "teal" : "brand"}>
+              {setup?.completed_steps.length ?? 0} / {STEP_META.length} completed
+            </Badge>
+            {setup?.is_completed ? <Badge tone="teal">Setup Complete</Badge> : null}
+          </div>
+        }
+      />
 
       {setupQuery.error ? (
         <Alert error={setupQuery.error} onRetry={() => void setupQuery.refetch()} />
       ) : null}
 
-      <nav aria-label="Onboarding steps" className="grid gap-2 sm:grid-cols-2 lg:grid-cols-7">
+      <nav aria-label="Onboarding steps" className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
         {STEP_META.map((step, index) => {
           const isCurrent = step.key === activeStep;
           const isDone = completedSet.has(step.key);
@@ -513,26 +516,29 @@ export function OnboardingWizardPage() {
                 setLocalError(null);
                 setActiveStep(step.key);
               }}
-              className={`flex flex-col rounded-xl border p-3 text-left transition focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
+              className={`flex flex-col rounded-2xl border p-3.5 text-left transition focus:outline-none focus:ring-2 focus:ring-[#6d28d9] ${
                 isCurrent
-                  ? "border-indigo-600 bg-indigo-50/70"
+                  ? "border-[#6d28d9] bg-[#f4efff] shadow-xs"
                   : isDone
-                    ? "border-emerald-200 bg-white hover:bg-emerald-50/40"
-                    : "border-slate-200 bg-white hover:bg-slate-50"
+                    ? "border-[#a7e9d7] bg-[#e9fbf6]/55 hover:bg-[#e9fbf6]"
+                    : "border-[#e5ded1] bg-[#fffdf9] hover:bg-[#f3efe8]"
               }`}
             >
-              <div className="flex items-center justify-between gap-2 text-xs font-semibold">
-                <span className={isCurrent ? "text-indigo-700" : "text-slate-600"}>
+              <div className="flex items-center justify-between gap-2 text-xs font-bold">
+                <span className={isCurrent ? "text-[#5b21b6]" : isDone ? "text-[#0f766e]" : "text-[#716784]"}>
                   Step {index + 1}
                 </span>
                 {isDone ? (
-                  <CheckCircle2 className="h-4 w-4 text-emerald-600" aria-hidden="true" />
+                  <CheckCircle2 className="h-4 w-4 text-[#0f766e]" aria-hidden="true" />
                 ) : (
-                  <Circle className="h-4 w-4 text-slate-300" aria-hidden="true" />
+                  <Circle
+                    className={`h-4 w-4 ${isCurrent ? "text-[#6d28d9]" : "text-[#d4cab9]"}`}
+                    aria-hidden="true"
+                  />
                 )}
               </div>
-              <span className="mt-1 text-sm font-semibold text-slate-900">{step.title}</span>
-              <span className="text-[11px] text-slate-600">{step.summary}</span>
+              <span className="mt-1.5 text-sm font-bold text-[#1c1726]">{step.title}</span>
+              <span className="mt-0.5 text-[11px] leading-snug text-[#554c66]">{step.summary}</span>
             </button>
           );
         })}
@@ -550,7 +556,7 @@ export function OnboardingWizardPage() {
       ) : null}
       {stepMutation.error ? <Alert error={stepMutation.error} /> : null}
 
-      <section className="rounded-xl border border-slate-200 bg-white p-6 space-y-5">
+      <section className="space-y-5 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs">
         {activeStep === "organization" ? (
           <div className="space-y-4">
             <h2 className="text-lg font-semibold text-slate-900">

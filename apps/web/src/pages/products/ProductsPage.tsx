@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Package } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
   createOffer,
@@ -24,6 +25,7 @@ import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
 import { LoadingState } from "../../components/ui/LoadingState";
+import { PageHeader } from "../../components/ui/PageHeader";
 import { useAuth } from "../../features/auth/auth-context";
 import { hasPermission } from "../../lib/permissions";
 
@@ -369,20 +371,20 @@ export function ProductsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900">Products, Services &amp; Offers</h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Authoritative organization catalogue validated by your active industry template schema.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Badge tone="neutral">
-            Total items: {productsQuery.data?.total ?? 0}
-          </Badge>
-          <Badge tone="muted">CSV Bulk Import: Not yet available (Class B)</Badge>
-        </div>
-      </div>
+      <PageHeader
+        eyebrow="Authoritative Catalogue"
+        title="Products, Services & Offers"
+        subtitle="Authoritative organization catalogue validated by your active industry template schema."
+        icon={Package}
+        tone="teal"
+        breadcrumbs={[{ label: "Workspace", to: "/dashboard" }, { label: "Products & Offers" }]}
+        badges={
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone="plum">Total items: {productsQuery.data?.total ?? 0}</Badge>
+            <Badge tone="muted">CSV Bulk Import: Not yet available (Class B)</Badge>
+          </div>
+        }
+      />
 
       {productsQuery.error ? (
         <Alert error={productsQuery.error} onRetry={() => void productsQuery.refetch()} />
@@ -394,7 +396,7 @@ export function ProductsPage() {
         </Alert>
       ) : null}
 
-      <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-6">
+      <section className="space-y-4 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-5 shadow-2xs sm:p-6">
         <div className="grid gap-3 md:grid-cols-4">
           <Input
             label="Search catalogue"
@@ -521,7 +523,7 @@ export function ProductsPage() {
       </section>
 
       {canWrite ? (
-        <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-6">
+        <section className="space-y-4 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-5 shadow-2xs sm:p-6">
           <div className="flex items-center justify-between">
             <h2 className="text-lg font-semibold text-slate-900">
               {editingProduct ? `Edit Item (${editingProduct.sku})` : "Add Product or Service"}
@@ -695,7 +697,7 @@ export function ProductsPage() {
         </Alert>
       )}
 
-      <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-6">
+      <section className="space-y-4 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-5 shadow-2xs sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-lg font-semibold text-slate-900">Time-Bound Offers</h2>
           <label className="inline-flex items-center gap-2 text-xs text-slate-700">
@@ -711,28 +713,30 @@ export function ProductsPage() {
           </label>
         </div>
 
-        {offersQuery.error ? (
+        {offersQuery.isLoading ? (
+          <LoadingState label="Loading promotional offers..." />
+        ) : offersQuery.error ? (
           <Alert error={offersQuery.error} onRetry={() => void offersQuery.refetch()} />
         ) : null}
         {deleteOfferMutation.error ? <Alert error={deleteOfferMutation.error} /> : null}
         {toggleOfferMutation.error ? <Alert error={toggleOfferMutation.error} /> : null}
-        {(offersQuery.data ?? []).length === 0 ? (
-          <p className="text-sm text-slate-600">No promotional offers configured yet.</p>
-        ) : (
-          <ul className="space-y-2">
+        {!offersQuery.isLoading && (offersQuery.data ?? []).length === 0 ? (
+          <p className="text-sm text-[#716784]">No promotional offers configured yet.</p>
+        ) : !offersQuery.isLoading ? (
+          <ul className="space-y-2.5">
             {(offersQuery.data ?? []).map((offer) => (
               <li
                 key={offer.id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 px-4 py-3 text-sm"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#e5ded1] bg-[#faf8f5] px-4 py-3 text-sm"
               >
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="font-semibold text-slate-900">{offer.title}</span>
-                    <Badge tone={offer.is_currently_valid ? "success" : "muted"}>
+                    <span className="font-bold text-[#1c1726]">{offer.title}</span>
+                    <Badge tone={offer.is_currently_valid ? "teal" : "muted"}>
                       {offer.is_currently_valid ? "Currently valid" : "Inactive / Expired"}
                     </Badge>
                   </div>
-                  <p className="mt-1 text-xs text-slate-600">
+                  <p className="mt-1 text-xs text-[#554c66]">
                     {offer.discount_type === "percent"
                       ? `${offer.discount_value}% off`
                       : `${offer.discount_value} (${offer.discount_type})`}{" "}
@@ -741,7 +745,7 @@ export function ProductsPage() {
                   </p>
                 </div>
                 {canWrite ? (
-                  <div className="inline-flex gap-2">
+                  <div className="inline-flex flex-wrap gap-2">
                     <Button
                       variant="secondary"
                       isLoading={toggleOfferMutation.isPending}
@@ -766,7 +770,7 @@ export function ProductsPage() {
               </li>
             ))}
           </ul>
-        )}
+        ) : null}
 
         {canWrite ? (
           <div className="grid gap-3 border-t border-slate-100 pt-4 md:grid-cols-3">

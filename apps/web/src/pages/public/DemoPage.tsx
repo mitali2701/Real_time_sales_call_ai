@@ -129,16 +129,16 @@ export function DemoPage() {
       <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
         <aside
           aria-label="Read-only product demo notice"
-          className="rounded-2xl border border-indigo-200 bg-indigo-50/90 p-4 text-sm text-indigo-950 shadow-xs"
+          className="rounded-2xl border border-[#d9c7ff] bg-[#f4efff] p-4 text-sm text-[#2e1065] shadow-2xs"
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-start gap-3">
-              <Info className="mt-0.5 h-5 w-5 shrink-0 text-indigo-700" aria-hidden="true" />
+              <Info className="mt-0.5 h-5 w-5 shrink-0 text-[#6d28d9]" aria-hidden="true" />
               <div>
-                <p className="font-semibold">
+                <p className="font-bold">
                   Interactive Product Demo · Read-Only Sample Data
                 </p>
-                <p className="mt-0.5 text-xs leading-relaxed text-indigo-900">
+                <p className="mt-0.5 text-xs leading-relaxed text-[#4e465c]">
                   No sign-in required. Explore all workflows using realistic sample data for
                   visitors, evaluators, and prospective teams. Actions here never access private
                   workspaces or change saved records.
@@ -147,7 +147,7 @@ export function DemoPage() {
             </div>
             <Link
               to="/register"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#6d28d9] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#5b21b6]"
             >
               Create Free Workspace
               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -157,20 +157,20 @@ export function DemoPage() {
 
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-2xl font-bold tracking-tight text-[#1c1726] sm:text-3xl">
                 Interactive Product Preview
               </h1>
               <Badge tone="brand">Sample Mode</Badge>
             </div>
-            <p className="mt-1 text-sm text-slate-600">
+            <p className="mt-1 text-sm text-[#554c66]">
               Explore CONVORA AI workflows safely across Dashboard, Conversation Intelligence,
               Grounded Copilot, Assistant Q&amp;A, and CRM Pipeline.
             </p>
           </div>
           <Link
             to="/login"
-            className="text-sm font-semibold text-indigo-700 hover:underline"
+            className="text-sm font-bold text-[#6d28d9] hover:underline"
           >
             Already have a beta workspace? Sign in
           </Link>
@@ -179,7 +179,7 @@ export function DemoPage() {
         <div
           role="tablist"
           aria-label="Demo workspace modules"
-          className="flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-white p-2 shadow-xs"
+          className="flex flex-wrap gap-2 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-2 shadow-2xs"
         >
           {[
             { id: "overview", label: "Dashboard Overview", icon: BarChart3 },
@@ -214,10 +214,10 @@ export function DemoPage() {
                     document.getElementById(`demo-tab-${nextTab.id}`)?.focus();
                   }
                 }}
-                className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 ${
+                className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6d28d9] ${
                   selected
-                    ? "bg-indigo-600 text-white shadow-xs"
-                    : "text-slate-700 hover:bg-slate-100"
+                    ? "bg-[#221933] text-white shadow-xs"
+                    : "text-[#4e465c] hover:bg-[#f3efe8]"
                 }`}
               >
                 <Icon className="h-4 w-4" aria-hidden="true" />

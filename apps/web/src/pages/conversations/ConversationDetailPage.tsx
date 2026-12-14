@@ -696,19 +696,23 @@ export function ConversationDetailPage() {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
+        <div className="min-w-0">
           <Link
             to="/conversations"
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-indigo-700 hover:underline"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#6d28d9] hover:text-[#5b21b6] hover:underline"
           >
-            <ArrowLeft className="h-4 w-4" /> Conversations
+            <ArrowLeft className="h-3.5 w-3.5" /> Back to Conversations
           </Link>
-          <h1 className="mt-1 text-2xl font-bold text-slate-900">{conversation.title}</h1>
-          <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-600">
-            <Badge tone="neutral">{conversation.channel}</Badge>
-            <Badge tone="success">{conversation.status}</Badge>
-            {conversation.handoff_required ? <Badge tone="warning">Handoff Flagged</Badge> : null}
-            <span>Language: {conversation.language}</span>
+          <h1 className="mt-1.5 text-2xl font-bold tracking-tight text-[#1c1726]">
+            {conversation.title}
+          </h1>
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[#554c66]">
+            <Badge tone="plum">{conversation.channel}</Badge>
+            <Badge tone="teal">{conversation.status}</Badge>
+            {conversation.handoff_required ? <Badge tone="coral">Handoff Flagged</Badge> : null}
+            <span className="rounded-full bg-[#f3efe8] px-2.5 py-0.5 font-medium text-[#3c344a]">
+              Language: {conversation.language}
+            </span>
           </div>
         </div>
         {canWrite ? (
@@ -738,33 +742,40 @@ export function ConversationDetailPage() {
       {/* Mandatory Consent Gate Banner */}
       <section
         aria-label="Consent Gate"
-        className={`rounded-xl border p-5 ${
+        className={`rounded-2xl border p-5 shadow-2xs ${
           hasRequiredConsent
-            ? "border-emerald-200 bg-emerald-50/50"
-            : "border-amber-300 bg-amber-50"
+            ? "border-[#a7e9d7] bg-[#e9fbf6]/75"
+            : "border-[#f7dca2] bg-[#fef6e4]"
         }`}
       >
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <ShieldCheck
-                className={`h-5 w-5 ${hasRequiredConsent ? "text-emerald-700" : "text-amber-700"}`}
-              />
-              <h2 className="text-base font-semibold text-slate-900">
+            <div className="flex items-center gap-2.5">
+              <span
+                className={`flex h-8 w-8 items-center justify-center rounded-xl ${
+                  hasRequiredConsent
+                    ? "bg-[#0f766e] text-white"
+                    : "bg-[#d97706] text-white"
+                }`}
+                aria-hidden="true"
+              >
+                <ShieldCheck className="h-4 w-4" />
+              </span>
+              <h2 className="text-base font-bold text-[#1c1726]">
                 {hasRequiredConsent
                   ? "Recording & Transcription Consent Active"
                   : "Consent Required Before Capture or Upload"}
               </h2>
             </div>
-            <p className="text-sm text-slate-700">
+            <p className="text-sm leading-relaxed text-[#3c344a]">
               Recording and audio upload remain blocked until explicit recording and transcription
               consent are granted.
             </p>
             <div className="flex flex-wrap gap-2 pt-1">
-              <Badge tone={effectiveConsent.recording ? "success" : "warning"}>
+              <Badge tone={effectiveConsent.recording ? "teal" : "warning"}>
                 recording: {effectiveConsent.recording ? "granted" : "missing"}
               </Badge>
-              <Badge tone={effectiveConsent.transcription ? "success" : "warning"}>
+              <Badge tone={effectiveConsent.transcription ? "teal" : "warning"}>
                 transcription: {effectiveConsent.transcription ? "granted" : "missing"}
               </Badge>
             </div>
@@ -778,7 +789,7 @@ export function ConversationDetailPage() {
                 aria-label="Lawful basis"
                 value={lawfulBasis}
                 onChange={(e) => setLawfulBasis(e.target.value as LawfulBasis)}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
+                className="rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3 py-2 text-xs font-medium text-[#1c1726] focus:border-[#6d28d9] focus:outline-none"
               >
                 <option value="customer_affirmative">Customer Affirmative</option>
                 <option value="contractual_notice">Contractual Notice</option>
@@ -786,6 +797,7 @@ export function ConversationDetailPage() {
               </select>
               {!hasRequiredConsent ? (
                 <Button
+                  variant="teal"
                   onClick={() => grantConsentMutation.mutate()}
                   isLoading={grantConsentMutation.isPending}
                 >
@@ -819,9 +831,9 @@ export function ConversationDetailPage() {
 
       {/* Live Browser Capture & Audio Upload */}
       <div className="grid gap-6 lg:grid-cols-2">
-        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <h2 className="text-base font-semibold text-slate-900">Live Browser Capture</h2>
-          <p className="mt-1 text-sm text-slate-600">
+        <section className="rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-5 shadow-2xs">
+          <h2 className="text-base font-bold text-[#1c1726]">Live Browser Capture</h2>
+          <p className="mt-1 text-sm text-[#554c66]">
             Streams consented microphone chunks via MediaRecorder with automatic retry.
           </p>
 
@@ -846,13 +858,13 @@ export function ConversationDetailPage() {
                 Stop Recording ({recordingSeconds}s)
               </Button>
             )}
-            {chunkStatus ? <span className="text-xs text-slate-600">{chunkStatus}</span> : null}
+            {chunkStatus ? <span className="text-xs font-medium text-[#554c66]">{chunkStatus}</span> : null}
           </div>
         </section>
 
-        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <h2 className="text-base font-semibold text-slate-900">Audio File Upload</h2>
-          <p className="mt-1 text-sm text-slate-600">
+        <section className="rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-5 shadow-2xs">
+          <h2 className="text-base font-bold text-[#1c1726]">Audio File Upload</h2>
+          <p className="mt-1 text-sm text-[#554c66]">
             Upload WAV, MP3, M4A, or WebM recordings (validated by server magic bytes &amp; consent).
           </p>
           <form onSubmit={handleUploadSubmit} className="mt-4 space-y-3">
@@ -865,12 +877,12 @@ export function ConversationDetailPage() {
               accept=".wav,.mp3,.m4a,.webm,audio/*"
               onChange={handleFileChange}
               disabled={!canWrite || !hasRequiredConsent}
-              className="block w-full text-sm text-slate-700 file:mr-4 file:rounded-lg file:border-0 file:bg-indigo-50 file:px-3 file:py-2 file:text-sm file:font-medium file:text-indigo-700 hover:file:bg-indigo-100"
+              className="block w-full text-sm text-[#3c344a] file:mr-4 file:rounded-xl file:border-0 file:bg-[#f4efff] file:px-3.5 file:py-2 file:text-xs file:font-semibold file:text-[#5b21b6] hover:file:bg-[#e7dcff]"
             />
             {audioValidationErr ? <Alert variant="error" title={audioValidationErr} /> : null}
             {activeJobState ? (
-              <div className="text-xs text-slate-600">
-                Transcription Job Status: <Badge tone="neutral">{activeJobState}</Badge>
+              <div className="text-xs text-[#554c66]">
+                Transcription Job Status: <Badge tone="brand">{activeJobState}</Badge>
               </div>
             ) : null}
             {activeJobError ? <Alert variant="error" title={activeJobError} /> : null}
@@ -886,53 +898,73 @@ export function ConversationDetailPage() {
         </section>
       </div>
 
-      {/* Transcript & Speaker Role Correction */}
+      {/* Transcript, Sales Copilot & Side Tools */}
       <div className="grid gap-6 lg:grid-cols-3">
-        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-2">
-          <h2 className="text-base font-semibold text-slate-900">Transcript</h2>
-          {segments.length === 0 ? (
-            <div className="mt-4">
-              <EmptyState
-                title="No transcript segments yet"
-                description="Grant consent and record live audio or upload an audio file to generate a transcript."
-              />
+        <div className="space-y-6 lg:col-span-2">
+          <section className="rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-5 shadow-2xs sm:p-6">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-base font-bold text-[#1c1726]">Transcript</h2>
+              {segments.length > 0 ? <Badge tone="neutral">{segments.length} segments</Badge> : null}
             </div>
-          ) : (
-            <ol className="mt-4 space-y-3">
-              {segments.map((seg) => (
-                <li key={seg.id} className="rounded-lg border border-slate-100 bg-slate-50 p-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold text-slate-900">{seg.speaker_label}</span>
-                      <Badge tone={seg.speaker_role === "customer" ? "success" : "neutral"}>
-                        {seg.speaker_role}
-                      </Badge>
+            {segments.length === 0 ? (
+              <div className="mt-4">
+                <EmptyState
+                  title="No transcript segments yet"
+                  description="Grant consent and record live audio or upload an audio file to generate a transcript."
+                />
+              </div>
+            ) : (
+              <ol className="mt-4 space-y-3">
+                {segments.map((seg) => (
+                  <li
+                    key={seg.id}
+                    className={`rounded-xl border p-3.5 ${
+                      seg.speaker_role === "customer"
+                        ? "border-[#b4ebd9] bg-[#e9fbf6]/55"
+                        : "border-[#e5ded1] bg-[#faf8f5]"
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#716784]">
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-[#1c1726]">{seg.speaker_label}</span>
+                        <Badge tone={seg.speaker_role === "customer" ? "teal" : "plum"}>
+                          {seg.speaker_role}
+                        </Badge>
+                      </div>
+                      <span className="font-mono text-[11px] tabular-nums">
+                        {(seg.start_ms / 1000).toFixed(1)}s – {(seg.end_ms / 1000).toFixed(1)}s
+                      </span>
                     </div>
-                    <span>
-                      {(seg.start_ms / 1000).toFixed(1)}s – {(seg.end_ms / 1000).toFixed(1)}s
-                    </span>
-                  </div>
-                  {/* Plain React text node prevents XSS (F-04) */}
-                  <p className="mt-1.5 text-sm whitespace-pre-wrap text-slate-800">{seg.text}</p>
-                </li>
-              ))}
-            </ol>
-          )}
-        </section>
+                    {/* Plain React text node prevents XSS (F-04) */}
+                    <p className="mt-1.5 text-sm leading-relaxed whitespace-pre-wrap text-[#1c1726]">
+                      {seg.text}
+                    </p>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </section>
+
+          <SalesCopilotPanel
+            conversationId={conversation.id}
+            customerId={conversation.customer_id}
+            hasContext={segments.length > 0 || Boolean(analysis)}
+          />
+        </div>
 
         <div className="space-y-6">
-          <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-            <h2 className="text-base font-semibold text-slate-900">Speaker Role Correction</h2>
-            <p className="mt-1 text-xs text-slate-600">
+          <section className="rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-5 shadow-2xs">
+            <h2 className="text-base font-bold text-[#1c1726]">Speaker Role Correction</h2>
+            <p className="mt-1 text-xs leading-relaxed text-[#554c66]">
               Confirm or reassign detected speakers between salesperson and customer.
             </p>
             {speakerLabels.length === 0 ? (
-              <p className="mt-3 text-sm text-slate-500">No speakers detected yet.</p>
+              <p className="mt-3 text-sm text-[#716784]">No speakers detected yet.</p>
             ) : (
               <div className="mt-3 space-y-3">
                 {speakerLabels.map((label) => (
                   <div key={label} className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-medium text-slate-800">{label}</span>
+                    <span className="text-sm font-semibold text-[#1c1726]">{label}</span>
                     <select
                       id={`speaker-role-${label.toLowerCase().replace(/[^a-z0-9_-]+/g, "-")}`}
                       name={`speakerRole-${label.toLowerCase().replace(/[^a-z0-9_-]+/g, "-")}`}
@@ -945,7 +977,7 @@ export function ConversationDetailPage() {
                           [label]: e.target.value as SpeakerRole,
                         }))
                       }
-                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900"
+                      className="rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3 py-1.5 text-xs font-medium text-[#1c1726] focus:border-[#6d28d9] focus:outline-none"
                     >
                       <option value="salesperson">Salesperson</option>
                       <option value="customer">Customer</option>
@@ -964,6 +996,7 @@ export function ConversationDetailPage() {
                         })),
                       )
                     }
+                    className="w-full"
                   >
                     Save Speaker Roles
                   </Button>
@@ -972,21 +1005,26 @@ export function ConversationDetailPage() {
             )}
           </section>
 
-          <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-            <h2 className="text-base font-semibold text-slate-900">Analysis</h2>
+          <section className="rounded-2xl border border-[#d9c7ff] bg-[#fffdf9] p-5 shadow-2xs">
+            <div className="flex items-center gap-2">
+              <Sparkles className="h-4 w-4 text-[#6d28d9]" />
+              <h2 className="text-base font-bold text-[#1c1726]">Analysis</h2>
+            </div>
             {analysis ? (
-              <div className="mt-3 space-y-2 text-sm text-slate-700">
+              <div className="mt-3 space-y-3 text-sm text-[#3c344a]">
                 <div className="flex flex-wrap gap-2">
-                  <Badge tone="neutral">Intent: {analysis.intent}</Badge>
-                  <Badge tone="success">
+                  <Badge tone="plum">Intent: {analysis.intent}</Badge>
+                  <Badge tone="teal">
                     Sentiment: {analysis.sentiment.label} ({analysis.sentiment.score.toFixed(2)})
                   </Badge>
                 </div>
-                <p className="text-sm text-slate-800">{analysis.summary}</p>
+                <p className="text-sm leading-relaxed text-[#1c1726]">{analysis.summary}</p>
                 {analysis.next_questions.length > 0 ? (
-                  <div>
-                    <p className="text-xs font-semibold text-slate-600 uppercase">Next Questions</p>
-                    <ul className="mt-1 list-disc pl-4 text-xs text-slate-700">
+                  <div className="rounded-xl bg-[#faf8f5] p-3">
+                    <p className="text-[11px] font-bold tracking-wider text-[#5b21b6] uppercase">
+                      Next Questions
+                    </p>
+                    <ul className="mt-1.5 list-disc space-y-1 pl-4 text-xs text-[#3c344a]">
                       {analysis.next_questions.map((q) => (
                         <li key={q}>{q}</li>
                       ))}
@@ -995,27 +1033,20 @@ export function ConversationDetailPage() {
                 ) : null}
               </div>
             ) : (
-              <p className="mt-2 text-sm text-slate-500">
+              <p className="mt-2 text-sm text-[#716784]">
                 Run analysis after transcription to view intent, sentiment, and summary.
               </p>
             )}
-            <div className="mt-4">
-              <SalesCopilotPanel
-                conversationId={conversation.id}
-                customerId={conversation.customer_id}
-                hasContext={segments.length > 0 || Boolean(analysis)}
-              />
-            </div>
           </section>
 
           {canWrite ? (
-            <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-              <h2 className="flex items-center gap-1.5 text-base font-semibold text-slate-900">
-                <AlertTriangle className="h-4 w-4 text-amber-600" />
+            <section className="rounded-2xl border border-[#fbc6be] bg-[#fffdf9] p-5 shadow-2xs">
+              <h2 className="flex items-center gap-2 text-base font-bold text-[#1c1726]">
+                <AlertTriangle className="h-4 w-4 text-[#dc4a38]" />
                 Human Handoff
               </h2>
               <form
-                className="mt-3 space-y-2"
+                className="mt-3 space-y-3"
                 onSubmit={(e) => {
                   e.preventDefault();
                   if (handoffReason.trim().length >= 2) handoffMutation.mutate();
@@ -1033,6 +1064,7 @@ export function ConversationDetailPage() {
                   variant="secondary"
                   isLoading={handoffMutation.isPending}
                   disabled={handoffReason.trim().length < 2}
+                  className="w-full"
                 >
                   Flag for Handoff
                 </Button>
@@ -1047,18 +1079,18 @@ export function ConversationDetailPage() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="withdraw-delete-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#181224]/60 p-4 backdrop-blur-xs"
         >
-          <div className="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-xl">
-            <h2 id="withdraw-delete-title" className="text-lg font-semibold text-slate-900">
+          <div className="max-h-[90vh] w-full max-w-md space-y-4 overflow-y-auto rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xl">
+            <h2 id="withdraw-delete-title" className="text-lg font-bold text-[#1c1726]">
               Withdraw consent and delete derived data?
             </h2>
-            <p className="text-sm text-slate-600">
+            <p className="text-sm leading-relaxed text-[#554c66]">
               This withdraws recording and transcription consent and permanently deletes uploaded
               audio, transcript segments, speaker mappings, and AI analysis while retaining the
               append-only consent record for compliance.
             </p>
-            <div className="flex justify-end gap-2">
+            <div className="flex flex-wrap justify-end gap-2">
               <Button
                 variant="secondary"
                 disabled={withdrawConsentMutation.isPending}

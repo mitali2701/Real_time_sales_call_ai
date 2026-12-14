@@ -1,5 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Users } from "lucide-react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -17,6 +18,7 @@ import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { Input } from "../components/ui/Input";
 import { EmptyState, LoadingState } from "../components/ui/LoadingState";
+import { PageHeader } from "../components/ui/PageHeader";
 import { useAuth } from "../features/auth/auth-context";
 import { hasPermission } from "../lib/permissions";
 
@@ -121,12 +123,14 @@ export function TeamSettingsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-bold text-slate-900">Team &amp; Invitations</h1>
-        <p className="mt-1 text-sm text-slate-600">
-          Manage active memberships and single-use invitations for this organization.
-        </p>
-      </div>
+      <PageHeader
+        eyebrow="Access Control"
+        title="Team & Invitations"
+        subtitle="Manage active memberships and single-use invitations for this organization."
+        icon={Users}
+        tone="teal"
+        breadcrumbs={[{ label: "Workspace", to: "/dashboard" }, { label: "Team & Invitations" }]}
+      />
 
       {actionError ? <Alert error={actionError} /> : null}
       {membersQuery.error ? (
@@ -137,7 +141,7 @@ export function TeamSettingsPage() {
       ) : null}
 
       {canWriteUsers ? (
-        <section className="rounded-xl border border-slate-200 bg-white p-6">
+        <section className="rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs">
           <h2 className="text-base font-semibold text-slate-900">Invite a team member</h2>
           <form
             onSubmit={(e) => void handleSubmit(onInviteSubmit)(e)}

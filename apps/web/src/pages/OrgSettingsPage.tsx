@@ -1,5 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Building2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -15,6 +16,7 @@ import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { Input } from "../components/ui/Input";
 import { LoadingState } from "../components/ui/LoadingState";
+import { PageHeader } from "../components/ui/PageHeader";
 import { Link } from "react-router-dom";
 import { useAuth } from "../features/auth/auth-context";
 import { hasPermission } from "../lib/permissions";
@@ -116,20 +118,22 @@ export function OrgSettingsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900">Organization Settings</h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Configure organization details scoped to the active tenant.
-          </p>
-        </div>
-        {orgQuery.data ? (
-          <div className="flex items-center gap-2">
-            <Badge tone="success">{orgQuery.data.status}</Badge>
-            <Badge tone="neutral">Plan: {orgQuery.data.plan}</Badge>
-          </div>
-        ) : null}
-      </div>
+      <PageHeader
+        eyebrow="Workspace Governance"
+        title="Organization Settings"
+        subtitle="Configure organization details scoped to the active tenant."
+        icon={Building2}
+        tone="plum"
+        breadcrumbs={[{ label: "Workspace", to: "/dashboard" }, { label: "Organization" }]}
+        badges={
+          orgQuery.data ? (
+            <div className="flex items-center gap-2">
+              <Badge tone="teal">{orgQuery.data.status}</Badge>
+              <Badge tone="plum">Plan: {orgQuery.data.plan}</Badge>
+            </div>
+          ) : null
+        }
+      />
 
       {orgQuery.error ? (
         <Alert error={orgQuery.error} onRetry={() => void orgQuery.refetch()} />
@@ -144,7 +148,7 @@ export function OrgSettingsPage() {
       <form
         onSubmit={(e) => void handleSubmit(onSubmit)(e)}
         noValidate
-        className="space-y-4 rounded-xl border border-slate-200 bg-white p-6"
+        className="space-y-4 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs"
       >
         <Input
           label="Organization name"
@@ -171,7 +175,7 @@ export function OrgSettingsPage() {
 
       <section
         aria-label="Industry Template Configuration"
-        className="space-y-4 rounded-xl border border-slate-200 bg-white p-6"
+        className="space-y-4 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>

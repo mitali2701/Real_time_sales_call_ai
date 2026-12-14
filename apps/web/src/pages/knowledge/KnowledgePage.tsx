@@ -1,5 +1,5 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { RefreshCw, Search, Trash2, UploadCloud } from "lucide-react";
+import { BookOpen, RefreshCw, Search, Trash2, UploadCloud } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import {
   deleteKnowledgeDocument,
@@ -20,15 +20,17 @@ import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
 import { EmptyState, LoadingState } from "../../components/ui/LoadingState";
+import { PageHeader } from "../../components/ui/PageHeader";
 import { useAuth } from "../../features/auth/auth-context";
 import { hasPermission } from "../../lib/permissions";
 
-const STATUS_BADGE: Record<string, "success" | "warning" | "neutral"> = {
-  indexed: "success",
-  ready: "success",
+const STATUS_BADGE: Record<string, "teal" | "warning" | "neutral" | "coral"> = {
+  indexed: "teal",
+  ready: "teal",
   processing: "warning",
   pending: "neutral",
-  failed: "warning",
+  failed: "coral",
+  dead_letter: "coral",
 };
 
 const ALLOWED_KB_EXTENSIONS = [".pdf", ".txt", ".docx", ".csv"];
@@ -199,23 +201,23 @@ export function KnowledgePage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Knowledge Base</h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Upload, inspect versioned documents, monitor indexing jobs, and test hybrid RAG search.
-          </p>
-        </div>
-        <Badge tone="brand">{docsQuery.data?.length ?? 0} documents</Badge>
-      </div>
+      <PageHeader
+        eyebrow="Grounded Corpus"
+        title="Knowledge Base"
+        subtitle="Upload, inspect versioned documents, monitor indexing jobs, and test hybrid RAG search."
+        icon={BookOpen}
+        tone="violet"
+        breadcrumbs={[{ label: "Workspace", to: "/dashboard" }, { label: "Knowledge Base" }]}
+        badges={<Badge tone="brand">{docsQuery.data?.length ?? 0} documents</Badge>}
+      />
 
       {docsQuery.error ? (
         <Alert error={docsQuery.error} onRetry={() => void docsQuery.refetch()} />
       ) : null}
 
       {canWrite ? (
-        <section className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
-          <h2 className="text-base font-semibold text-slate-900">Upload Knowledge Document</h2>
+        <section className="space-y-4 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs">
+          <h2 className="text-base font-bold text-[#1c1726]">Upload Knowledge Document</h2>
           {uploadMutation.error ? <Alert error={uploadMutation.error} /> : null}
           {uploadValidationError ? (
             <Alert variant="error" title="Invalid document file">
@@ -264,12 +266,14 @@ export function KnowledgePage() {
               const dropped = e.dataTransfer.files?.[0] ?? null;
               handleFileSelection(dropped);
             }}
-            className={`rounded-xl border-2 border-dashed p-5 text-center transition ${
-              dragActive ? "border-indigo-500 bg-indigo-50/70" : "border-slate-300 bg-slate-50"
+            className={`rounded-2xl border-2 border-dashed p-6 text-center transition ${
+              dragActive
+                ? "border-[#6d28d9] bg-[#f4efff]"
+                : "border-[#d4cab9] bg-[#faf8f5]"
             }`}
           >
-            <UploadCloud className="mx-auto h-7 w-7 text-slate-400" aria-hidden="true" />
-            <p className="mt-2 text-sm text-slate-700">
+            <UploadCloud className="mx-auto h-7 w-7 text-[#6d28d9]" aria-hidden="true" />
+            <p className="mt-2 text-sm text-[#3c344a]">
               Drag and drop <code>.pdf</code>, <code>.txt</code>, <code>.docx</code>, or{" "}
               <code>.csv</code> documents here, or pick a file below.
             </p>
@@ -278,7 +282,7 @@ export function KnowledgePage() {
               aria-label="Knowledge document file"
               type="file"
               accept=".pdf,.txt,.docx,.csv"
-              className="mt-3 text-xs text-slate-700"
+              className="mt-3 text-xs text-[#3c344a]"
               onChange={(e) => {
                 handleFileSelection(e.target.files?.[0] ?? null);
               }}
@@ -382,13 +386,14 @@ export function KnowledgePage() {
       ) : null}
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <section className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
-          <h2 className="text-base font-semibold text-slate-900">Indexed Documents</h2>
+        <section className="space-y-4 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs">
+          <h2 className="text-base font-bold text-[#1c1726]">Indexed Documents</h2>
           {reindexMutation.error ? <Alert error={reindexMutation.error} /> : null}
           {deleteMutation.error ? <Alert error={deleteMutation.error} /> : null}
 
           {!docsQuery.data?.length ? (
             <EmptyState
+              icon={BookOpen}
               title="No knowledge documents yet"
               description="Upload PDF, TXT, DOCX, or CSV files above to start building your grounded knowledge base."
             />
@@ -397,22 +402,22 @@ export function KnowledgePage() {
               {docsQuery.data.map((doc) => (
                 <li
                   key={doc.id}
-                  className={`rounded-lg border p-3 text-sm transition ${
+                  className={`rounded-xl border p-4 text-sm transition ${
                     selectedDocId === doc.id
-                      ? "border-indigo-500 bg-indigo-50/40"
-                      : "border-slate-200 bg-white"
+                      ? "border-[#6d28d9] bg-[#f4efff]/60"
+                      : "border-[#e5ded1] bg-[#faf8f5]"
                   }`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <button
                       type="button"
                       onClick={() => setSelectedDocId(doc.id)}
-                      className="text-left font-semibold text-slate-900 hover:text-indigo-700"
+                      className="text-left font-bold text-[#1c1726] hover:text-[#6d28d9]"
                     >
                       {doc.title}
                     </button>
                     <div className="flex items-center gap-1.5">
-                      <Badge tone="neutral">{doc.kind}</Badge>
+                      <Badge tone="plum">{doc.kind}</Badge>
                       <Badge tone={STATUS_BADGE[doc.status] ?? "neutral"}>{doc.status}</Badge>
                     </div>
                   </div>

@@ -31,24 +31,24 @@ export function PrivacyPage() {
     <PublicLayout>
       <div className="mx-auto max-w-4xl space-y-8 px-4 py-12 sm:px-6 lg:px-8">
         <div className="space-y-3">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-800">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#d9c7ff] bg-[#f4efff] px-3 py-1 text-xs font-semibold text-[#5b21b6]">
             <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
             CONVORA AI · Free Public Beta
           </span>
-          <h1 className="text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">
+          <h1 className="text-3xl font-bold tracking-tight text-[#1c1726] sm:text-4xl">
             Privacy Policy &amp; Data Handling
           </h1>
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-[#554c66]">
             Effective for the Free Public Beta release · Last updated December 2026
           </p>
         </div>
 
         <aside
           aria-label="Legal review disclosure"
-          className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"
+          className="rounded-2xl border border-[#f7dca2] bg-[#fef6e4] p-4 text-sm text-[#663607]"
         >
           <div className="flex items-start gap-3">
-            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" aria-hidden="true" />
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#b45309]" aria-hidden="true" />
             <div>
               <p className="font-semibold">Beta Transparency Notice — Legal Counsel Review Recommended</p>
               <p className="mt-1 leading-relaxed text-amber-900">
@@ -61,7 +61,7 @@ export function PrivacyPage() {
           </div>
         </aside>
 
-        <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+        <section className="space-y-3 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs">
           <h2 className="text-lg font-semibold text-slate-900">1. Information We Process</h2>
           <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-slate-700">
             <li>
@@ -85,7 +85,7 @@ export function PrivacyPage() {
           </ul>
         </section>
 
-        <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+        <section className="space-y-3 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs">
           <h2 className="text-lg font-semibold text-slate-900">
             2. Recording Consent, Withdrawal &amp; Deletion
           </h2>
@@ -100,7 +100,7 @@ export function PrivacyPage() {
           </p>
         </section>
 
-        <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+        <section className="space-y-3 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs">
           <h2 className="text-lg font-semibold text-slate-900">
             3. Cloud Services, AI Processing &amp; Beta Limits
           </h2>
@@ -139,7 +139,7 @@ export function PrivacyPage() {
           </ul>
         </section>
 
-        <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+        <section className="space-y-3 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs">
           <h2 className="flex items-center gap-2 text-lg font-semibold text-slate-900">
             <Lock className="h-5 w-5 text-indigo-600" aria-hidden="true" />
             4. Security Controls &amp; Honest Scope
@@ -154,7 +154,7 @@ export function PrivacyPage() {
 
         <section
           id="beta-support"
-          className="space-y-3 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs"
+          className="space-y-3 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs"
         >
           <h2 className="text-lg font-semibold text-slate-900">5. Beta Support &amp; Contact</h2>
           <p className="text-sm leading-relaxed text-slate-700">

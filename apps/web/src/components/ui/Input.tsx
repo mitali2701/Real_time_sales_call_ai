@@ -17,8 +17,8 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
   if (error) describedBy.push(`${inputId}-error`);
 
   return (
-    <div className="space-y-1.5">
-      <label htmlFor={inputId} className="block text-sm font-medium text-slate-800">
+    <div className="min-w-0 space-y-1.5">
+      <label htmlFor={inputId} className="block text-sm font-semibold text-[#221933]">
         {label}
       </label>
       <input
@@ -26,20 +26,20 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
         id={inputId}
         aria-invalid={Boolean(error) || undefined}
         aria-describedby={describedBy.length > 0 ? describedBy.join(" ") : undefined}
-        className={`block w-full rounded-lg border px-3 py-2 text-sm text-slate-900 shadow-xs placeholder:text-slate-400 focus:outline-2 focus:outline-offset-0 ${
+        className={`block w-full rounded-xl border px-3.5 py-2.5 text-sm text-[#1c1726] shadow-2xs transition placeholder:text-[#867c99] focus:outline-2 focus:outline-offset-0 ${
           error
-            ? "border-red-400 focus:border-red-500 focus:outline-red-500"
-            : "border-slate-300 bg-white focus:border-indigo-500 focus:outline-indigo-500"
+            ? "border-[#dc4a38] bg-[#fff9f8] focus:border-[#b93829] focus:outline-[#dc4a38]"
+            : "border-[#d4cab9] bg-[#fffdf9] focus:border-[#6d28d9] focus:outline-[#6d28d9]"
         } ${className}`}
         {...rest}
       />
       {hint ? (
-        <p id={`${inputId}-hint`} className="text-xs text-slate-500">
+        <p id={`${inputId}-hint`} className="text-xs text-[#716784]">
           {hint}
         </p>
       ) : null}
       {error ? (
-        <p id={`${inputId}-error`} role="alert" className="text-xs font-medium text-red-600">
+        <p id={`${inputId}-error`} role="alert" className="text-xs font-semibold text-[#b93829]">
           {error}
         </p>
       ) : null}

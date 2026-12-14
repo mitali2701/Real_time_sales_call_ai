@@ -1,16 +1,18 @@
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 
-type ButtonVariant = "primary" | "secondary" | "danger" | "ghost";
+type ButtonVariant = "primary" | "secondary" | "danger" | "ghost" | "teal";
 
 const VARIANT_STYLES: Record<ButtonVariant, string> = {
   primary:
-    "bg-indigo-600 text-white hover:bg-indigo-700 focus-visible:outline-indigo-600 disabled:bg-indigo-300",
+    "bg-[#6d28d9] text-white shadow-xs hover:bg-[#5b21b6] focus-visible:outline-[#6d28d9] disabled:bg-[#dcd0fa] disabled:text-[#2e1065] disabled:shadow-none",
   secondary:
-    "border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 focus-visible:outline-indigo-600 disabled:opacity-50",
+    "border border-[#d4cab9] bg-[#fffdf9] text-[#1c1726] shadow-2xs hover:bg-[#f3efe8] focus-visible:outline-[#6d28d9] disabled:opacity-60",
   danger:
-    "bg-red-600 text-white hover:bg-red-700 focus-visible:outline-red-600 disabled:bg-red-300",
+    "bg-[#dc4a38] text-white shadow-xs hover:bg-[#b93829] focus-visible:outline-[#dc4a38] disabled:bg-[#f9c9c3] disabled:text-[#6d1f16] disabled:shadow-none",
   ghost:
-    "text-slate-700 hover:bg-slate-100 focus-visible:outline-indigo-600 disabled:opacity-50",
+    "text-[#3c344a] hover:bg-[#efeaf7] hover:text-[#1c1726] focus-visible:outline-[#6d28d9] disabled:opacity-60",
+  teal:
+    "bg-[#0f766e] text-white shadow-xs hover:bg-[#115e59] focus-visible:outline-[#0f766e] disabled:bg-[#b8e2dc] disabled:text-[#0c4a42] disabled:shadow-none",
 };
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -33,7 +35,7 @@ export function Button({
       type={type}
       disabled={disabled || isLoading}
       aria-busy={isLoading || undefined}
-      className={`inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed ${VARIANT_STYLES[variant]} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed ${VARIANT_STYLES[variant]} ${className}`}
       {...rest}
     >
       {isLoading ? (

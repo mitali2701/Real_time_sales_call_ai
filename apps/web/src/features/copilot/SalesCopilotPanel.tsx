@@ -137,13 +137,15 @@ export function SalesCopilotPanel({
     return (
       <section
         aria-label="Sales Copilot"
-        className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600"
+        className="rounded-2xl border border-[#d9c7ff] bg-[#f7f4fc] p-5 text-sm text-[#554c66]"
       >
-        <div className="flex items-center gap-2 font-semibold text-slate-900">
-          <Sparkles className="h-4 w-4 text-indigo-600" />
+        <div className="flex items-center gap-2.5 font-bold text-[#1c1726]">
+          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#6d28d9] text-white">
+            <Sparkles className="h-4 w-4" />
+          </span>
           <h2>Sales Copilot</h2>
         </div>
-        <p className="mt-1 text-xs text-slate-600">
+        <p className="mt-2 text-xs leading-relaxed text-[#554c66]">
           Record or upload consented audio to generate grounded Sales Copilot suggestions and lead
           drafts.
         </p>
@@ -181,27 +183,33 @@ export function SalesCopilotPanel({
   return (
     <section
       aria-label="Sales Copilot"
-      className="space-y-4 rounded-xl border border-indigo-200 bg-white p-5 shadow-xs"
+      className="space-y-5 rounded-2xl border border-[#d9c7ff] bg-[#fffdf9] p-5 shadow-xs sm:p-6"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <Sparkles className="h-4 w-4 text-indigo-600" />
-          <h2 className="text-base font-semibold text-slate-900">Sales Copilot</h2>
-          <Badge tone={provenanceInfo.tone}>
-            {provenanceInfo.label} · {provenance.tier}
-          </Badge>
-          <span className="text-xs text-slate-500">{provenance.model}</span>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#efe8dc] pb-4">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#f4efff] text-[#6d28d9] ring-1 ring-[#d9c7ff]">
+            <Sparkles className="h-4 w-4" aria-hidden="true" />
+          </span>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-base font-bold text-[#1c1726]">Sales Copilot</h2>
+              <Badge tone={provenanceInfo.tone}>
+                {provenanceInfo.label} · {provenance.tier}
+              </Badge>
+            </div>
+            <p className="text-xs text-[#716784]">Model: {provenance.model}</p>
+          </div>
         </div>
         {canCreateLead && !createdLead && (
           <Button
-            variant="primary"
+            variant="teal"
             onClick={() => {
               setLeadTitle(`Lead: ${draft.intent}`);
               setIdempotencyKey((prev) => prev || crypto.randomUUID());
               setConfirmOpen((v) => !v);
             }}
           >
-            <PlusCircle className="mr-1.5 h-4 w-4" /> Create Lead
+            <PlusCircle className="h-4 w-4" /> Create Lead
           </Button>
         )}
       </div>
@@ -218,10 +226,13 @@ export function SalesCopilotPanel({
       )}
 
       {confirmOpen && canCreateLead && (
-        <div className="space-y-3 rounded-lg border border-indigo-200 bg-indigo-50/50 p-4">
-          <h3 className="text-sm font-semibold text-slate-900">
-            Confirm Lead Creation (Explicit Approval Required)
-          </h3>
+        <div className="space-y-4 rounded-2xl border border-[#d9c7ff] bg-[#f4efff]/60 p-4 sm:p-5">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-[#221933]">
+              Confirm Lead Creation (Explicit Approval Required)
+            </h3>
+            <Badge tone="brand">Human Approval</Badge>
+          </div>
           {leadError && (
             <Alert variant="error" title="Could not create lead">
               <p>{leadError}</p>
@@ -234,10 +245,10 @@ export function SalesCopilotPanel({
               onChange={(e) => setLeadTitle(e.target.value)}
               required
             />
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               <label
                 htmlFor="copilot-customer-select"
-                className="block text-sm font-medium text-slate-700"
+                className="block text-sm font-semibold text-[#221933]"
               >
                 Existing Customer
               </label>
@@ -246,7 +257,7 @@ export function SalesCopilotPanel({
                 aria-label="Existing Customer"
                 value={selectedCustomerId}
                 onChange={(e) => setSelectedCustomerId(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                className="w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-none"
               >
                 <option value="">Create new customer below...</option>
                 {(customersQuery.data ?? []).map((c) => (
@@ -276,18 +287,19 @@ export function SalesCopilotPanel({
             </div>
           )}
 
-          <p className="text-xs text-slate-600">
-            Intent: {draft.intent}
+          <p className="text-xs text-[#554c66]">
+            Intent: <strong>{draft.intent}</strong>
             {draft.budget_detected ? ` · Budget detected: ${draft.budget_detected}` : ""} ·
-            Idempotency Key: {idempotencyKey}
+            Idempotency Key: <span className="font-mono">{idempotencyKey}</span>
           </p>
 
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button
+              variant="primary"
               onClick={() => createLeadMutation.mutate()}
               disabled={createLeadMutation.isPending}
             >
-              Confirm & Create Lead
+              Confirm &amp; Create Lead
             </Button>
             <Button variant="secondary" onClick={() => setConfirmOpen(false)}>
               Cancel
@@ -297,15 +309,15 @@ export function SalesCopilotPanel({
       )}
 
       {!hasAnySuggestion ? (
-        <p className="text-sm text-slate-500">No grounded suggestion available.</p>
+        <p className="text-sm text-[#716784]">No grounded suggestion available.</p>
       ) : (
-        <div className="grid gap-4 lg:grid-cols-2">
-          <div className="space-y-3">
-            <div>
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+        <div className="grid gap-5 md:grid-cols-2">
+          <div className="space-y-4">
+            <div className="rounded-xl border border-[#efe8dc] bg-[#faf8f5] p-4">
+              <h3 className="text-xs font-bold tracking-wider text-[#5b21b6] uppercase">
                 Suggested Next Questions
               </h3>
-              <ul className="mt-1.5 list-disc space-y-1 pl-4 text-sm text-slate-800">
+              <ul className="mt-2 list-disc space-y-1.5 pl-4 text-sm leading-relaxed text-[#1c1726]">
                 {suggestions.next_questions.map((q, idx) => (
                   <li key={idx}>{q}</li>
                 ))}
@@ -313,24 +325,25 @@ export function SalesCopilotPanel({
             </div>
 
             {suggestions.objection_handling && (
-              <div>
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+              <div className="rounded-xl border border-[#f7dca2] bg-[#fef6e4]/65 p-4">
+                <h3 className="text-xs font-bold tracking-wider text-[#b45309] uppercase">
                   Objection Help
                 </h3>
-                <p className="mt-1 rounded-lg bg-slate-50 p-2.5 text-sm text-slate-800">
+                <p className="mt-1.5 text-sm leading-relaxed text-[#4a2604]">
                   {suggestions.objection_handling}
                 </p>
               </div>
             )}
 
             {suggestions.ai_reply && (
-              <div>
-                <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+              <div className="rounded-xl border border-[#d9c7ff] bg-[#f7f4fc] p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-xs font-bold tracking-wider text-[#5b21b6] uppercase">
                     Reply Draft
                   </h3>
                   <Button
-                    variant="ghost"
+                    variant="secondary"
+                    className="px-2.5 py-1 text-xs"
                     onClick={() => {
                       if (!navigator.clipboard?.writeText) return;
                       void navigator.clipboard
@@ -351,16 +364,16 @@ export function SalesCopilotPanel({
                   >
                     {copiedReply ? (
                       <>
-                        <Check className="mr-1 h-3.5 w-3.5" /> Copied
+                        <Check className="h-3.5 w-3.5 text-[#0f766e]" /> Copied
                       </>
                     ) : (
                       <>
-                        <Copy className="mr-1 h-3.5 w-3.5" /> Copy Draft
+                        <Copy className="h-3.5 w-3.5 text-[#6d28d9]" /> Copy Draft
                       </>
                     )}
                   </Button>
                 </div>
-                <p className="mt-1 rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-sm text-slate-800">
+                <p className="mt-2 text-sm leading-relaxed text-[#1c1726]">
                   {suggestions.ai_reply}
                 </p>
               </div>
@@ -368,30 +381,30 @@ export function SalesCopilotPanel({
           </div>
 
           <div className="space-y-3">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-              Recommended Products & Sources
+            <h3 className="text-xs font-bold tracking-wider text-[#0f766e] uppercase">
+              Recommended Products &amp; Sources
             </h3>
             {suggestions.product_recommendation.length === 0 ? (
-              <p className="text-sm text-slate-500">
+              <div className="rounded-xl border border-dashed border-[#d4cab9] bg-[#faf8f5] p-4 text-sm text-[#554c66]">
                 {suggestions.escalation_note || "No matching catalogue products."}
-              </p>
+              </div>
             ) : (
-              <div className="space-y-2">
+              <div className="space-y-3">
                 {suggestions.product_recommendation.map((prod) => (
                   <div
                     key={prod.product_id}
-                    className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm"
+                    className="rounded-xl border border-[#b4ebd9] bg-[#e9fbf6]/45 p-4 text-sm"
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-slate-900">{prod.name}</span>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-[#1c1726]">{prod.name}</span>
                       {prod.verified_price ? (
-                        <Badge tone="success">{prod.verified_price}</Badge>
+                        <Badge tone="teal">{prod.verified_price}</Badge>
                       ) : null}
                     </div>
-                    <p className="mt-1 text-xs text-slate-600">{prod.reason}</p>
-                    <div className="mt-2 flex flex-wrap gap-1">
+                    <p className="mt-1.5 text-xs leading-relaxed text-[#3c344a]">{prod.reason}</p>
+                    <div className="mt-2.5 flex flex-wrap gap-1.5">
                       {prod.sources.map((src) => (
-                        <Badge key={src} tone="neutral">
+                        <Badge key={src} tone="plum">
                           {src}
                         </Badge>
                       ))}

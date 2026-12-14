@@ -8,7 +8,9 @@ import type { MeOut } from "./api/types";
 import { AppShell } from "./components/layout/AppShell";
 import { DemoStatusBanner } from "./components/layout/DemoStatusBanner";
 import { Alert } from "./components/ui/Alert";
+import { Button } from "./components/ui/Button";
 import { ConfirmDialog } from "./components/ui/ConfirmDialog";
+import { PageHeader } from "./components/ui/PageHeader";
 import { KpiSkeletonGrid, TableSkeleton } from "./components/ui/Skeleton";
 import { ToastProvider } from "./components/ui/ToastProvider";
 import { useToast } from "./components/ui/toast-context";
@@ -195,7 +197,7 @@ describe("SaaS UI/UX Upgrade, Resilience & Disclosures", () => {
   });
 
   it("DemoStatusBanner distinguishes healthy primary AI styling from degraded amber fallback", () => {
-    const { container } = render(
+    const { container, rerender } = render(
       <DemoStatusBanner
         demoMode
         initialStatus={{
@@ -206,7 +208,19 @@ describe("SaaS UI/UX Upgrade, Resilience & Disclosures", () => {
       />,
     );
     const aside = container.querySelector("aside");
-    expect(aside?.className).toContain("bg-indigo-50");
+    expect(aside?.className).toContain("bg-[#1e1629]");
+
+    rerender(
+      <DemoStatusBanner
+        demoMode
+        initialStatus={{
+          status: "ready",
+          database: "ok",
+          model_adapter: "deterministic_fallback",
+        }}
+      />,
+    );
+    expect(container.querySelector("aside")?.className).toContain("bg-[#fef6e4]");
   });
 
   it("AssistantPage populates starter questions and displays friendly Groq provenance & 429 alerts", async () => {
@@ -378,6 +392,45 @@ describe("SaaS UI/UX Upgrade, Resilience & Disclosures", () => {
     expect(screen.getByRole("link", { name: "Terms" })).toHaveAttribute("href", "/terms");
     expect(screen.getByRole("link", { name: "Public Demo" })).toHaveAttribute("href", "/demo");
     expect(screen.getByRole("link", { name: /Record \/ Upload Call/i })).toBeInTheDocument();
+    expect(screen.getByText(/Organization Data Isolation/i)).toBeInTheDocument();
+    expect(screen.queryByText(/PostgreSQL/i)).not.toBeInTheDocument();
+  });
+
+  it("renders PageHeader breadcrumbs cleanly and keeps accessible disabled button contrast", () => {
+    render(
+      <MemoryRouter>
+        <PageHeader
+          breadcrumbs={[{ label: "Workspace", to: "/dashboard" }, { label: "CRM" }]}
+          title="CRM & Leads"
+          subtitle="Customer records, follow-up tasks, and timelines."
+          tone="teal"
+          actions={
+            <div className="flex gap-2">
+              <Button disabled>Disabled Primary</Button>
+              <Button variant="teal" disabled>
+                Disabled Teal
+              </Button>
+              <Button variant="danger" disabled>
+                Disabled Danger
+              </Button>
+            </div>
+          }
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole("navigation", { name: "Breadcrumb" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Workspace" })).toHaveAttribute("href", "/dashboard");
+    expect(screen.getByRole("heading", { name: "CRM & Leads" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Disabled Primary" }).className).toContain(
+      "disabled:text-[#2e1065]",
+    );
+    expect(screen.getByRole("button", { name: "Disabled Teal" }).className).toContain(
+      "disabled:text-[#0c4a42]",
+    );
+    expect(screen.getByRole("button", { name: "Disabled Danger" }).className).toContain(
+      "disabled:text-[#6d1f16]",
+    );
   });
 
   it("AuthLayout links cleanly to Demo, Privacy, and Terms without breaking auth forms", () => {

@@ -13,24 +13,24 @@ export function TermsPage() {
     <PublicLayout>
       <div className="mx-auto max-w-4xl space-y-8 px-4 py-12 sm:px-6 lg:px-8">
         <div className="space-y-3">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-800">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#d9c7ff] bg-[#f4efff] px-3 py-1 text-xs font-semibold text-[#5b21b6]">
             <FileCheck2 className="h-3.5 w-3.5" aria-hidden="true" />
             CONVORA AI · Free Public Beta
           </span>
-          <h1 className="text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">
+          <h1 className="text-3xl font-bold tracking-tight text-[#1c1726] sm:text-4xl">
             Terms of Service
           </h1>
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-[#554c66]">
             Free Public Beta Terms · Last updated December 2026
           </p>
         </div>
 
         <aside
           aria-label="Legal review disclosure"
-          className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"
+          className="rounded-2xl border border-[#f7dca2] bg-[#fef6e4] p-4 text-sm text-[#663607]"
         >
           <div className="flex items-start gap-3">
-            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" aria-hidden="true" />
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#b45309]" aria-hidden="true" />
             <div>
               <p className="font-semibold">Beta Service Terms — Legal Review Recommended</p>
               <p className="mt-1 leading-relaxed text-amber-900">
@@ -42,7 +42,7 @@ export function TermsPage() {
           </div>
         </aside>
 
-        <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+        <section className="space-y-3 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs">
           <h2 className="text-lg font-semibold text-slate-900">1. Beta Scope &amp; Availability</h2>
           <p className="text-sm leading-relaxed text-slate-700">
             The Free Public Beta runs on starter cloud hosting and shared free-tier AI quotas.
@@ -52,7 +52,7 @@ export function TermsPage() {
           </p>
         </section>
 
-        <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+        <section className="space-y-3 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs">
           <h2 className="text-lg font-semibold text-slate-900">
             2. Call Recording &amp; Customer Consent
           </h2>
@@ -64,7 +64,7 @@ export function TermsPage() {
           </p>
         </section>
 
-        <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+        <section className="space-y-3 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs">
           <h2 className="text-lg font-semibold text-slate-900">
             3. AI Limitations &amp; Human Review
           </h2>
@@ -77,7 +77,7 @@ export function TermsPage() {
           </p>
         </section>
 
-        <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+        <section className="space-y-3 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs">
           <h2 className="text-lg font-semibold text-slate-900">
             4. Acceptable Use &amp; Email Verification Limits
           </h2>
@@ -98,7 +98,7 @@ export function TermsPage() {
           </ul>
         </section>
 
-        <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+        <section className="space-y-3 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs">
           <h2 className="text-lg font-semibold text-slate-900">5. Your Content &amp; Rights</h2>
           <p className="text-sm leading-relaxed text-slate-700">
             You retain ownership of all catalogs, uploaded documents, customer notes, and recordings
