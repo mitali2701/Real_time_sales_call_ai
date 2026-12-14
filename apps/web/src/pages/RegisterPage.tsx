@@ -112,6 +112,15 @@ export function RegisterPage() {
           <p className="text-sm text-slate-600">
             Open the verification link sent to your inbox before signing in.
           </p>
+          <Alert variant="info" title="Free Beta email scope">
+            During Free Public Beta, automated emails dispatch through Resend sandbox
+            (<code>onboarding@resend.dev</code>), limited to permitted test recipients. Evaluators
+            can also inspect workflows immediately via the{" "}
+            <Link to="/demo" className="font-semibold underline">
+              read-only Demo
+            </Link>
+            .
+          </Alert>
           {resendError ? <Alert error={resendError} /> : null}
           {resendMessage ? (
             <Alert variant="info" title="Verification link resent">

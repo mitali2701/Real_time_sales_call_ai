@@ -32,6 +32,7 @@ import { Button } from "../../components/ui/Button";
 import { SalesCopilotPanel } from "../../features/copilot/SalesCopilotPanel";
 import { Input } from "../../components/ui/Input";
 import { EmptyState, LoadingState } from "../../components/ui/LoadingState";
+import { useToast } from "../../components/ui/toast-context";
 import { useAuth } from "../../features/auth/auth-context";
 import { hasPermission } from "../../lib/permissions";
 
@@ -75,13 +76,14 @@ function sleep(ms: number): Promise<void> {
 export function ConversationDetailPage() {
   const { conversationId = "" } = useParams<{ conversationId: string }>();
   const { user } = useAuth();
+  const toast = useToast();
   const queryClient = useQueryClient();
   const orgId = user?.active_org_id ?? "";
   const canWrite = hasPermission(user?.role, "conv:write");
   const canDelete = hasPermission(user?.role, "conv:delete");
 
   const [lawfulBasis, setLawfulBasis] = useState<LawfulBasis>("customer_affirmative");
-  const [bannerError, setBannerError] = useState<string | null>(null);
+  const [bannerError, setBannerError] = useState<unknown>(null);
   const [bannerSuccess, setBannerSuccess] = useState<string | null>(null);
   const [confirmWithdrawDelete, setConfirmWithdrawDelete] = useState(false);
 
@@ -284,10 +286,11 @@ export function ConversationDetailPage() {
     onSuccess: async () => {
       setBannerError(null);
       setBannerSuccess("Recording and transcription consent recorded.");
+      toast.success("Consent recorded", "Audio capture and upload are now enabled.");
       await refreshAll();
     },
     onError: (err) => {
-      setBannerError(err instanceof ApiError ? err.detail : "Failed to record consent.");
+      setBannerError(err);
     },
   });
 
@@ -325,7 +328,7 @@ export function ConversationDetailPage() {
     },
     onError: (err) => {
       setConfirmWithdrawDelete(false);
-      setBannerError(err instanceof ApiError ? err.detail : "Failed to withdraw consent.");
+      setBannerError(err);
     },
   });
 
@@ -352,10 +355,11 @@ export function ConversationDetailPage() {
         setActiveJobId(null);
       }
       setBannerSuccess("Audio uploaded and processed.");
+      toast.success("Audio uploaded", "Transcript processing started.");
       await refreshAll();
     },
     onError: (err) => {
-      setBannerError(err instanceof ApiError ? err.detail : "Audio upload failed.");
+      setBannerError(err);
     },
   });
 
@@ -365,10 +369,11 @@ export function ConversationDetailPage() {
     onSuccess: async () => {
       setBannerError(null);
       setBannerSuccess("Speaker roles updated.");
+      toast.success("Speaker roles updated");
       await refreshAll();
     },
     onError: (err) => {
-      setBannerError(err instanceof ApiError ? err.detail : "Failed to update speaker roles.");
+      setBannerError(err);
     },
   });
 
@@ -377,10 +382,11 @@ export function ConversationDetailPage() {
     onSuccess: async () => {
       setBannerError(null);
       setBannerSuccess("Conversation analysis complete.");
+      toast.success("Conversation analysis complete");
       await refreshAll();
     },
     onError: (err) => {
-      setBannerError(err instanceof ApiError ? err.detail : "Conversation analysis failed.");
+      setBannerError(err);
     },
   });
 
@@ -390,10 +396,11 @@ export function ConversationDetailPage() {
       setBannerError(null);
       setHandoffReason("");
       setBannerSuccess("Conversation flagged for human handoff.");
+      toast.warning("Human handoff flagged");
       await refreshAll();
     },
     onError: (err) => {
-      setBannerError(err instanceof ApiError ? err.detail : "Failed to flag handoff.");
+      setBannerError(err);
     },
   });
 
@@ -440,9 +447,7 @@ export function ConversationDetailPage() {
             activeContextRef.current.conversationId === captureConversationId
           ) {
             setBannerError(
-              err instanceof ApiError
-                ? err.detail
-                : `Chunk #${idx + 1} upload failed after retries.`,
+              err instanceof ApiError ? err : `Chunk #${idx + 1} upload failed after retries.`,
             );
           }
           return;
@@ -474,9 +479,7 @@ export function ConversationDetailPage() {
       await checkLiveCaptureGate(startConversationId);
     } catch (err) {
       if (isStillActiveContext()) {
-        setBannerError(
-          err instanceof ApiError ? err.detail : "Consent gate blocked live recording.",
-        );
+        setBannerError(err instanceof ApiError ? err : "Consent gate blocked live recording.");
       }
       return;
     }
@@ -720,7 +723,7 @@ export function ConversationDetailPage() {
         ) : null}
       </div>
 
-      {bannerError ? <Alert variant="error" title={bannerError} /> : null}
+      {bannerError ? <Alert error={bannerError} /> : null}
       {bannerSuccess ? <Alert variant="success" title={bannerSuccess} /> : null}
       {sttHealthQuery.data?.is_stub ? (
         <Alert variant="info" title="Speech-to-Text Stub Mode Active">
