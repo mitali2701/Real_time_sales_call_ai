@@ -83,7 +83,9 @@ export function KnowledgePage() {
   const [searchKind, setSearchKind] = useState<string>("");
   const [searchResult, setSearchResult] = useState<KnowledgeSearchOut | null>(null);
 
-  useEffect(() => {
+  const [prevOrgId, setPrevOrgId] = useState(orgId);
+  if (prevOrgId !== orgId) {
+    setPrevOrgId(orgId);
     setSelectedDocId(null);
     setConfirmDeleteDoc(null);
     setActiveJobIds([]);
@@ -91,7 +93,7 @@ export function KnowledgePage() {
     setPickedFile(null);
     setUploadValidationError(null);
     setSearchResult(null);
-  }, [orgId]);
+  }
 
   const detailQuery = useQuery({
     queryKey: ["org", orgId, "knowledge", "detail", selectedDocId],

@@ -109,7 +109,9 @@ export function ConversationDetailPage() {
   const mountedRef = useRef(true);
 
   const activeContextRef = useRef({ orgId, conversationId });
-  activeContextRef.current = { orgId, conversationId };
+  useEffect(() => {
+    activeContextRef.current = { orgId, conversationId };
+  }, [orgId, conversationId]);
 
   const stopActiveCapture = useCallback(() => {
     isRecordingRef.current = false;
@@ -139,8 +141,10 @@ export function ConversationDetailPage() {
     };
   }, [stopActiveCapture]);
 
-  useEffect(() => {
-    stopActiveCapture();
+  const contextKey = `${orgId ?? ""}:${conversationId}`;
+  const [prevContextKey, setPrevContextKey] = useState(contextKey);
+  if (prevContextKey !== contextKey) {
+    setPrevContextKey(contextKey);
     setIsRecording(false);
     setRecordingSeconds(0);
     setBannerError(null);
@@ -155,6 +159,10 @@ export function ConversationDetailPage() {
     setRoleDrafts({});
     setHandoffReason("");
     setConfirmWithdrawDelete(false);
+  }
+
+  useEffect(() => {
+    stopActiveCapture();
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
     }

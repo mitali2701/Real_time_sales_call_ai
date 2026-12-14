@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, LifeBuoy, Plus, RefreshCw } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ApiError } from "../../api/client";
 import {
@@ -69,13 +69,15 @@ export function TicketsPage() {
   const [reason, setReason] = useState<EscalationReason>("customer_request");
   const [actionError, setActionError] = useState<unknown>(null);
 
-  useEffect(() => {
+  const [prevOrgId, setPrevOrgId] = useState(orgId);
+  if (prevOrgId !== orgId) {
+    setPrevOrgId(orgId);
     setStatusFilter("");
     setShowCreate(false);
     setSubject("");
     setDescription("");
     setActionError(null);
-  }, [orgId]);
+  }
 
   const ticketsQuery = useQuery({
     queryKey: ["support", orgId, "tickets", statusFilter],

@@ -176,7 +176,9 @@ export function OnboardingWizardPage() {
   const [consentNotice, setConsentNotice] = useState("");
 
   const activeOrgRef = useRef(orgId);
-  activeOrgRef.current = orgId;
+  useEffect(() => {
+    activeOrgRef.current = orgId;
+  }, [orgId]);
   const prevOrgRef = useRef(orgId);
   const initializedForOrgRef = useRef("");
   const pendingStepOrgRef = useRef(orgId);
