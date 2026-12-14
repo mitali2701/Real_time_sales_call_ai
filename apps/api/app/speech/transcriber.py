@@ -3,13 +3,19 @@
 from __future__ import annotations
 
 import importlib
+import importlib.util
 import io
+import ipaddress
 import re
+import socket
 import tempfile
 import wave
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
+from urllib.parse import urlparse
+
+import httpx
 
 from app.config import Settings
 
@@ -231,9 +237,302 @@ def compute_wer(reference: str, hypothesis: str) -> float:
     return round(prev[-1] / float(len(ref)), 4)
 
 
+@dataclass(frozen=True, slots=True)
+class SttHealthStatus:
+    """Non-intrusive speech-to-text readiness & mode snapshot (never loads model weights)."""
+
+    backend: str
+    is_stub: bool
+    ready: bool
+    model: str
+    detail: str
+
+
+def _is_public_global_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return bool(
+        ip.is_global
+        and not ip.is_private
+        and not ip.is_loopback
+        and not ip.is_link_local
+        and not ip.is_multicast
+        and not ip.is_reserved
+        and not ip.is_unspecified
+    )
+
+
+def validate_stt_https_url(raw_url: str, *, resolve_dns: bool = True) -> str:
+    """Validate an external HTTPS OpenAI-compatible transcription URL with SSRF protection."""
+    cleaned = raw_url.strip()
+    if not cleaned:
+        raise TranscriptionError("STT_API_URL must not be empty when STT_BACKEND=http_whisper.")
+    parsed = urlparse(cleaned)
+    if parsed.scheme != "https":
+        raise TranscriptionError("STT_API_URL must use https://.")
+    if parsed.username or parsed.password:
+        raise TranscriptionError("STT_API_URL must not embed URL credentials.")
+    if parsed.query or parsed.fragment:
+        raise TranscriptionError("STT_API_URL must not include query parameters or fragments.")
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    if not host:
+        raise TranscriptionError("STT_API_URL must specify a valid host.")
+    if (
+        host in {"localhost", "metadata.google.internal", "metadata.goog", "instance-data"}
+        or host.endswith(".local")
+        or host.endswith(".internal")
+        or host.endswith(".localhost")
+    ):
+        raise TranscriptionError("STT_API_URL internal or metadata hostnames are forbidden.")
+
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        ip = None
+
+    if ip is not None:
+        if not _is_public_global_ip(ip):
+            raise TranscriptionError("STT_API_URL must resolve to a public routable IP address.")
+        return cleaned
+
+    if resolve_dns:
+        port = parsed.port or 443
+        try:
+            infos = socket.getaddrinfo(host, port)
+        except socket.gaierror as exc:
+            raise TranscriptionError("STT_API_URL host could not be resolved.") from exc
+        for info in infos:
+            addr_raw = str(info[4][0]).split("%", 1)[0]
+            try:
+                resolved_ip = ipaddress.ip_address(addr_raw)
+            except ValueError:
+                continue
+            if not _is_public_global_ip(resolved_ip):
+                raise TranscriptionError(
+                    "STT_API_URL resolved to a private, loopback, or metadata IP; blocked."
+                )
+    return cleaned
+
+
+class HttpWhisperTranscriber:
+    """OpenAI-compatible HTTPS `/audio/transcriptions` adapter behind ALLOW_CLOUD_INFERENCE=true."""
+
+    def __init__(
+        self,
+        *,
+        api_url: str,
+        api_key: str,
+        model: str = "whisper-large-v3-turbo",
+        allow_cloud_inference: bool = False,
+        timeout_seconds: float = 60.0,
+        resolve_dns: bool = True,
+        client: httpx.Client | None = None,
+    ) -> None:
+        if not allow_cloud_inference:
+            raise TranscriptionError(
+                "Cloud STT inference is disabled (ALLOW_CLOUD_INFERENCE=false)."
+            )
+        cleaned_key = api_key.strip()
+        if not cleaned_key:
+            raise TranscriptionError("STT_API_KEY is required when STT_BACKEND=http_whisper.")
+        self._api_url = validate_stt_https_url(api_url, resolve_dns=resolve_dns)
+        self._api_key = cleaned_key
+        self._model = model.strip() or "whisper-large-v3-turbo"
+        self._timeout = max(5.0, float(timeout_seconds))
+        self._client = client
+
+    def transcribe(
+        self,
+        wav_bytes: bytes,
+        *,
+        language: str | None = None,
+        model_size: str = "small",
+    ) -> TranscriptionResult:
+        del model_size
+        form_data: dict[str, str] = {
+            "model": self._model,
+            "response_format": "verbose_json",
+        }
+        if language:
+            form_data["language"] = language
+
+        headers = {"Authorization": f"Bearer {self._api_key}"}
+        files = {"file": ("audio.wav", wav_bytes, "audio/wav")}
+        timeout = httpx.Timeout(connect=10.0, read=self._timeout, write=30.0, pool=10.0)
+
+        try:
+            if self._client is not None:
+                resp = self._client.post(
+                    self._api_url,
+                    headers=headers,
+                    data=form_data,
+                    files=files,
+                    timeout=timeout,
+                    follow_redirects=False,
+                )
+            else:
+                with httpx.Client() as managed_client:
+                    resp = managed_client.post(
+                        self._api_url,
+                        headers=headers,
+                        data=form_data,
+                        files=files,
+                        timeout=timeout,
+                        follow_redirects=False,
+                    )
+        except httpx.TimeoutException as exc:
+            raise TranscriptionError("HTTP Whisper transcription request timed out.") from exc
+        except httpx.HTTPError as exc:
+            raise TranscriptionError(
+                f"HTTP Whisper transport failure ({type(exc).__name__})."
+            ) from exc
+
+        if resp.status_code in {401, 403}:
+            raise TranscriptionError("HTTP Whisper provider rejected authentication credentials.")
+        if resp.status_code == 429:
+            raise TranscriptionError("HTTP Whisper provider rate limit exceeded (HTTP 429).")
+        if resp.status_code >= 300:
+            raise TranscriptionError(f"HTTP Whisper provider returned HTTP {resp.status_code}.")
+
+        try:
+            payload = resp.json()
+        except ValueError as exc:
+            raise TranscriptionError("HTTP Whisper provider returned invalid JSON.") from exc
+        if not isinstance(payload, dict):
+            raise TranscriptionError("HTTP Whisper response must be a JSON object.")
+
+        raw_segments = payload.get("segments")
+        segments: list[TranscribedSegment] = []
+        if isinstance(raw_segments, list) and raw_segments:
+            for idx, seg in enumerate(raw_segments):
+                if not isinstance(seg, dict):
+                    continue
+                text_val = str(seg.get("text") or "").strip()
+                if not text_val:
+                    continue
+                start_ms = max(0, int(float(seg.get("start") or 0.0) * 1000))
+                end_ms = max(start_ms, int(float(seg.get("end") or 0.0) * 1000))
+                raw_words = seg.get("words") or []
+                words: list[WordTimestamp] = []
+                if isinstance(raw_words, list):
+                    for w in raw_words:
+                        if not isinstance(w, dict) or not str(w.get("word") or "").strip():
+                            continue
+                        w_start = max(0, int(float(w.get("start") or 0.0) * 1000))
+                        w_end = max(w_start, int(float(w.get("end") or 0.0) * 1000))
+                        words.append(
+                            WordTimestamp(
+                                word=str(w["word"]).strip(),
+                                start_ms=w_start,
+                                end_ms=w_end,
+                                probability=round(float(w.get("probability", 0.9)), 3),
+                            )
+                        )
+                segments.append(
+                    TranscribedSegment(
+                        segment_index=idx,
+                        start_ms=start_ms,
+                        end_ms=end_ms,
+                        text=text_val,
+                        confidence=0.9,
+                        words=tuple(words),
+                    )
+                )
+        else:
+            full_text = str(payload.get("text") or "").strip()
+            if full_text:
+                duration_s = float(payload.get("duration") or 1.0)
+                segments.append(
+                    TranscribedSegment(
+                        segment_index=0,
+                        start_ms=0,
+                        end_ms=max(200, int(duration_s * 1000)),
+                        text=full_text,
+                        confidence=0.9,
+                    )
+                )
+
+        return TranscriptionResult(
+            language=str(payload.get("language") or language or "en"),
+            duration_seconds=float(payload.get("duration") or 0.0),
+            model_size=self._model,
+            segments=tuple(segments),
+        )
+
+
+def inspect_stt_health(settings: Settings) -> SttHealthStatus:
+    """Return honest STT backend status without importing or loading Whisper model weights."""
+    mode = settings.stt_backend.strip().lower()
+    if mode == "http_whisper":
+        if not settings.allow_cloud_inference:
+            return SttHealthStatus(
+                backend="http_whisper",
+                is_stub=False,
+                ready=False,
+                model=settings.stt_api_model,
+                detail="Cloud STT inference is disabled (ALLOW_CLOUD_INFERENCE=false).",
+            )
+        has_key = bool(settings.stt_api_key and settings.stt_api_key.get_secret_value().strip())
+        if not settings.stt_api_url.strip() or not has_key:
+            return SttHealthStatus(
+                backend="http_whisper",
+                is_stub=False,
+                ready=False,
+                model=settings.stt_api_model,
+                detail="STT_API_URL and STT_API_KEY must be configured for http_whisper.",
+            )
+        return SttHealthStatus(
+            backend="http_whisper",
+            is_stub=False,
+            ready=True,
+            model=settings.stt_api_model,
+            detail="Configured for OpenAI-compatible HTTPS Whisper transcription.",
+        )
+
+    if mode == "faster_whisper" or (mode == "auto" and not settings.is_local_or_test):
+        installed = importlib.util.find_spec("faster_whisper") is not None
+        return SttHealthStatus(
+            backend="faster_whisper",
+            is_stub=False,
+            ready=installed,
+            model=(
+                f"{settings.whisper_model_size} "
+                f"({settings.whisper_device}/{settings.whisper_compute_type})"
+            ),
+            detail=(
+                "Local faster-whisper lazy-load ready."
+                if installed
+                else "faster-whisper package is not installed in this runtime environment."
+            ),
+        )
+
+    return SttHealthStatus(
+        backend="stub",
+        is_stub=True,
+        ready=True,
+        model="deterministic-stub",
+        detail=(
+            "Stub transcription active (free-tier hosting): audio validation, consent gates, "
+            "and PII masking run live, while transcript text is deterministic placeholder output."
+        ),
+    )
+
+
 def build_speech_transcriber(settings: Settings) -> SpeechTranscriber:
     """Select configured speech transcriber cleanly without downloading models in unit tests."""
     mode = settings.stt_backend.strip().lower()
+    if mode == "http_whisper":
+        api_key = settings.stt_api_key.get_secret_value() if settings.stt_api_key else ""
+        return HttpWhisperTranscriber(
+            api_url=settings.stt_api_url,
+            api_key=api_key,
+            model=settings.stt_api_model,
+            allow_cloud_inference=settings.allow_cloud_inference,
+            timeout_seconds=settings.stt_timeout_seconds,
+        )
     if mode == "faster_whisper" or (mode == "auto" and not settings.is_local_or_test):
-        return FasterWhisperTranscriber()
+        return FasterWhisperTranscriber(
+            device=settings.whisper_device,
+            compute_type=settings.whisper_compute_type,
+        )
     return DeterministicStubTranscriber()
