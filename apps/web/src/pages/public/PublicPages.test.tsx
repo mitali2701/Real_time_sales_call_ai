@@ -35,16 +35,16 @@ function renderWithAuth(ui: React.ReactNode, initialPath = "/") {
   );
 }
 
-describe("Public SaaS Landing, Synthetic Demo & Legal Pages", () => {
+describe("Public SaaS Landing, Interactive Demo & Legal Pages", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it("renders the Landing Page at '/' with all key sections, interactive preview tabs, and zero unauthenticated API failures", async () => {
+  it("renders customer-friendly Landing Page at '/' without internal DB/infra jargon and zero unauthenticated API calls", async () => {
     const user = userEvent.setup();
     const fetchSpy = vi.spyOn(globalThis, "fetch");
 
-    renderWithAuth(<AppRoutes />, "/");
+    const { container } = renderWithAuth(<AppRoutes />, "/");
 
     expect(
       screen.getByRole("heading", { name: /Every Conversation\. Smarter Decisions\./i }),
@@ -58,8 +58,13 @@ describe("Public SaaS Landing, Synthetic Demo & Legal Pages", () => {
       screen.getByRole("heading", { name: /Grounded Sales Copilot & Assistant/i }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: /Built Defense-First Without Exaggerated Claims/i }),
+      screen.getByRole("heading", { name: /Built With Privacy & Clear Controls First/i }),
     ).toBeInTheDocument();
+
+    // Ensure marketing landing copy avoids exposing internal database/infra jargon
+    const textContent = container.textContent ?? "";
+    expect(textContent).not.toMatch(/PostgreSQL|NOBYPASSRLS|FORCE ROW|CSRF|Content Security Policy/i);
+    expect(textContent).not.toMatch(/Recruiter/i);
 
     // Switch preview tabs cleanly and verify ARIA tab/tabpanel semantics
     const copilotTab = screen.getByRole("tab", { name: "Copilot" });
@@ -69,8 +74,11 @@ describe("Public SaaS Landing, Synthetic Demo & Legal Pages", () => {
     expect(screen.getByText(/Grounded Copilot Suggestion/i)).toBeInTheDocument();
 
     // Footer legal links exist
-    expect(screen.getByRole("link", { name: "Privacy Policy" })).toHaveAttribute("href", "/privacy");
-    expect(screen.getByRole("link", { name: "Terms of Service" })).toHaveAttribute(
+    expect(screen.getAllByRole("link", { name: "Privacy Policy" })[0]).toHaveAttribute(
+      "href",
+      "/privacy",
+    );
+    expect(screen.getAllByRole("link", { name: "Terms of Service" })[0]).toHaveAttribute(
       "href",
       "/terms",
     );
@@ -84,14 +92,14 @@ describe("Public SaaS Landing, Synthetic Demo & Legal Pages", () => {
     ).toBeInTheDocument();
   });
 
-  it("renders read-only synthetic /demo without making any backend API calls", async () => {
+  it("renders read-only interactive /demo with sample data and makes zero backend API calls", async () => {
     const user = userEvent.setup();
     const fetchSpy = vi.spyOn(globalThis, "fetch");
 
     renderWithAuth(<DemoPage />, "/demo");
 
     expect(
-      screen.getByText(/Read-Only Recruiter & Evaluator Demo · 100% Synthetic Sample Data/i),
+      screen.getByText(/Interactive Product Demo · Read-Only Sample Data/i),
     ).toBeInTheDocument();
     expect(screen.getByText("Sample Conversations")).toBeInTheDocument();
 
@@ -112,28 +120,32 @@ describe("Public SaaS Landing, Synthetic Demo & Legal Pages", () => {
     await user.click(screen.getByRole("tab", { name: /AI Assistant/i }));
     await user.type(screen.getByLabelText(/Try a simulated knowledge question/i), "warranty");
     await user.click(screen.getByRole("button", { name: /Simulate Query/i }));
-    expect(screen.getByText(/Simulated synthetic match:/i)).toBeInTheDocument();
+    expect(screen.getByText(/Simulated sample match:/i)).toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", { name: /CRM & Knowledge/i }));
-    expect(screen.getByText(/Synthetic CRM Leads Pipeline/i)).toBeInTheDocument();
+    expect(screen.getByText(/Sample CRM Leads Pipeline/i)).toBeInTheDocument();
 
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it("renders truthful Privacy Policy and Terms of Service with beta and legal review notices", () => {
+  it("renders truthful Privacy Policy and Terms of Service with clear beta and legal notices", () => {
     const { unmount } = renderWithAuth(<PrivacyPage />, "/privacy");
     expect(
       screen.getByRole("heading", { name: /Privacy Policy & Data Handling/i }),
     ).toBeInTheDocument();
-    expect(screen.getByText(/Engineering Draft — Legal Counsel Review Recommended/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Beta Transparency Notice — Legal Counsel Review Recommended/i),
+    ).toBeInTheDocument();
     expect(screen.getByText(/onboarding@resend\.dev/i)).toBeInTheDocument();
     expect(screen.getByText(/SOC 2, ISO 27001, or HIPAA certification/i)).toBeInTheDocument();
     unmount();
 
     renderWithAuth(<TermsPage />, "/terms");
     expect(screen.getByRole("heading", { name: /Terms of Service/i })).toBeInTheDocument();
-    expect(screen.getByText(/Pre-Commercial Engineering Terms/i)).toBeInTheDocument();
-    expect(screen.getByText(/Human staff must review all suggested replies/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Beta Service Terms — Legal Review Recommended/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Human staff must review and approve/i)).toBeInTheDocument();
   });
 
   it("shows Go to Workspace CTA on LandingPage when already authenticated", () => {

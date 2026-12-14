@@ -23,24 +23,28 @@ type PreviewTab = "dashboard" | "intelligence" | "copilot" | "crm";
 
 const FAQ_ITEMS = [
   {
-    q: "How can recruiters test CONVORA AI right away without waiting for email verification?",
-    a: "Use the Read-Only Interactive Demo at /demo. It walks through Conversation Analysis, Sales Copilot, AI Assistant, CRM Pipeline, and Analytics using 100% synthetic sample records without requiring login or touching real tenant data.",
+    q: "How can I try CONVORA AI without setting up an account first?",
+    a: "Open our interactive product demo at /demo. Visitors, evaluators, and prospective teams can explore call insights, Sales Copilot guidance, Assistant Q&A, CRM pipelines, and analytics using realistic sample data — with no sign-in required and zero access to private customer workspaces.",
   },
   {
-    q: "How does CONVORA AI isolate different customer organizations?",
-    a: "Every tenant table enforces PostgreSQL 16 Row-Level Security (FORCE ROW LEVEL SECURITY) using a non-superuser NOBYPASSRLS runtime database role, combined with server-bound HttpOnly session cookies, CSRF validation, and RBAC permissions.",
+    q: "How does CONVORA AI keep each organization's data separate and secure?",
+    a: "Every workspace runs inside its own isolated organization boundary. Access is protected by role-based team permissions, secure sign-in sessions, optional two-factor verification, and activity history so your calls, documents, and customer records stay private to your company.",
   },
   {
-    q: "How are AI hallucinations prevented in Sales Copilot and Assistant Q&A?",
-    a: "Suggestions and answers are grounded strictly in your organization's verified Product Catalog and uploaded Knowledge Base files. Unsupported claims or prompt-injection attempts trigger safe refusal and human escalation ticket drafts.",
+    q: "How does CONVORA AI keep AI suggestions accurate and on-brand?",
+    a: "The Sales Copilot and Assistant answer questions strictly from the product details and company documents you approve and upload. When a question isn't backed by your own material, the system avoids guessing and prepares a draft for human review.",
   },
   {
-    q: "What happens before audio is recorded or uploaded?",
-    a: "A strict consent gate keeps live browser microphone capture and audio uploads locked until lawful consent basis is recorded. Authorized users can withdraw consent and permanently delete audio and transcript turns at any time.",
+    q: "Does the AI ever reply to customers or update CRM deals automatically?",
+    a: "No. Every suggested reply, follow-up lead, and support escalation remains a draft until a person on your team reviews and approves it.",
   },
   {
-    q: "What should Free Public Beta users expect on free-tier infrastructure?",
-    a: "Free-tier backend hosting may sleep when idle (30-50s first-request wake), upstream free-tier AI quotas have rate limits with deterministic fallback protection, and email verification uses Resend's sandbox sender (onboarding@resend.dev) limited to permitted test recipients.",
+    q: "How do call recording consent and data deletion work?",
+    a: "Live audio capture and file uploads remain locked until your team confirms customer consent. If consent is later withdrawn, saved audio recordings and transcripts can be deleted directly from the conversation view.",
+  },
+  {
+    q: "What should I know about the Free Public Beta?",
+    a: "The public beta runs on free starter hosting, so the app may take 30–50 seconds to wake up after periods of inactivity. AI requests follow shared usage limits (with automatic fallback summaries if busy), and signup verification emails currently reach approved beta test addresses while custom email domain setup is pending.",
   },
 ];
 
@@ -73,7 +77,7 @@ export function LandingPage() {
             <div className="space-y-6 lg:col-span-6">
               <div className="inline-flex flex-wrap items-center gap-2 rounded-full border border-indigo-200 bg-white px-3.5 py-1 text-xs font-semibold text-indigo-800 shadow-xs">
                 <Sparkles className="h-3.5 w-3.5 text-indigo-600" aria-hidden="true" />
-                <span>Free Public Beta · Multi-Tenant Conversation Intelligence</span>
+                <span>Free Public Beta · AI Conversation Intelligence</span>
               </div>
 
               <h1 className="text-4xl font-bold tracking-tight text-slate-900 sm:text-5xl">
@@ -81,9 +85,9 @@ export function LandingPage() {
               </h1>
 
               <p className="max-w-xl text-base leading-relaxed text-slate-700 sm:text-lg">
-                Turn consented sales and support calls into structured transcripts, grounded Sales
-                Copilot guidance, CRM pipeline actions, and SQL-backed analytics — isolated per
-                tenant with PostgreSQL Row-Level Security.
+                Turn consented sales and support calls into clear transcripts, grounded team reply
+                guidance, CRM follow-ups, and measurable pipeline insights — with strict privacy
+                controls for every organization.
               </p>
 
               <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -113,9 +117,9 @@ export function LandingPage() {
 
               <div className="grid gap-3 pt-2 sm:grid-cols-3">
                 {[
-                  { label: "Tenant Isolation", value: "PostgreSQL 16 RLS" },
-                  { label: "Speech & AI Stack", value: "Whisper + Grounded LLM" },
-                  { label: "Safety Model", value: "Human-Confirmed Actions" },
+                  { label: "Workspace Privacy", value: "Per-Org Data Isolation" },
+                  { label: "Speech & AI", value: "Transcription + Grounded Drafts" },
+                  { label: "Human Control", value: "Team Approval Required" },
                 ].map((item) => (
                   <div
                     key={item.label}
@@ -139,7 +143,7 @@ export function LandingPage() {
                       CONVORA AI Workspace Preview
                     </p>
                     <p className="text-[11px] text-slate-500">
-                      Synthetic illustrative view · Zero real customer records
+                      Illustrative sample view · No private customer records
                     </p>
                   </div>
                   <div
@@ -215,7 +219,7 @@ export function LandingPage() {
                     </div>
                     <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
                       <p className="text-xs font-semibold text-slate-800">
-                        Pipeline Stage Distribution (Synthetic Sample)
+                        Pipeline Stage Distribution (Sample Data)
                       </p>
                       <div className="mt-3 space-y-2">
                         {[
@@ -248,7 +252,7 @@ export function LandingPage() {
                   <div className="mt-4 space-y-3 text-xs">
                     <div className="flex items-center justify-between rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-emerald-900">
                       <span className="font-semibold">Consent Recorded · Customer Affirmative</span>
-                      <span>Synthetic Sample</span>
+                      <span>Sample Preview</span>
                     </div>
                     <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
                       <p className="font-semibold text-slate-900">Detected Customer Intent</p>
@@ -353,9 +357,9 @@ export function LandingPage() {
               Grounded Sales Copilot &amp; Assistant
             </h3>
             <p className="mt-2 text-sm leading-relaxed text-slate-600">
-              Responses are anchored in your organization&apos;s verified catalog SKUs and indexed
-              documents (PDF, TXT, DOCX, CSV). Prompt-injection guards and confidence gates escalate
-              unsupported questions to human ticket drafts instead of guessing.
+              Guidance stays grounded in your organization&apos;s verified product catalog and
+              uploaded business documents (PDF, TXT, DOCX, CSV). Built-in safeguards route
+              unsupported questions to human support drafts instead of guessing.
             </p>
           </article>
 
@@ -365,12 +369,12 @@ export function LandingPage() {
               <BarChart3 className="h-5 w-5" aria-hidden="true" />
             </div>
             <h3 className="mt-4 text-lg font-semibold text-slate-900">
-              CRM Pipeline, Workflows &amp; Audited Analytics
+              CRM Pipeline, Approvals &amp; Analytics
             </h3>
             <p className="mt-2 text-sm leading-relaxed text-slate-600">
-              Convert copilot suggestions into leads with explicit human confirmation, manage
-              customers and due-dated tasks, enforce manager stage-change approvals, and export
-              formula-safe SQL analytics CSV reports.
+              Turn conversation insights into CRM leads with explicit team confirmation, track
+              follow-up tasks, use manager stage-change approvals, and export clean team performance
+              reports.
             </p>
           </article>
 
@@ -383,9 +387,9 @@ export function LandingPage() {
               Consented Speech-to-Text Capture &amp; Upload
             </h3>
             <p className="mt-2 text-sm leading-relaxed text-slate-600">
-              Capture live browser microphone audio in self-contained rotating chunks with retries,
-              or upload WAV, MP3, M4A, and WebM recordings up to 50 MB. Powered by Whisper STT when
-              live speech APIs are configured, with explicit consent enforcement before capture.
+              Capture live browser audio cleanly or upload WAV, MP3, M4A, and WebM recordings up to
+              50 MB. Powered by automatic speech recognition with explicit customer consent required
+              before recording or uploading begins.
             </p>
           </article>
         </div>
@@ -473,12 +477,12 @@ export function LandingPage() {
             {
               step: "03",
               title: "Analyze & Ground",
-              body: "Review speaker-labeled transcripts, extracted objections, and Sales Copilot guidance backed only by your catalog and KB.",
+              body: "Review speaker-labeled transcripts, extracted objections, and Sales Copilot guidance backed only by your catalog and help docs.",
             },
             {
               step: "04",
               title: "Confirm & Measure",
-              body: "Approve CRM lead drafts, track follow-up tasks, review audit logs, and export SQL-backed analytics reports.",
+              body: "Approve CRM lead drafts, track follow-up tasks, review team activity history, and export clear performance reports.",
             },
           ].map((item) => (
             <li
@@ -501,14 +505,14 @@ export function LandingPage() {
           <div className="grid gap-10 lg:grid-cols-12 lg:items-center">
             <div className="space-y-4 lg:col-span-5">
               <p className="text-xs font-semibold tracking-wider text-indigo-300 uppercase">
-                Security &amp; Privacy Architecture
+                Security &amp; Privacy
               </p>
               <h2 className="text-2xl font-bold tracking-tight sm:text-3xl">
-                Built Defense-First Without Exaggerated Claims
+                Built With Privacy &amp; Clear Controls First
               </h2>
               <p className="text-sm leading-relaxed text-slate-300">
-                Every engineering control in CONVORA AI is verifiable in repository code and tests —
-                from PostgreSQL 16 Row-Level Security down to strict Content Security Policy headers.
+                Every organization operates inside its own protected workspace with role-based
+                access controls, consent-first recording workflows, and transparent privacy terms.
               </p>
               <div className="flex flex-wrap gap-3 pt-2">
                 <Link
@@ -530,23 +534,23 @@ export function LandingPage() {
               {[
                 {
                   icon: Database,
-                  title: "PostgreSQL 16 FORCE RLS",
-                  text: "Tenant tables enforce row isolation via a restricted NOBYPASSRLS runtime role.",
+                  title: "Organization Data Isolation",
+                  text: "Each organization's calls, documents, and leads remain strictly separated from every other workspace.",
                 },
                 {
                   icon: Lock,
-                  title: "Cookie Sessions, CSRF & TOTP MFA",
-                  text: "HttpOnly server-bound sessions, Origin checks, CSRF tokens, and QR MFA enrollment.",
+                  title: "Protected Sign-In & Two-Factor Auth",
+                  text: "Session cookies, role-based team permissions, and optional authenticator app verification protect account access.",
                 },
                 {
                   icon: ShieldCheck,
                   title: "Consent-Before-Audio Gate",
-                  text: "Audio capture and upload stay blocked until explicit consent is logged; withdrawal triggers deletion.",
+                  text: "Recording and uploads stay locked until customer consent is recorded; withdrawing consent removes stored audio and transcripts.",
                 },
                 {
                   icon: CheckCircle2,
-                  title: "Append-Only Audit Trail",
-                  text: "Key actions record sanitized audit metadata linked to HTTP X-Request-ID correlation IDs.",
+                  title: "Workspace Activity History",
+                  text: "Important workspace and security events are logged chronologically so managers can review changes anytime.",
                 },
               ].map((card) => {
                 const Icon = card.icon;
@@ -572,17 +576,17 @@ export function LandingPage() {
           <div className="grid gap-6 lg:grid-cols-3 lg:items-center">
             <div className="space-y-2 lg:col-span-2">
               <span className="inline-flex rounded-full border border-indigo-200 bg-white px-3 py-0.5 text-xs font-semibold text-indigo-800">
-                Free Public Beta Status
+                Free Public Beta
               </span>
               <h2 className="text-2xl font-bold text-slate-900">
-                Transparent Free-Tier Hosting &amp; Controlled Public Beta
+                Try CONVORA AI Free During Public Beta
               </h2>
               <p className="text-sm leading-relaxed text-slate-700">
-                CONVORA AI runs completely free for portfolio demonstration and beta evaluation on
-                Cloudflare Pages, Render Free, Neon PostgreSQL, Groq Free APIs, and Resend sandbox
-                email. First backend requests after idle may take 30–50 seconds to wake, and signup
-                emails are currently limited to Resend sandbox-permitted addresses while external
-                domain verification is pending.
+                Explore the interactive product demo immediately or create a free workspace. Because
+                the public beta runs on free starter hosting, the app may take 30–50 seconds to
+                wake up after idle periods, AI features respect shared usage limits, and signup
+                verification emails are currently limited to pre-approved beta addresses while custom
+                email domain setup is completed.
               </p>
             </div>
             <div className="flex flex-col gap-3">
@@ -590,7 +594,7 @@ export function LandingPage() {
                 to="/demo"
                 className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white hover:bg-indigo-700"
               >
-                Launch Recruiter Demo
+                Explore Interactive Demo
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </Link>
               <Link
