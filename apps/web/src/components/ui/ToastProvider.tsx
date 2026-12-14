@@ -15,10 +15,10 @@ import {
 } from "./toast-context";
 
 const TONE_STYLES: Record<ToastTone, string> = {
-  success: "border-emerald-200 bg-white text-slate-900 shadow-lg ring-1 ring-emerald-500/20",
-  info: "border-indigo-200 bg-white text-slate-900 shadow-lg ring-1 ring-indigo-500/20",
-  warning: "border-amber-200 bg-white text-slate-900 shadow-lg ring-1 ring-amber-500/20",
-  error: "border-red-200 bg-white text-slate-900 shadow-lg ring-1 ring-red-500/20",
+  success: "border-[#a7e9d7] bg-[#fffdf9] text-[#1c1726] shadow-xl ring-1 ring-[#0f766e]/15",
+  info: "border-[#d9c7ff] bg-[#fffdf9] text-[#1c1726] shadow-xl ring-1 ring-[#6d28d9]/15",
+  warning: "border-[#f7dca2] bg-[#fffdf9] text-[#1c1726] shadow-xl ring-1 ring-[#d97706]/20",
+  error: "border-[#f8c2ba] bg-[#fffdf9] text-[#1c1726] shadow-xl ring-1 ring-[#dc4a38]/20",
 };
 
 const TONE_ICONS: Record<ToastTone, typeof CheckCircle2> = {
@@ -29,10 +29,10 @@ const TONE_ICONS: Record<ToastTone, typeof CheckCircle2> = {
 };
 
 const ICON_COLORS: Record<ToastTone, string> = {
-  success: "text-emerald-600",
-  info: "text-indigo-600",
-  warning: "text-amber-600",
-  error: "text-red-600",
+  success: "bg-[#e9fbf6] text-[#0f766e]",
+  info: "bg-[#f4efff] text-[#6d28d9]",
+  warning: "bg-[#fef6e4] text-[#b45309]",
+  error: "bg-[#fff0ed] text-[#dc4a38]",
 };
 
 export function ToastProvider({ children }: { children: ReactNode }) {
@@ -88,7 +88,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         role="region"
         aria-live="polite"
         aria-label="Workspace notifications"
-        className="pointer-events-none fixed right-4 bottom-4 z-50 flex w-full max-w-sm flex-col gap-2"
+        className="pointer-events-none fixed inset-x-4 bottom-4 z-50 flex flex-col gap-2 sm:inset-x-auto sm:right-4 sm:w-full sm:max-w-sm"
       >
         {toasts.map((item) => {
           const Icon = TONE_ICONS[item.tone];
@@ -96,20 +96,25 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             <div
               key={item.id}
               role="status"
-              className={`pointer-events-auto flex items-start gap-3 rounded-xl border p-3.5 text-sm ${TONE_STYLES[item.tone]}`}
+              className={`pointer-events-auto flex items-start gap-3 rounded-2xl border p-3.5 text-sm ${TONE_STYLES[item.tone]}`}
             >
-              <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${ICON_COLORS[item.tone]}`} aria-hidden="true" />
+              <span
+                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${ICON_COLORS[item.tone]}`}
+                aria-hidden="true"
+              >
+                <Icon className="h-4 w-4" />
+              </span>
               <div className="min-w-0 flex-1">
-                <p className="font-semibold text-slate-900">{item.title}</p>
+                <p className="font-semibold text-[#1c1726]">{item.title}</p>
                 {item.description ? (
-                  <p className="mt-0.5 text-xs leading-relaxed text-slate-600">{item.description}</p>
+                  <p className="mt-0.5 text-xs leading-relaxed text-[#554c66]">{item.description}</p>
                 ) : null}
               </div>
               <button
                 type="button"
                 aria-label="Dismiss notification"
                 onClick={() => dismiss(item.id)}
-                className="rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-700"
+                className="rounded-lg p-1 text-[#716784] transition hover:bg-[#f3efe8] hover:text-[#1c1726]"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>

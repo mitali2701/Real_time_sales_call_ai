@@ -8,7 +8,10 @@ import type { MeOut } from "./api/types";
 import { AppShell } from "./components/layout/AppShell";
 import { DemoStatusBanner } from "./components/layout/DemoStatusBanner";
 import { Alert } from "./components/ui/Alert";
+import { Button } from "./components/ui/Button";
 import { ConfirmDialog } from "./components/ui/ConfirmDialog";
+import { EmptyState } from "./components/ui/LoadingState";
+import { PageHeader } from "./components/ui/PageHeader";
 import { KpiSkeletonGrid, TableSkeleton } from "./components/ui/Skeleton";
 import { ToastProvider } from "./components/ui/ToastProvider";
 import { useToast } from "./components/ui/toast-context";
@@ -16,6 +19,7 @@ import { AuthContext, type AuthContextValue } from "./features/auth/auth-context
 import { SalesCopilotPanel } from "./features/copilot/SalesCopilotPanel";
 import { describeProvenanceTier, formatFriendlyError } from "./lib/aiErrors";
 import { AssistantPage } from "./pages/assistant/AssistantPage";
+import { AuditLogsPage } from "./pages/AuditLogsPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { LoginPage } from "./pages/LoginPage";
 import { RegisterPage } from "./pages/RegisterPage";
@@ -195,7 +199,7 @@ describe("SaaS UI/UX Upgrade, Resilience & Disclosures", () => {
   });
 
   it("DemoStatusBanner distinguishes healthy primary AI styling from degraded amber fallback", () => {
-    const { container } = render(
+    const { container, rerender } = render(
       <DemoStatusBanner
         demoMode
         initialStatus={{
@@ -206,7 +210,19 @@ describe("SaaS UI/UX Upgrade, Resilience & Disclosures", () => {
       />,
     );
     const aside = container.querySelector("aside");
-    expect(aside?.className).toContain("bg-indigo-50");
+    expect(aside?.className).toContain("bg-[#1e1629]");
+
+    rerender(
+      <DemoStatusBanner
+        demoMode
+        initialStatus={{
+          status: "ready",
+          database: "ok",
+          model_adapter: "deterministic_fallback",
+        }}
+      />,
+    );
+    expect(container.querySelector("aside")?.className).toContain("bg-[#fef6e4]");
   });
 
   it("AssistantPage populates starter questions and displays friendly Groq provenance & 429 alerts", async () => {
@@ -378,6 +394,153 @@ describe("SaaS UI/UX Upgrade, Resilience & Disclosures", () => {
     expect(screen.getByRole("link", { name: "Terms" })).toHaveAttribute("href", "/terms");
     expect(screen.getByRole("link", { name: "Public Demo" })).toHaveAttribute("href", "/demo");
     expect(screen.getByRole("link", { name: /Record \/ Upload Call/i })).toBeInTheDocument();
+    expect(screen.getByText(/Organization Data Isolation/i)).toBeInTheDocument();
+    expect(screen.queryByText(/PostgreSQL/i)).not.toBeInTheDocument();
+    const logoutButtons = screen.getAllByRole("button", { name: /^Sign out$/i });
+    expect(logoutButtons.some((btn) => btn.getAttribute("aria-label") === "Sign out")).toBe(true);
+  });
+
+  it("hides Dashboard quick-launch links that require unavailable role permissions", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith("/api/v1/orgs")) {
+        return jsonResponse([{ id: "org-1", name: "Horizon Workspace", role: "read_only" }]);
+      }
+      if (url.includes("/api/v1/analytics/summary")) {
+        return jsonResponse({
+          org_id: "org-1",
+          from_date: null,
+          to_date: null,
+          branch_id: null,
+          conversations_count: 1,
+          leads_count: 0,
+          open_tasks_count: 0,
+          overdue_tasks_count: 0,
+          tickets_count: 0,
+          leads_by_stage: {},
+          has_any_data: true,
+        });
+      }
+      if (url.endsWith("/api/v1/org/branches")) {
+        return jsonResponse([]);
+      }
+      return jsonResponse({}, 404);
+    });
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <AuthContext.Provider value={makeAuth("read_only")}>
+          <MemoryRouter initialEntries={["/dashboard"]}>
+            <DashboardPage />
+          </MemoryRouter>
+        </AuthContext.Provider>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByRole("heading", { name: "Horizon Workspace" })).toBeInTheDocument();
+    expect(await screen.findByTestId("count-conversations")).toHaveTextContent("1");
+    expect(screen.queryByRole("link", { name: /Test AI Assistant/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Review Setup Wizard/i })).not.toBeInTheDocument();
+  });
+
+  it("renders PageHeader breadcrumbs cleanly and keeps accessible disabled button contrast", () => {
+    render(
+      <MemoryRouter>
+        <PageHeader
+          breadcrumbs={[{ label: "Workspace", to: "/dashboard" }, { label: "CRM" }]}
+          title="CRM & Leads"
+          subtitle="Customer records, follow-up tasks, and timelines."
+          tone="teal"
+          actions={
+            <div className="flex gap-2">
+              <Button disabled>Disabled Primary</Button>
+              <Button variant="teal" disabled>
+                Disabled Teal
+              </Button>
+              <Button variant="danger" disabled>
+                Disabled Danger
+              </Button>
+              <Button variant="ghost" disabled>
+                Disabled Ghost
+              </Button>
+            </div>
+          }
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole("navigation", { name: "Breadcrumb" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Workspace" })).toHaveAttribute("href", "/dashboard");
+    expect(screen.getByRole("heading", { name: "CRM & Leads" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Disabled Primary" }).className).toContain(
+      "disabled:text-[#2e1065]",
+    );
+    expect(screen.getByRole("button", { name: "Disabled Teal" }).className).toContain(
+      "disabled:text-[#0c4a42]",
+    );
+    expect(screen.getByRole("button", { name: "Disabled Danger" }).className).toContain(
+      "disabled:text-[#6d1f16]",
+    );
+    expect(screen.getByRole("button", { name: "Disabled Ghost" }).className).toContain(
+      "disabled:text-[#716784]",
+    );
+  });
+
+  it("renders keyboard-scrollable AuditLogs table and sequential EmptyState headings", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/v1/audit-logs")) {
+        return jsonResponse({
+          items: [
+            {
+              id: 1,
+              org_id: "org-1",
+              actor_user_id: "u-1",
+              action: "auth.login",
+              result: "success",
+              target_type: "session",
+              target_id: "sess-1",
+              request_id: "req-1",
+              diff_summary: null,
+              created_at: "2026-12-14T16:00:00Z",
+            },
+          ],
+          next_cursor: null,
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { unmount } = render(
+      <QueryClientProvider client={qc}>
+        <AuthContext.Provider value={makeAuth("owner")}>
+          <MemoryRouter>
+            <AuditLogsPage />
+          </MemoryRouter>
+        </AuthContext.Provider>
+      </QueryClientProvider>,
+    );
+
+    const region = await screen.findByRole("region", { name: "Audit logs table" });
+    expect(region).toHaveAttribute("tabindex", "0");
+    unmount();
+
+    render(
+      <>
+        <EmptyState title="Top-level empty state" description="Direct under h1" />
+        <EmptyState
+          headingLevel="h3"
+          title="Nested empty state"
+          description="Nested inside h2 card"
+        />
+      </>,
+    );
+    expect(screen.getByRole("heading", { level: 2, name: "Top-level empty state" })).toBeVisible();
+    expect(screen.getByRole("heading", { level: 3, name: "Nested empty state" })).toBeVisible();
   });
 
   it("AuthLayout links cleanly to Demo, Privacy, and Terms without breaking auth forms", () => {

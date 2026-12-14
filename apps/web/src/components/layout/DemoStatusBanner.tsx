@@ -94,12 +94,12 @@ export function DemoStatusBanner({
     !isFallbackOrDegraded;
 
   const bannerClasses = isHealthyPrimary
-    ? "border-b border-indigo-200 bg-indigo-50/90 px-4 py-2 text-xs text-indigo-950"
-    : "border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-950";
+    ? "border-b border-[#3a2c52] bg-[#1e1629] px-4 py-2 text-xs text-[#ece5f7]"
+    : "border-b border-[#f7dca2] bg-[#fef6e4] px-4 py-2 text-xs text-[#663607]";
 
   const pillClasses = isHealthyPrimary
-    ? "rounded bg-indigo-100 px-2 py-0.5 font-mono text-[11px] text-indigo-900"
-    : "rounded bg-amber-100 px-2 py-0.5 font-mono text-[11px] text-amber-900";
+    ? "inline-flex items-center gap-1.5 rounded-full bg-[#0f766e]/25 px-2.5 py-0.5 font-mono text-[11px] text-[#86efdb] ring-1 ring-[#14b8a6]/35"
+    : "inline-flex items-center gap-1.5 rounded-full bg-[#fde9c2] px-2.5 py-0.5 font-mono text-[11px] text-[#7c3c07]";
 
   return (
     <aside aria-label="Environment status notice" className={bannerClasses}>
@@ -108,11 +108,14 @@ export function DemoStatusBanner({
         aria-live="polite"
         className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2"
       >
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           {demoMode ? (
             <span>
-              <strong>Demo environment:</strong> Hosted on free-tier infrastructure that may sleep
-              when idle (first request can take 30–50s to wake).
+              <strong className={isHealthyPrimary ? "text-white" : "text-[#4a2604]"}>
+                Demo environment:
+              </strong>{" "}
+              Hosted on free-tier infrastructure that may sleep when idle (first request can take
+              30–50s to wake).
             </span>
           ) : null}
           <span>{aiLabel}.</span>

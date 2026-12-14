@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { AlertTriangle, Bot, CheckCircle2, Send, ShieldAlert } from "lucide-react";
+import { AlertTriangle, Bot, CheckCircle2, Send, ShieldAlert, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { askAssistant, createTicket } from "../../api/endpoints";
@@ -8,6 +8,7 @@ import { Alert } from "../../components/ui/Alert";
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/LoadingState";
+import { PageHeader } from "../../components/ui/PageHeader";
 import { useToast } from "../../components/ui/toast-context";
 import { useAuth } from "../../features/auth/auth-context";
 import { describeProvenanceTier } from "../../lib/aiErrors";
@@ -99,20 +100,18 @@ export function AssistantPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="flex items-center gap-2 text-2xl font-bold text-slate-900">
-          <Bot className="h-6 w-6 text-indigo-600" />
-          AI Customer Assistant Console
-        </h1>
-        <p className="mt-1 text-sm text-slate-600">
-          Test grounded Q&amp;A against your organization&apos;s knowledge base and verified product
-          catalogue. No outbound message is sent without human confirmation.
-        </p>
-      </div>
+      <PageHeader
+        eyebrow="Grounded AI Workspace"
+        title="AI Customer Assistant Console"
+        subtitle="Test grounded Q&A against your organization's knowledge base and verified product catalogue. No outbound message is sent without human confirmation."
+        icon={Bot}
+        tone="violet"
+        breadcrumbs={[{ label: "Workspace", to: "/dashboard" }, { label: "AI Assistant" }]}
+      />
 
       {bannerError ? <Alert variant="error" error={bannerError} /> : null}
 
-      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+      <section className="rounded-2xl border border-[#d9c7ff] bg-[#fffdf9] p-5 shadow-xs sm:p-6">
         <form
           className="space-y-4"
           onSubmit={(e) => {
@@ -123,8 +122,8 @@ export function AssistantPage() {
             }
           }}
         >
-          <div className="space-y-1">
-            <label htmlFor="assistant-question" className="block text-sm font-medium text-slate-700">
+          <div className="space-y-1.5">
+            <label htmlFor="assistant-question" className="block text-sm font-semibold text-[#221933]">
               Customer question
             </label>
             <textarea
@@ -136,20 +135,20 @@ export function AssistantPage() {
               minLength={2}
               maxLength={1500}
               required
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+              className="w-full rounded-xl border border-[#d4cab9] bg-[#faf8f5] px-3.5 py-2.5 text-sm text-[#1c1726] placeholder:text-[#716784] focus:border-[#6d28d9] focus:bg-[#fffdf9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
             />
           </div>
 
           <div className="flex flex-wrap items-end justify-between gap-3">
-            <div className="space-y-1">
-              <label htmlFor="assistant-kind" className="block text-xs font-medium text-slate-600">
+            <div className="space-y-1.5">
+              <label htmlFor="assistant-kind" className="block text-xs font-semibold text-[#554c66]">
                 Document scope
               </label>
               <select
                 id="assistant-kind"
                 value={kindFilter}
                 onChange={(e) => setKindFilter(e.target.value as "" | KnowledgeKind)}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800"
+                className="rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2 text-sm font-medium text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
               >
                 <option value="">All knowledge &amp; catalogue</option>
                 <option value="faq">FAQs</option>
@@ -164,7 +163,7 @@ export function AssistantPage() {
               isLoading={askMutation.isPending}
               disabled={question.trim().length < 2}
             >
-              <Send className="mr-1.5 h-4 w-4" />
+              <Send className="h-4 w-4" />
               Ask Assistant
             </Button>
           </div>
@@ -173,6 +172,7 @@ export function AssistantPage() {
 
       {turns.length === 0 ? (
         <EmptyState
+          icon={Sparkles}
           title="No assistant queries yet"
           description="Submit a customer question above to inspect citations, relevance gating, and escalation drafts."
           action={
@@ -182,7 +182,7 @@ export function AssistantPage() {
                   key={sample}
                   type="button"
                   onClick={() => setQuestion(sample)}
-                  className="rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-medium text-indigo-800 hover:bg-indigo-100"
+                  className="rounded-full border border-[#d9c7ff] bg-[#f4efff] px-3.5 py-1.5 text-xs font-semibold text-[#5b21b6] shadow-2xs transition hover:border-[#6d28d9] hover:bg-[#e7dcff]"
                 >
                   {sample}
                 </button>
@@ -200,12 +200,19 @@ export function AssistantPage() {
             return (
               <article
                 key={turn.id}
-                className="space-y-3 rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
+                className={`space-y-4 rounded-2xl border bg-[#fffdf9] p-5 shadow-xs sm:p-6 ${
+                  turn.response.refused ? "border-[#f7dca2]" : "border-[#e5ded1]"
+                }`}
               >
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
-                  <p className="text-sm font-semibold text-slate-900">Q: {turn.question}</p>
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#efe8dc] pb-3">
+                  <div className="flex min-w-0 items-start gap-2.5">
+                    <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#221933] text-xs font-bold text-white">
+                      Q
+                    </span>
+                    <p className="text-sm font-bold text-[#1c1726]">{turn.question}</p>
+                  </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <Badge tone={turn.response.refused ? "warning" : "success"}>
+                    <Badge tone={turn.response.refused ? "warning" : "teal"}>
                       {turn.response.refused ? "Refused / Escalate" : "Grounded"}
                     </Badge>
                     <Badge tone={provenanceInfo.tone}>
@@ -213,69 +220,89 @@ export function AssistantPage() {
                       {Math.round(turn.response.confidence * 100)}%)
                     </Badge>
                     {turn.response.injection_flagged ? (
-                      <Badge tone="warning">
-                        <ShieldAlert className="mr-1 inline h-3 w-3" />
+                      <Badge tone="coral">
+                        <ShieldAlert className="h-3 w-3" />
                         Injection Guard Active
                       </Badge>
                     ) : null}
                   </div>
                 </div>
 
-              <div className="rounded-lg bg-slate-50 p-3 text-sm whitespace-pre-wrap text-slate-800">
-                {turn.response.text}
-              </div>
-
-              {turn.response.sources.length > 0 ? (
-                <div className="space-y-2">
-                  <p className="text-xs font-semibold tracking-wider text-slate-500 uppercase">
-                    Verified Sources ({turn.response.sources.length})
-                  </p>
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    {turn.response.sources.map((src) => (
-                      <div
-                        key={src.id}
-                        className="rounded-lg border border-slate-200 bg-white p-3 text-xs"
-                      >
-                        <div className="flex items-center justify-between gap-2 font-medium text-slate-900">
-                          <span>{src.title}</span>
-                          <Badge tone="brand">{src.source_type}</Badge>
-                        </div>
-                        {src.section ? (
-                          <p className="mt-0.5 text-[11px] text-slate-500">Section: {src.section}</p>
-                        ) : null}
-                        <p className="mt-1 text-slate-700">{src.snippet}</p>
-                      </div>
-                    ))}
+                <div className="flex items-start gap-3">
+                  <span
+                    className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${
+                      turn.response.refused
+                        ? "bg-[#fef6e4] text-[#b45309] ring-1 ring-[#f7dca2]"
+                        : "bg-[#f4efff] text-[#6d28d9] ring-1 ring-[#d9c7ff]"
+                    }`}
+                    aria-hidden="true"
+                  >
+                    <Bot className="h-4 w-4" />
+                  </span>
+                  <div
+                    className={`min-w-0 flex-1 rounded-2xl border p-4 text-sm leading-relaxed whitespace-pre-wrap ${
+                      turn.response.refused
+                        ? "border-[#f7dca2] bg-[#fef6e4]/60 text-[#4a2604]"
+                        : "border-[#e7dcff] bg-[#f7f4fc] text-[#1c1726]"
+                    }`}
+                  >
+                    {turn.response.text}
                   </div>
                 </div>
-              ) : null}
 
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                <span className="text-xs text-slate-500">
-                  Draft-only response — human confirmation required before contacting customer.
-                </span>
-
-                {turn.escalatedTicket ? (
-                  <div className="flex items-center gap-2 text-xs font-medium text-emerald-700">
-                    <CheckCircle2 className="h-4 w-4" />
-                    <span>Draft ticket created ({turn.escalatedTicket.status})</span>
-                    <Link to="/tickets" className="text-indigo-600 underline">
-                      Review in Support Queue
-                    </Link>
+                {turn.response.sources.length > 0 ? (
+                  <div className="space-y-2.5">
+                    <p className="text-[11px] font-bold tracking-wider text-[#716784] uppercase">
+                      Verified Sources ({turn.response.sources.length})
+                    </p>
+                    <div className="grid gap-2.5 sm:grid-cols-2">
+                      {turn.response.sources.map((src) => (
+                        <div
+                          key={src.id}
+                          className="rounded-xl border border-[#b4ebd9] bg-[#e9fbf6]/45 p-3.5 text-xs"
+                        >
+                          <div className="flex items-center justify-between gap-2 font-semibold text-[#1c1726]">
+                            <span className="truncate">{src.title}</span>
+                            <Badge tone="teal">{src.source_type}</Badge>
+                          </div>
+                          {src.section ? (
+                            <p className="mt-1 text-[11px] font-medium text-[#0f766e]">
+                              Section: {src.section}
+                            </p>
+                          ) : null}
+                          <p className="mt-1.5 leading-relaxed text-[#3c344a]">{src.snippet}</p>
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                ) : canCreateTicket ? (
-                  <Button
-                    variant={turn.response.escalation_recommended ? "primary" : "secondary"}
-                    isLoading={escalatingTurnId === turn.id && escalateMutation.isPending}
-                    onClick={() => escalateMutation.mutate(turn)}
-                  >
-                    <AlertTriangle className="mr-1.5 h-4 w-4" />
-                    Escalate to Ticket Draft
-                  </Button>
                 ) : null}
-              </div>
-              <p className="text-[11px] text-slate-600">{provenanceInfo.description}</p>
-            </article>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#efe8dc] pt-3">
+                  <span className="text-xs text-[#554c66]">
+                    Draft-only response — human confirmation required before contacting customer.
+                  </span>
+
+                  {turn.escalatedTicket ? (
+                    <div className="flex items-center gap-2 text-xs font-semibold text-[#0f766e]">
+                      <CheckCircle2 className="h-4 w-4" />
+                      <span>Draft ticket created ({turn.escalatedTicket.status})</span>
+                      <Link to="/tickets" className="text-[#6d28d9] underline">
+                        Review in Support Queue
+                      </Link>
+                    </div>
+                  ) : canCreateTicket ? (
+                    <Button
+                      variant={turn.response.escalation_recommended ? "primary" : "secondary"}
+                      isLoading={escalatingTurnId === turn.id && escalateMutation.isPending}
+                      onClick={() => escalateMutation.mutate(turn)}
+                    >
+                      <AlertTriangle className="h-4 w-4" />
+                      Escalate to Ticket Draft
+                    </Button>
+                  ) : null}
+                </div>
+                <p className="text-[11px] text-[#716784]">{provenanceInfo.description}</p>
+              </article>
             );
           })}
         </div>

@@ -98,7 +98,7 @@ export function RegisterPage() {
       footer={
         <span>
           Already have an account?{" "}
-          <Link to="/login" className="font-semibold text-indigo-600 hover:text-indigo-700">
+          <Link to="/login" className="font-semibold text-[#6d28d9] hover:text-[#5b21b6] hover:underline">
             Sign in
           </Link>
         </span>
@@ -109,7 +109,7 @@ export function RegisterPage() {
           <Alert variant="success" title="Verify your email">
             {confirmationMessage}
           </Alert>
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-[#554c66]">
             Open the verification link sent to your inbox before signing in.
           </p>
           <Alert variant="info" title="Free Beta email scope">
@@ -138,7 +138,7 @@ export function RegisterPage() {
           </Button>
           <Link
             to="/login"
-            className="inline-flex w-full items-center justify-center rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+            className="inline-flex w-full items-center justify-center rounded-xl bg-[#6d28d9] px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-[#5b21b6]"
           >
             Go to sign in
           </Link>

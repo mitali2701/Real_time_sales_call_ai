@@ -10,7 +10,7 @@ interface PublicLayoutProps {
 export function ConvoraMark({ className = "h-9 w-9" }: { className?: string }) {
   return (
     <span
-      className={`inline-flex items-center justify-center rounded-xl bg-gradient-to-br from-indigo-600 to-indigo-800 text-white shadow-sm ring-1 ring-indigo-500/30 ${className}`}
+      className={`inline-flex items-center justify-center rounded-xl bg-gradient-to-br from-[#221933] via-[#5b21b6] to-[#6d28d9] text-white shadow-sm ring-1 ring-[#7c3aed]/30 ${className}`}
       aria-hidden="true"
     >
       <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none">
@@ -70,38 +70,43 @@ export function PublicLayout({ children }: PublicLayoutProps) {
   }, [mobileMenuOpen]);
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900">
+    <div className="flex min-h-screen flex-col overflow-x-clip bg-[#faf8f5] text-[#1c1726]">
       <a
         href="#public-main"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-lg focus:bg-indigo-600 focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-xl focus:bg-[#6d28d9] focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white"
       >
         Skip to content
       </a>
 
-      <header className="sticky top-0 z-30 border-b border-slate-200/90 bg-white/95 backdrop-blur-sm">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-8">
-          <Link to="/" className="flex items-center gap-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 rounded-lg">
+      <header className="sticky top-0 z-30 border-b border-[#e5ded1] bg-[#fffdf9]/95 backdrop-blur-sm">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3.5 sm:px-6 lg:px-8">
+          <Link
+            to="/"
+            className="flex shrink-0 items-center gap-3 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6d28d9]"
+          >
             <ConvoraMark />
             <div className="leading-tight">
               <div className="flex items-center gap-2">
-                <span className="text-base font-bold tracking-tight text-slate-900">CONVORA AI</span>
-                <span className="hidden rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 sm:inline-flex">
+                <span className="whitespace-nowrap text-base font-bold tracking-tight text-[#1c1726]">
+                  CONVORA AI
+                </span>
+                <span className="hidden rounded-full border border-[#d9c7ff] bg-[#f4efff] px-2 py-0.5 text-[11px] font-semibold text-[#5b21b6] sm:inline-flex">
                   Free Beta
                 </span>
               </div>
-              <p className="hidden text-xs text-slate-600 lg:block">
+              <p className="hidden whitespace-nowrap text-xs text-[#716784] xl:block">
                 Every Conversation. Smarter Decisions.
               </p>
             </div>
           </Link>
 
-          <nav aria-label="Public navigation" className="hidden items-center gap-6 md:flex">
+          <nav aria-label="Public navigation" className="hidden items-center gap-4 lg:flex xl:gap-6">
             {NAV_LINKS.map((item) => (
               <Link
                 key={item.to}
                 to={item.to}
-                className={`text-sm font-medium transition hover:text-indigo-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 rounded ${
-                  location.pathname === item.to ? "text-indigo-700" : "text-slate-700"
+                className={`whitespace-nowrap rounded-lg px-1 py-0.5 text-sm font-semibold transition hover:text-[#6d28d9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6d28d9] ${
+                  location.pathname === item.to ? "text-[#6d28d9]" : "text-[#4e465c]"
                 }`}
               >
                 {item.label}
@@ -109,17 +114,17 @@ export function PublicLayout({ children }: PublicLayoutProps) {
             ))}
           </nav>
 
-          <div className="hidden items-center gap-2.5 md:flex">
+          <div className="hidden shrink-0 items-center gap-2 lg:flex xl:gap-2.5">
             <Link
               to="/demo"
-              className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+              className="whitespace-nowrap rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3 py-2 text-sm font-semibold text-[#1c1726] shadow-2xs transition hover:bg-[#f3efe8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6d28d9]"
             >
               Explore Interactive Demo
             </Link>
             {isAuthenticated ? (
               <Link
                 to="/dashboard"
-                className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#6d28d9] px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-[#5b21b6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6d28d9]"
               >
                 Go to Workspace
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -128,13 +133,13 @@ export function PublicLayout({ children }: PublicLayoutProps) {
               <>
                 <Link
                   to="/login"
-                  className="rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+                  className="whitespace-nowrap rounded-xl px-3 py-2 text-sm font-semibold text-[#3c344a] transition hover:bg-[#f3efe8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6d28d9]"
                 >
                   Sign in
                 </Link>
                 <Link
                   to="/register"
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#6d28d9] px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-[#5b21b6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6d28d9]"
                 >
                   Get Started
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -146,7 +151,7 @@ export function PublicLayout({ children }: PublicLayoutProps) {
           <button
             ref={menuButtonRef}
             type="button"
-            className="inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white p-2 text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 md:hidden"
+            className="inline-flex items-center justify-center rounded-xl border border-[#d4cab9] bg-[#fffdf9] p-2 text-[#3c344a] hover:bg-[#f3efe8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6d28d9] lg:hidden"
             aria-label={mobileMenuOpen ? "Close public menu" : "Open public menu"}
             aria-expanded={mobileMenuOpen}
             aria-controls="public-mobile-nav"
@@ -157,28 +162,28 @@ export function PublicLayout({ children }: PublicLayoutProps) {
         </div>
 
         {mobileMenuOpen ? (
-          <div id="public-mobile-nav" className="border-t border-slate-200 bg-white px-4 py-4 md:hidden">
-            <nav aria-label="Mobile public navigation" className="flex flex-col gap-2">
+          <div id="public-mobile-nav" className="border-t border-[#e5ded1] bg-[#fffdf9] px-4 py-4 lg:hidden">
+            <nav aria-label="Mobile public navigation" className="flex flex-col gap-1.5">
               {NAV_LINKS.map((item) => (
                 <Link
                   key={item.to}
                   to={item.to}
-                  className="rounded-lg px-3 py-2 text-sm font-medium text-slate-800 hover:bg-slate-100"
+                  className="rounded-xl px-3 py-2 text-sm font-semibold text-[#1c1726] hover:bg-[#f3efe8]"
                 >
                   {item.label}
                 </Link>
               ))}
-              <div className="mt-2 flex flex-col gap-2 border-t border-slate-200 pt-3">
+              <div className="mt-2 flex flex-col gap-2 border-t border-[#e5ded1] pt-3">
                 <Link
                   to="/demo"
-                  className="inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800"
+                  className="inline-flex items-center justify-center rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-4 py-2.5 text-sm font-semibold text-[#1c1726]"
                 >
                   Explore Interactive Demo
                 </Link>
                 {isAuthenticated ? (
                   <Link
                     to="/dashboard"
-                    className="inline-flex items-center justify-center rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white"
+                    className="inline-flex items-center justify-center rounded-xl bg-[#6d28d9] px-4 py-2.5 text-sm font-semibold text-white"
                   >
                     Go to Workspace
                   </Link>
@@ -186,13 +191,13 @@ export function PublicLayout({ children }: PublicLayoutProps) {
                   <>
                     <Link
                       to="/login"
-                      className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm font-semibold text-slate-800"
+                      className="inline-flex items-center justify-center rounded-xl border border-[#e5ded1] bg-[#f3efe8] px-4 py-2.5 text-sm font-semibold text-[#1c1726]"
                     >
                       Sign in
                     </Link>
                     <Link
                       to="/register"
-                      className="inline-flex items-center justify-center rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white"
+                      className="inline-flex items-center justify-center rounded-xl bg-[#6d28d9] px-4 py-2.5 text-sm font-semibold text-white"
                     >
                       Get Started Free
                     </Link>
@@ -208,55 +213,55 @@ export function PublicLayout({ children }: PublicLayoutProps) {
         {children}
       </main>
 
-      <footer className="border-t border-slate-200 bg-white">
+      <footer className="border-t border-[#312549] bg-[#181224] text-[#e5ddf2]">
         <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
           <div className="grid gap-8 md:grid-cols-4">
             <div className="md:col-span-2">
               <div className="flex items-center gap-2.5">
                 <ConvoraMark className="h-8 w-8" />
-                <span className="text-base font-bold tracking-tight text-slate-900">CONVORA AI</span>
+                <span className="text-base font-bold tracking-tight text-white">CONVORA AI</span>
               </div>
-              <p className="mt-2 max-w-md text-sm text-slate-600">
+              <p className="mt-2 max-w-md text-sm leading-relaxed text-[#c6badc]">
                 Every Conversation. Smarter Decisions. Conversation intelligence, grounded sales
                 guidance, CRM follow-ups, and team analytics with built-in organization privacy.
               </p>
-              <div className="mt-4 flex flex-wrap gap-3 text-xs text-slate-600">
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1">
-                  <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+              <div className="mt-4 flex flex-wrap gap-2.5 text-xs">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#14b8a6]/30 bg-[#0f766e]/25 px-3 py-1 font-medium text-[#86efdb]">
+                  <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
                   Organization Data Isolation
                 </span>
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1">
-                  <Lock className="h-3.5 w-3.5 text-indigo-600" aria-hidden="true" />
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#a78bfa]/30 bg-[#6d28d9]/25 px-3 py-1 font-medium text-[#e9d5ff]">
+                  <Lock className="h-3.5 w-3.5" aria-hidden="true" />
                   Human-Approved Actions
                 </span>
               </div>
             </div>
 
             <div>
-              <h2 className="text-xs font-semibold tracking-wider text-slate-900 uppercase">Product</h2>
-              <ul className="mt-3 space-y-2 text-sm text-slate-600">
+              <h2 className="text-xs font-bold tracking-wider text-white uppercase">Product</h2>
+              <ul className="mt-3 space-y-2 text-sm text-[#c6badc]">
                 <li>
-                  <Link to="/demo" className="hover:text-indigo-600">
+                  <Link to="/demo" className="transition hover:text-white">
                     Interactive Demo
                   </Link>
                 </li>
                 <li>
-                  <Link to="/#features" className="hover:text-indigo-600">
+                  <Link to="/#features" className="transition hover:text-white">
                     Platform Capabilities
                   </Link>
                 </li>
                 <li>
-                  <Link to="/#how-it-works" className="hover:text-indigo-600">
+                  <Link to="/#how-it-works" className="transition hover:text-white">
                     How It Works
                   </Link>
                 </li>
                 <li>
-                  <Link to="/register" className="hover:text-indigo-600">
+                  <Link to="/register" className="transition hover:text-white">
                     Create Free Beta Workspace
                   </Link>
                 </li>
                 <li>
-                  <Link to="/login" className="hover:text-indigo-600">
+                  <Link to="/login" className="transition hover:text-white">
                     Workspace Sign In
                   </Link>
                 </li>
@@ -264,27 +269,27 @@ export function PublicLayout({ children }: PublicLayoutProps) {
             </div>
 
             <div>
-              <h2 className="text-xs font-semibold tracking-wider text-slate-900 uppercase">
+              <h2 className="text-xs font-bold tracking-wider text-white uppercase">
                 Trust &amp; Legal
               </h2>
-              <ul className="mt-3 space-y-2 text-sm text-slate-600">
+              <ul className="mt-3 space-y-2 text-sm text-[#c6badc]">
                 <li>
-                  <Link to="/privacy" className="hover:text-indigo-600">
+                  <Link to="/privacy" className="transition hover:text-white">
                     Privacy Policy
                   </Link>
                 </li>
                 <li>
-                  <Link to="/terms" className="hover:text-indigo-600">
+                  <Link to="/terms" className="transition hover:text-white">
                     Terms of Service
                   </Link>
                 </li>
                 <li>
-                  <Link to="/privacy#beta-support" className="hover:text-indigo-600">
+                  <Link to="/privacy#beta-support" className="transition hover:text-white">
                     Free Beta Support &amp; Limits
                   </Link>
                 </li>
                 <li>
-                  <Link to="/#security" className="hover:text-indigo-600">
+                  <Link to="/#security" className="transition hover:text-white">
                     Security &amp; Privacy
                   </Link>
                 </li>
@@ -292,17 +297,17 @@ export function PublicLayout({ children }: PublicLayoutProps) {
             </div>
           </div>
 
-          <div className="mt-10 flex flex-col justify-between gap-3 border-t border-slate-200 pt-6 text-xs text-slate-600 sm:flex-row sm:items-center">
+          <div className="mt-10 flex flex-col justify-between gap-3 border-t border-white/10 pt-6 text-xs text-[#b4a7cc] sm:flex-row sm:items-center">
             <p>
               CONVORA AI Free Public Beta · Conversation Intelligence for Growing Teams.
             </p>
             <p>
               Please review our{" "}
-              <Link to="/privacy" className="font-medium text-indigo-700 hover:underline">
+              <Link to="/privacy" className="font-semibold text-[#d8b4fe] hover:text-white hover:underline">
                 Privacy Policy
               </Link>{" "}
               and{" "}
-              <Link to="/terms" className="font-medium text-indigo-700 hover:underline">
+              <Link to="/terms" className="font-semibold text-[#d8b4fe] hover:text-white hover:underline">
                 Terms of Service
               </Link>
               .

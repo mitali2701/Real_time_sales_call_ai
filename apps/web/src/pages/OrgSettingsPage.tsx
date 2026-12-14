@@ -1,5 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Building2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -15,6 +16,7 @@ import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { Input } from "../components/ui/Input";
 import { LoadingState } from "../components/ui/LoadingState";
+import { PageHeader } from "../components/ui/PageHeader";
 import { Link } from "react-router-dom";
 import { useAuth } from "../features/auth/auth-context";
 import { hasPermission } from "../lib/permissions";
@@ -116,20 +118,22 @@ export function OrgSettingsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900">Organization Settings</h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Configure organization details scoped to the active tenant.
-          </p>
-        </div>
-        {orgQuery.data ? (
-          <div className="flex items-center gap-2">
-            <Badge tone="success">{orgQuery.data.status}</Badge>
-            <Badge tone="neutral">Plan: {orgQuery.data.plan}</Badge>
-          </div>
-        ) : null}
-      </div>
+      <PageHeader
+        eyebrow="Workspace Governance"
+        title="Organization Settings"
+        subtitle="Configure organization details scoped to the active tenant."
+        icon={Building2}
+        tone="plum"
+        breadcrumbs={[{ label: "Workspace", to: "/dashboard" }, { label: "Organization" }]}
+        badges={
+          orgQuery.data ? (
+            <div className="flex items-center gap-2">
+              <Badge tone="teal">{orgQuery.data.status}</Badge>
+              <Badge tone="plum">Plan: {orgQuery.data.plan}</Badge>
+            </div>
+          ) : null
+        }
+      />
 
       {orgQuery.error ? (
         <Alert error={orgQuery.error} onRetry={() => void orgQuery.refetch()} />
@@ -144,7 +148,7 @@ export function OrgSettingsPage() {
       <form
         onSubmit={(e) => void handleSubmit(onSubmit)(e)}
         noValidate
-        className="space-y-4 rounded-xl border border-slate-200 bg-white p-6"
+        className="space-y-4 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs"
       >
         <Input
           label="Organization name"
@@ -163,7 +167,7 @@ export function OrgSettingsPage() {
             Save settings
           </Button>
         ) : (
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-[#554c66]">
             Read-only access: only owners or admins can update organization profile fields.
           </p>
         )}
@@ -171,14 +175,14 @@ export function OrgSettingsPage() {
 
       <section
         aria-label="Industry Template Configuration"
-        className="space-y-4 rounded-xl border border-slate-200 bg-white p-6"
+        className="space-y-4 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-lg font-semibold text-slate-900">
+            <h2 className="text-lg font-bold text-[#1c1726]">
               Industry Template &amp; Snapshot
             </h2>
-            <p className="mt-1 text-xs text-slate-600">
+            <p className="mt-1 text-xs text-[#554c66]">
               Tenant settings store an isolated snapshot copied from the global catalogue.
             </p>
           </div>
@@ -247,13 +251,13 @@ export function OrgSettingsPage() {
           <div className="space-y-4">
             <div className="grid gap-3 md:grid-cols-2">
               <div>
-                <label className="block text-sm font-medium text-slate-700">
+                <label className="block text-sm font-semibold text-[#221933]">
                   <span>Industry template selector</span>
                   <select
                     id="org-template-selector"
                     name="templateSlug"
                     aria-label="Industry template selector"
-                    className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none disabled:bg-slate-100"
+                    className="mt-1 block w-full rounded-lg border border-[#d4cab9] bg-[#fffdf9] px-3 py-2 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9] disabled:bg-[#f3efe8]"
                     disabled={!canEdit || applyTemplateMutation.isPending}
                     value={selectedSlug || orgTemplateQuery.data.template_slug}
                     onChange={(e) => {
@@ -277,10 +281,10 @@ export function OrgSettingsPage() {
                     return null;
                   }
                   return (
-                    <div className="mt-2 space-y-1 text-xs text-slate-600">
+                    <div className="mt-2 space-y-1 text-xs text-[#554c66]">
                       <p>{activeSelection.description}</p>
                       {activeSelection.compliance_notice ? (
-                        <p className="font-medium text-amber-800">
+                        <p className="font-medium text-[#b45309]">
                           Compliance Notice: {activeSelection.compliance_notice}
                         </p>
                       ) : null}
@@ -290,7 +294,7 @@ export function OrgSettingsPage() {
               </div>
 
               <div className="flex flex-col justify-end gap-2">
-                <label className="inline-flex items-center gap-2 text-xs text-slate-700">
+                <label className="inline-flex items-center gap-2 text-xs text-[#3c344a]">
                   <input
                     id="org-preserve-overrides"
                     name="preserveOverrides"
@@ -298,7 +302,7 @@ export function OrgSettingsPage() {
                     checked={preserveOverrides}
                     disabled={!canEdit || applyTemplateMutation.isPending}
                     onChange={(e) => setPreserveOverrides(e.target.checked)}
-                    className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                    className="h-4 w-4 rounded border-[#d4cab9] accent-[#6d28d9]"
                   />
                   Preserve existing custom overrides when applying/upgrading
                 </label>
@@ -336,7 +340,7 @@ export function OrgSettingsPage() {
                     ) : null}
                   </div>
                 ) : (
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-[#554c66]">
                     Read-only access: only owners or admins can apply or upgrade industry templates.
                   </p>
                 )}
@@ -344,7 +348,7 @@ export function OrgSettingsPage() {
             </div>
 
             <div>
-              <h3 className="text-sm font-medium text-slate-800">
+              <h3 className="text-sm font-bold text-[#221933]">
                 Active Product Schema Preview (
                 {Object.keys(orgTemplateQuery.data.effective_product_schema.properties).length}{" "}
                 fields)
@@ -357,17 +361,17 @@ export function OrgSettingsPage() {
                     return (
                       <li
                         key={key}
-                        className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                        className="rounded-xl border border-[#e5ded1] bg-[#faf8f5] px-3 py-2 text-xs"
                       >
-                        <div className="flex items-center justify-between gap-2 font-medium text-slate-900">
+                        <div className="flex items-center justify-between gap-2 font-semibold text-[#1c1726]">
                           <span>{prop.title || key}</span>
-                          <span className="text-[11px] uppercase text-slate-500">
+                          <span className="text-[11px] uppercase text-[#554c66]">
                             {prop.type}
                             {isRequired ? " • required" : ""}
                           </span>
                         </div>
                         {prop.enum?.length ? (
-                          <p className="mt-1 text-[11px] text-slate-600">
+                          <p className="mt-1 text-[11px] text-[#554c66]">
                             Options: {prop.enum.join(", ")}
                           </p>
                         ) : null}
@@ -378,12 +382,12 @@ export function OrgSettingsPage() {
               </ul>
             </div>
 
-            <div className="flex flex-wrap gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
-              <Link to="/onboarding" className="font-medium text-indigo-600 hover:underline">
+            <div className="flex flex-wrap gap-3 rounded-xl border border-[#e5ded1] bg-[#faf8f5] px-3 py-2.5 text-xs text-[#3c344a]">
+              <Link to="/onboarding" className="font-semibold text-[#6d28d9] hover:text-[#5b21b6] hover:underline">
                 Open 7-Step Business Onboarding Wizard
               </Link>
               <span>•</span>
-              <Link to="/products" className="font-medium text-indigo-600 hover:underline">
+              <Link to="/products" className="font-semibold text-[#6d28d9] hover:text-[#5b21b6] hover:underline">
                 Open Products &amp; Offers Catalogue
               </Link>
             </div>

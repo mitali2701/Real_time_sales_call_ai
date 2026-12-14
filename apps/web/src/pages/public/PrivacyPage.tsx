@@ -31,27 +31,27 @@ export function PrivacyPage() {
     <PublicLayout>
       <div className="mx-auto max-w-4xl space-y-8 px-4 py-12 sm:px-6 lg:px-8">
         <div className="space-y-3">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-800">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#d9c7ff] bg-[#f4efff] px-3 py-1 text-xs font-semibold text-[#5b21b6]">
             <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
             CONVORA AI · Free Public Beta
           </span>
-          <h1 className="text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">
+          <h1 className="text-3xl font-bold tracking-tight text-[#1c1726] sm:text-4xl">
             Privacy Policy &amp; Data Handling
           </h1>
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-[#554c66]">
             Effective for the Free Public Beta release · Last updated December 2026
           </p>
         </div>
 
         <aside
           aria-label="Legal review disclosure"
-          className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"
+          className="rounded-2xl border border-[#f7dca2] bg-[#fef6e4] p-4 text-sm text-[#663607]"
         >
           <div className="flex items-start gap-3">
-            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" aria-hidden="true" />
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#b45309]" aria-hidden="true" />
             <div>
-              <p className="font-semibold">Beta Transparency Notice — Legal Counsel Review Recommended</p>
-              <p className="mt-1 leading-relaxed text-amber-900">
+              <p className="font-bold text-[#92400e]">Beta Transparency Notice — Legal Counsel Review Recommended</p>
+              <p className="mt-1 leading-relaxed text-[#78350f]">
                 This summary clearly describes how CONVORA AI handles workspace data during the Free
                 Public Beta. Before adopting the platform for commercial production or regulated
                 industries, consult qualified legal counsel regarding privacy and call-recording laws
@@ -61,9 +61,9 @@ export function PrivacyPage() {
           </div>
         </aside>
 
-        <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
-          <h2 className="text-lg font-semibold text-slate-900">1. Information We Process</h2>
-          <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-slate-700">
+        <section className="space-y-3 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs">
+          <h2 className="text-lg font-bold text-[#1c1726]">1. Information We Process</h2>
+          <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-[#4e465c]">
             <li>
               <strong>Account &amp; Workspace Details:</strong> Work email address, securely hashed
               credentials, organization name, industry settings, optional two-factor authentication
@@ -85,31 +85,31 @@ export function PrivacyPage() {
           </ul>
         </section>
 
-        <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
-          <h2 className="text-lg font-semibold text-slate-900">
+        <section className="space-y-3 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs">
+          <h2 className="text-lg font-bold text-[#1c1726]">
             2. Recording Consent, Withdrawal &amp; Deletion
           </h2>
-          <p className="text-sm leading-relaxed text-slate-700">
+          <p className="text-sm leading-relaxed text-[#4e465c]">
             CONVORA AI locks audio recording and audio file uploads until your team selects a valid
             consent basis and confirms customer recording consent.
           </p>
-          <p className="text-sm leading-relaxed text-slate-700">
+          <p className="text-sm leading-relaxed text-[#4e465c]">
             Authorized team members can withdraw consent and trigger deletion directly from a
             conversation page, removing stored audio and transcript records while logging the action
             in organization history. Retention preferences can also be configured during onboarding.
           </p>
         </section>
 
-        <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
-          <h2 className="text-lg font-semibold text-slate-900">
+        <section className="space-y-3 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs">
+          <h2 className="text-lg font-bold text-[#1c1726]">
             3. Cloud Services, AI Processing &amp; Beta Limits
           </h2>
-          <p className="text-sm leading-relaxed text-slate-700">
+          <p className="text-sm leading-relaxed text-[#4e465c]">
             During the Free Public Beta, CONVORA AI works with trusted cloud service providers for
             web delivery, backend hosting, organization-isolated database storage, optional AI
             processing, and test verification emails:
           </p>
-          <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-slate-700">
+          <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-[#4e465c]">
             <li>
               <strong>Web Hosting &amp; Traffic Routing (Cloudflare):</strong> Serves the web
               application and securely routes workspace API requests to the backend service.
@@ -139,12 +139,12 @@ export function PrivacyPage() {
           </ul>
         </section>
 
-        <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
-          <h2 className="flex items-center gap-2 text-lg font-semibold text-slate-900">
-            <Lock className="h-5 w-5 text-indigo-600" aria-hidden="true" />
+        <section className="space-y-3 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs">
+          <h2 className="flex items-center gap-2 text-lg font-bold text-[#1c1726]">
+            <Lock className="h-5 w-5 text-[#6d28d9]" aria-hidden="true" />
             4. Security Controls &amp; Honest Scope
           </h2>
-          <p className="text-sm leading-relaxed text-slate-700">
+          <p className="text-sm leading-relaxed text-[#4e465c]">
             CONVORA AI uses protected sign-in sessions, organization-level access permissions, role
             controls, optional two-factor authentication, and per-organization data isolation.
             CONVORA AI does <strong>not</strong> claim SOC 2, ISO 27001, or HIPAA certification during
@@ -154,14 +154,14 @@ export function PrivacyPage() {
 
         <section
           id="beta-support"
-          className="space-y-3 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs"
+          className="space-y-3 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs"
         >
-          <h2 className="text-lg font-semibold text-slate-900">5. Beta Support &amp; Contact</h2>
-          <p className="text-sm leading-relaxed text-slate-700">
+          <h2 className="text-lg font-bold text-[#1c1726]">5. Beta Support &amp; Contact</h2>
+          <p className="text-sm leading-relaxed text-[#4e465c]">
             Because the Free Public Beta does not yet operate a dedicated support desk or custom
             verified domain inbox, visitors, evaluators, and prospective teams can explore features
             immediately through the{" "}
-            <Link to="/demo" className="font-semibold text-indigo-700 hover:underline">
+            <Link to="/demo" className="font-semibold text-[#6d28d9] hover:text-[#5b21b6] hover:underline">
               Interactive Product Demo
             </Link>{" "}
             without creating an account. Feedback and issue reports can be logged through the
