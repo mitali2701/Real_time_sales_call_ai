@@ -28,6 +28,7 @@ const STRIPPED_REQUEST_HEADERS = new Set([
   "x-forwarded-proto",
   "x-real-ip",
   "x-org-id",
+  "x-tenant-id",
 ]);
 
 // Render Free tier cold starts typically take 35-55s; waiting inside fetch() consumes 0 Worker CPU.

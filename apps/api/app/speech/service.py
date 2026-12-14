@@ -205,7 +205,16 @@ class SpeechPipelineService:
                     model_size=self._settings.whisper_model_size,
                 )
             except TranscriptionError:
-                # Blueprint Section 8.1: retry once with smaller model size before failing job
+                supports_downgrade = bool(
+                    getattr(self._transcriber, "supports_model_size_fallback", True)
+                )
+                if (
+                    not supports_downgrade
+                    or self._settings.whisper_fallback_model_size
+                    == self._settings.whisper_model_size
+                ):
+                    raise
+                # Blueprint Section 8.1: retry once with smaller local model size before failing
                 stt_result = await asyncio.to_thread(
                     self._transcriber.transcribe,
                     normalized.wav_bytes,

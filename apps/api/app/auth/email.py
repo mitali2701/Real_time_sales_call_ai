@@ -199,8 +199,36 @@ class HttpsEmailSender:
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         parsed = urlparse(api_url.strip())
-        if parsed.scheme != "https" or not parsed.netloc:
+        host = (parsed.hostname or "").strip().lower().rstrip(".")
+        if parsed.scheme != "https" or not parsed.netloc or not host:
             raise EmailDeliveryError("EMAIL_API_URL must be a valid https:// URL.")
+        if parsed.username or parsed.password:
+            raise EmailDeliveryError("EMAIL_API_URL must not embed URL credentials.")
+        if (
+            host in {"localhost", "metadata.google.internal", "metadata.goog", "instance-data"}
+            or host.endswith(".local")
+            or host.endswith(".internal")
+            or host.endswith(".localhost")
+        ):
+            raise EmailDeliveryError("EMAIL_API_URL internal or metadata hostnames are forbidden.")
+        try:
+            import ipaddress
+
+            ip = ipaddress.ip_address(host)
+            if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+                ip = ip.ipv4_mapped
+            if not (
+                ip.is_global
+                and not ip.is_private
+                and not ip.is_loopback
+                and not ip.is_link_local
+                and not ip.is_multicast
+                and not ip.is_reserved
+                and not ip.is_unspecified
+            ):
+                raise EmailDeliveryError("EMAIL_API_URL must target a public routable IP address.")
+        except ValueError:
+            pass
         cleaned_key = api_key.strip()
         if not cleaned_key or cleaned_key.lower().startswith("replace-with"):
             raise EmailDeliveryError("EMAIL_API_KEY must be configured for HTTPS email delivery.")
@@ -226,8 +254,13 @@ class HttpsEmailSender:
         }
         try:
             async with httpx.AsyncClient(timeout=10.0, transport=self._transport) as client:
-                response = await client.post(self._api_url, json=payload, headers=headers)
-            if response.status_code >= 400:
+                response = await client.post(
+                    self._api_url,
+                    json=payload,
+                    headers=headers,
+                    follow_redirects=False,
+                )
+            if response.status_code >= 300:
                 error_name = "unknown"
                 try:
                     body = response.json()

@@ -13,6 +13,9 @@ from app.knowledge.chunker import DocumentSectionBlock
 from app.knowledge.parsers import DocumentParseError, ParsedDocument
 from app.knowledge.sanitizer import sanitize_extracted_text
 
+_MAX_PDF_EXTRACTED_BYTES = 20 * 1024 * 1024
+_MAX_PDF_CONTENT_STREAM_BYTES = 10 * 1024 * 1024
+
 # Detect invisible/white text runs inside uncompressed content streams if present.
 _INVISIBLE_TR_RE = re.compile(rb"\b3\s+Tr\b.*?\b(?:0|1|2)\s+Tr\b", re.DOTALL)
 _WHITE_FILL_RE = re.compile(
@@ -30,11 +33,15 @@ def _strip_hidden_pdf_operators(page: Any) -> tuple[str, bool]:
         content_obj = page.get_contents()
         if content_obj is not None:
             raw_bytes = content_obj.get_data()
+            if isinstance(raw_bytes, bytes) and len(raw_bytes) > _MAX_PDF_CONTENT_STREAM_BYTES:
+                raise DocumentParseError("PDF page content stream exceeds safe uncompressed limit.")
             if isinstance(raw_bytes, bytes) and (
                 _INVISIBLE_TR_RE.search(raw_bytes) or _WHITE_FILL_RE.search(raw_bytes)
             ):
                 # Track content-stream white/invisible rendering modes carefully.
                 raw_contents = raw_bytes.decode("latin-1", errors="ignore")
+    except DocumentParseError:
+        raise
     except Exception:
         raw_contents = ""
 
@@ -131,8 +138,14 @@ class PdfDocumentParser:
                     flags.append("embedded_script_ignored")
 
         blocks: list[DocumentSectionBlock] = []
+        total_extracted_bytes = 0
         for idx, page in enumerate(reader.pages, start=1):
             page_text, hidden_found = _strip_hidden_pdf_operators(page)
+            total_extracted_bytes += len(page_text.encode("utf-8", errors="ignore"))
+            if total_extracted_bytes > _MAX_PDF_EXTRACTED_BYTES:
+                raise DocumentParseError(
+                    "PDF extracted text exceeds safe size limit (potential decompression bomb)."
+                )
             if hidden_found and "hidden_text_stripped" not in flags:
                 flags.append("hidden_text_stripped")
             sanitized = sanitize_extracted_text(page_text)
