@@ -6,6 +6,7 @@ import importlib
 import importlib.util
 import io
 import ipaddress
+import math
 import re
 import socket
 import tempfile
@@ -95,11 +96,16 @@ class FasterWhisperTranscriber:
             raise TranscriptionError(
                 "faster-whisper package is not installed in this runtime environment."
             ) from exc
-        model = fw.WhisperModel(
-            model_size,
-            device=self._device,
-            compute_type=self._compute_type,
-        )
+        try:
+            model = fw.WhisperModel(
+                model_size,
+                device=self._device,
+                compute_type=self._compute_type,
+            )
+        except Exception as exc:
+            raise TranscriptionError(
+                f"faster-whisper model load failed ({type(exc).__name__})."
+            ) from exc
         self._models[model_size] = model
         return model
 
@@ -146,7 +152,9 @@ class FasterWhisperTranscriber:
                         )
                     )
             except Exception as exc:
-                raise TranscriptionError(f"faster-whisper transcription failed: {exc}") from exc
+                raise TranscriptionError(
+                    f"faster-whisper transcription failed ({type(exc).__name__})."
+                ) from exc
 
         return TranscriptionResult(
             language=str(getattr(info, "language", language or "en")),
@@ -314,8 +322,23 @@ def validate_stt_https_url(raw_url: str, *, resolve_dns: bool = True) -> str:
     return cleaned
 
 
+_MAX_CLOUD_AUDIO_BYTES = 25 * 1024 * 1024
+
+
+def _safe_float(value: Any, default: float) -> float:
+    if value is None:
+        return default
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return default
+    return parsed if math.isfinite(parsed) else default
+
+
 class HttpWhisperTranscriber:
     """OpenAI-compatible HTTPS `/audio/transcriptions` adapter behind ALLOW_CLOUD_INFERENCE=true."""
+
+    supports_model_size_fallback = False
 
     def __init__(
         self,
@@ -349,9 +372,15 @@ class HttpWhisperTranscriber:
         model_size: str = "small",
     ) -> TranscriptionResult:
         del model_size
-        form_data: dict[str, str] = {
+        if len(wav_bytes) > _MAX_CLOUD_AUDIO_BYTES:
+            raise TranscriptionError(
+                "Normalized audio exceeds 25 MB cloud Whisper upload limit; "
+                "upload a shorter clip or split into chunks."
+            )
+        form_data: dict[str, Any] = {
             "model": self._model,
             "response_format": "verbose_json",
+            "timestamp_granularities[]": ["segment", "word"],
         }
         if language:
             form_data["language"] = language
@@ -401,33 +430,66 @@ class HttpWhisperTranscriber:
         if not isinstance(payload, dict):
             raise TranscriptionError("HTTP Whisper response must be a JSON object.")
 
+        top_level_words: list[WordTimestamp] = []
+        raw_top_words = payload.get("words")
+        if isinstance(raw_top_words, list):
+            for w in raw_top_words:
+                if not isinstance(w, dict) or not str(w.get("word") or "").strip():
+                    continue
+                w_start = max(0, int(_safe_float(w.get("start"), 0.0) * 1000))
+                w_end = max(w_start, int(_safe_float(w.get("end"), 0.0) * 1000))
+                top_level_words.append(
+                    WordTimestamp(
+                        word=str(w["word"]).strip(),
+                        start_ms=w_start,
+                        end_ms=w_end,
+                        probability=round(_safe_float(w.get("probability"), 0.9), 3),
+                    )
+                )
+
         raw_segments = payload.get("segments")
         segments: list[TranscribedSegment] = []
         if isinstance(raw_segments, list) and raw_segments:
-            for idx, seg in enumerate(raw_segments):
-                if not isinstance(seg, dict):
-                    continue
+            valid_raw_segs = [
+                seg
+                for seg in raw_segments
+                if isinstance(seg, dict) and str(seg.get("text") or "").strip()
+            ]
+            assigned_word_indices: set[int] = set()
+            last_seg_pos = len(valid_raw_segs) - 1
+            for idx, seg in enumerate(valid_raw_segs):
                 text_val = str(seg.get("text") or "").strip()
-                if not text_val:
-                    continue
-                start_ms = max(0, int(float(seg.get("start") or 0.0) * 1000))
-                end_ms = max(start_ms, int(float(seg.get("end") or 0.0) * 1000))
+                start_ms = max(0, int(_safe_float(seg.get("start"), 0.0) * 1000))
+                end_ms = max(start_ms, int(_safe_float(seg.get("end"), 0.0) * 1000))
                 raw_words = seg.get("words") or []
                 words: list[WordTimestamp] = []
-                if isinstance(raw_words, list):
+                if isinstance(raw_words, list) and raw_words:
                     for w in raw_words:
                         if not isinstance(w, dict) or not str(w.get("word") or "").strip():
                             continue
-                        w_start = max(0, int(float(w.get("start") or 0.0) * 1000))
-                        w_end = max(w_start, int(float(w.get("end") or 0.0) * 1000))
+                        w_start = max(0, int(_safe_float(w.get("start"), 0.0) * 1000))
+                        w_end = max(w_start, int(_safe_float(w.get("end"), 0.0) * 1000))
                         words.append(
                             WordTimestamp(
                                 word=str(w["word"]).strip(),
                                 start_ms=w_start,
                                 end_ms=w_end,
-                                probability=round(float(w.get("probability", 0.9)), 3),
+                                probability=round(_safe_float(w.get("probability"), 0.9), 3),
                             )
                         )
+                elif top_level_words:
+                    is_last = idx == last_seg_pos
+                    for w_idx, w in enumerate(top_level_words):
+                        if w_idx in assigned_word_indices:
+                            continue
+                        in_bounds = (
+                            w.start_ms >= start_ms and w.start_ms <= end_ms
+                            if is_last
+                            else w.start_ms >= start_ms and w.start_ms < end_ms
+                        )
+                        if in_bounds:
+                            assigned_word_indices.add(w_idx)
+                            words.append(w)
                 segments.append(
                     TranscribedSegment(
                         segment_index=idx,
@@ -441,7 +503,7 @@ class HttpWhisperTranscriber:
         else:
             full_text = str(payload.get("text") or "").strip()
             if full_text:
-                duration_s = float(payload.get("duration") or 1.0)
+                duration_s = _safe_float(payload.get("duration"), 1.0)
                 segments.append(
                     TranscribedSegment(
                         segment_index=0,
@@ -449,12 +511,13 @@ class HttpWhisperTranscriber:
                         end_ms=max(200, int(duration_s * 1000)),
                         text=full_text,
                         confidence=0.9,
+                        words=tuple(top_level_words),
                     )
                 )
 
         return TranscriptionResult(
             language=str(payload.get("language") or language or "en"),
-            duration_seconds=float(payload.get("duration") or 0.0),
+            duration_seconds=_safe_float(payload.get("duration"), 0.0),
             model_size=self._model,
             segments=tuple(segments),
         )
@@ -480,6 +543,16 @@ def inspect_stt_health(settings: Settings) -> SttHealthStatus:
                 ready=False,
                 model=settings.stt_api_model,
                 detail="STT_API_URL and STT_API_KEY must be configured for http_whisper.",
+            )
+        try:
+            validate_stt_https_url(settings.stt_api_url, resolve_dns=False)
+        except TranscriptionError as exc:
+            return SttHealthStatus(
+                backend="http_whisper",
+                is_stub=False,
+                ready=False,
+                model=settings.stt_api_model,
+                detail=str(exc),
             )
         return SttHealthStatus(
             backend="http_whisper",

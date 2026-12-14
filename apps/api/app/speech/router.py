@@ -20,6 +20,7 @@ from app.core.jobs import JobOut, JobQueueRepository, get_job_repository, job_to
 from app.core.permissions import require_permission
 from app.core.rate_limit import RateLimitDecision, rate_limit_dependency
 from app.deps import get_app_settings, get_db_session
+from app.errors import ProblemError
 from app.knowledge.router import get_file_storage_backend
 from app.knowledge.storage import FileStorageBackend
 from app.speech.repository import (
@@ -30,6 +31,7 @@ from app.speech.repository import (
 from app.speech.service import SpeechPipelineService
 from app.speech.transcriber import (
     SpeechTranscriber,
+    TranscriptionError,
     build_speech_transcriber,
     inspect_stt_health,
 )
@@ -88,11 +90,19 @@ def get_speech_transcriber(
     request: Request,
     settings: Settings = Depends(get_app_settings),
 ) -> SpeechTranscriber:
-    """Resolve SpeechTranscriber from app state override or settings."""
+    """Resolve SpeechTranscriber from app state override or settings (fail closed as 503)."""
     cached = getattr(request.app.state, "speech_transcriber", None)
     if cached is not None:
         return cached  # type: ignore[no-any-return]
-    return build_speech_transcriber(settings)
+    try:
+        return build_speech_transcriber(settings)
+    except TranscriptionError as exc:
+        raise ProblemError(
+            status=503,
+            title="Speech transcription unavailable",
+            detail=str(exc),
+            problem_type="speech/not-configured",
+        ) from exc
 
 
 def _to_segment_out(rec: ConversationSegmentRecord) -> TranscriptSegmentOut:

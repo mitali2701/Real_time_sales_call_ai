@@ -726,6 +726,10 @@ export function ConversationDetailPage() {
         <Alert variant="info" title="Speech-to-Text Stub Mode Active">
           {sttHealthQuery.data.detail}
         </Alert>
+      ) : sttHealthQuery.data && !sttHealthQuery.data.ready ? (
+        <Alert variant="warning" title="Speech-to-Text Unavailable">
+          {sttHealthQuery.data.detail}
+        </Alert>
       ) : null}
 
       {/* Mandatory Consent Gate Banner */}

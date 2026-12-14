@@ -205,7 +205,16 @@ class SpeechPipelineService:
                     model_size=self._settings.whisper_model_size,
                 )
             except TranscriptionError:
-                # Blueprint Section 8.1: retry once with smaller model size before failing job
+                supports_downgrade = bool(
+                    getattr(self._transcriber, "supports_model_size_fallback", True)
+                )
+                if (
+                    not supports_downgrade
+                    or self._settings.whisper_fallback_model_size
+                    == self._settings.whisper_model_size
+                ):
+                    raise
+                # Blueprint Section 8.1: retry once with smaller local model size before failing
                 stt_result = await asyncio.to_thread(
                     self._transcriber.transcribe,
                     normalized.wav_bytes,
@@ -217,11 +226,14 @@ class SpeechPipelineService:
             sanitized_segments: list[TranscribedSegment] = []
             for seg in stt_result.segments:
                 masked_text, redactions = mask_sensitive_text(seg.text)
-                if redactions > 0 and seg.words:
+                if seg.words:
                     masked_words: list[WordTimestamp] = []
                     for w in seg.words:
                         mw, w_red = mask_sensitive_text(w.word)
-                        if w_red > 0 or sum(ch.isdigit() for ch in w.word) >= 4:
+                        has_sensitive_digits = (
+                            redactions > 0 and sum(ch.isdigit() for ch in w.word) >= 4
+                        )
+                        if w_red > 0 or has_sensitive_digits:
                             mw = "[MASKED]"
                         masked_words.append(
                             WordTimestamp(
