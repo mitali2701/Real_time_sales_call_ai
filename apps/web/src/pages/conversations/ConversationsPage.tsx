@@ -51,17 +51,6 @@ export function ConversationsPage() {
     setBannerError(null);
   }
 
-  useEffect(() => {
-    if (!confirmDelete) return;
-    function onKeyDown(evt: KeyboardEvent) {
-      if (evt.key === "Escape") {
-        setConfirmDelete(null);
-      }
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [confirmDelete]);
-
   const conversationsQuery = useQuery({
     queryKey: ["org", orgId, "conversations", { status: statusFilter, q: searchInput }],
     queryFn: () =>
@@ -103,6 +92,17 @@ export function ConversationsPage() {
       setBannerError(err instanceof ApiError ? err.detail : "Failed to delete conversation.");
     },
   });
+
+  useEffect(() => {
+    if (!confirmDelete) return;
+    function onKeyDown(evt: KeyboardEvent) {
+      if (evt.key === "Escape" && !deleteMutation.isPending) {
+        setConfirmDelete(null);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [confirmDelete, deleteMutation.isPending]);
 
   function handleCreateSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -231,7 +231,12 @@ export function ConversationsPage() {
           description="Create a conversation to capture consented live audio or upload a call recording."
         />
       ) : (
-        <div className="overflow-x-auto rounded-2xl border border-[#e5ded1] bg-[#fffdf9] shadow-2xs">
+        <div
+          tabIndex={0}
+          role="region"
+          aria-label="Conversations table"
+          className="overflow-x-auto rounded-2xl border border-[#e5ded1] bg-[#fffdf9] shadow-2xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6d28d9]"
+        >
           <table className="min-w-full divide-y divide-[#e5ded1] text-left text-sm">
             <thead className="bg-[#f3efe8] text-xs font-bold tracking-wider text-[#4e465c] uppercase">
               <tr>

@@ -10,7 +10,7 @@ const VARIANT_STYLES: Record<ButtonVariant, string> = {
   danger:
     "bg-[#b93829] text-white shadow-xs hover:bg-[#991b1b] focus-visible:outline-[#b93829] disabled:bg-[#f9c9c3] disabled:text-[#6d1f16] disabled:shadow-none",
   ghost:
-    "text-[#3c344a] hover:bg-[#efeaf7] hover:text-[#1c1726] focus-visible:outline-[#6d28d9] disabled:opacity-60",
+    "text-[#3c344a] hover:bg-[#efeaf7] hover:text-[#1c1726] focus-visible:outline-[#6d28d9] disabled:text-[#716784] disabled:hover:bg-transparent",
   teal:
     "bg-[#0f766e] text-white shadow-xs hover:bg-[#115e59] focus-visible:outline-[#0f766e] disabled:bg-[#b8e2dc] disabled:text-[#0c4a42] disabled:shadow-none",
 };

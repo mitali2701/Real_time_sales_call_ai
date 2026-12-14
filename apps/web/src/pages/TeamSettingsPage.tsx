@@ -142,7 +142,7 @@ export function TeamSettingsPage() {
 
       {canWriteUsers ? (
         <section className="rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs">
-          <h2 className="text-base font-semibold text-slate-900">Invite a team member</h2>
+          <h2 className="text-base font-bold text-[#1c1726]">Invite a team member</h2>
           <form
             onSubmit={(e) => void handleSubmit(onInviteSubmit)(e)}
             noValidate
@@ -157,7 +157,7 @@ export function TeamSettingsPage() {
               {...register("email")}
             />
             <div className="space-y-1.5">
-              <label htmlFor="invite-role" className="block text-sm font-medium text-slate-800">
+              <label htmlFor="invite-role" className="block text-sm font-semibold text-[#221933]">
                 Role
               </label>
               <select
@@ -181,9 +181,9 @@ export function TeamSettingsPage() {
         </section>
       ) : null}
 
-      <section className="rounded-xl border border-slate-200 bg-white p-6">
-        <h2 className="text-base font-semibold text-slate-900">Members</h2>
-        <div className="mt-4 divide-y divide-slate-200">
+      <section className="rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs">
+        <h2 className="text-base font-bold text-[#1c1726]">Members</h2>
+        <div className="mt-4 divide-y divide-[#efe8dc]">
           {(membersQuery.data ?? []).map((member) => {
             const canModifyTarget = canWriteUsers && (isOwner || member.role !== "owner");
             const isSoleActiveOwner =
@@ -194,10 +194,10 @@ export function TeamSettingsPage() {
                 className="flex flex-wrap items-center justify-between gap-4 py-3 text-sm"
               >
                 <div>
-                  <p className="font-medium text-slate-900">{member.email}</p>
+                  <p className="font-semibold text-[#1c1726]">{member.email}</p>
                   <div className="mt-1 flex items-center gap-2">
                     <Badge tone="brand">{member.role}</Badge>
-                    <Badge tone={member.status === "active" ? "success" : "warning"}>
+                    <Badge tone={member.status === "active" ? "teal" : "warning"}>
                       {member.status}
                     </Badge>
                     {isSoleActiveOwner ? <Badge tone="neutral">Last owner</Badge> : null}
@@ -217,7 +217,7 @@ export function TeamSettingsPage() {
                           role: e.target.value as SystemRole,
                         })
                       }
-                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 disabled:opacity-50"
+                      className="rounded-lg border border-[#d4cab9] bg-[#fffdf9] px-2.5 py-1.5 text-xs font-medium text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9] disabled:bg-[#f3efe8] disabled:text-[#716784]"
                     >
                       {assignableRoles.map((r) => (
                         <option key={r} value={r}>
@@ -229,7 +229,7 @@ export function TeamSettingsPage() {
                       variant="secondary"
                       disabled={isSoleActiveOwner}
                       onClick={() => removeMemberMutation.mutate(member.id)}
-                      className="px-3 py-1.5 text-xs text-red-700"
+                      className="border-[#f5c2ba] px-3 py-1.5 text-xs text-[#b93829] hover:bg-[#fff0ed]"
                     >
                       Remove
                     </Button>
@@ -242,24 +242,25 @@ export function TeamSettingsPage() {
       </section>
 
       {canWriteUsers ? (
-        <section className="rounded-xl border border-slate-200 bg-white p-6">
-          <h2 className="text-base font-semibold text-slate-900">Invitations</h2>
+        <section className="rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs">
+          <h2 className="text-base font-bold text-[#1c1726]">Invitations</h2>
           {(invitationsQuery.data ?? []).length === 0 ? (
             <div className="mt-4">
               <EmptyState
+                headingLevel="h3"
                 title="No invitations yet"
                 description="Pending and completed invitations for this organization will appear here."
               />
             </div>
           ) : (
-            <div className="mt-4 divide-y divide-slate-200">
+            <div className="mt-4 divide-y divide-[#efe8dc]">
               {(invitationsQuery.data ?? []).map((inv) => (
                 <div
                   key={inv.id}
                   className="flex flex-wrap items-center justify-between gap-4 py-3 text-sm"
                 >
                   <div>
-                    <p className="font-medium text-slate-900">{inv.email}</p>
+                    <p className="font-semibold text-[#1c1726]">{inv.email}</p>
                     <div className="mt-1 flex items-center gap-2">
                       <Badge tone="brand">{inv.role}</Badge>
                       <Badge tone={inv.status === "pending" ? "warning" : "neutral"}>

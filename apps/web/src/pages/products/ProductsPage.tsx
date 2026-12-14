@@ -357,13 +357,13 @@ export function ProductsPage() {
   useEffect(() => {
     if (!confirmDeleteProd) return;
     function onKeyDown(evt: KeyboardEvent) {
-      if (evt.key === "Escape") {
+      if (evt.key === "Escape" && !deleteProductMutation.isPending) {
         setConfirmDeleteProd(null);
       }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [confirmDeleteProd]);
+  }, [confirmDeleteProd, deleteProductMutation.isPending]);
 
   if (productsQuery.isLoading) {
     return <LoadingState label="Loading product catalogue and offers..." />;
@@ -404,7 +404,7 @@ export function ProductsPage() {
             value={searchQ}
             onChange={(e) => setSearchQ(e.target.value)}
           />
-          <label className="block text-sm font-medium text-slate-700">
+          <label className="block text-sm font-semibold text-[#221933]">
             <span>Kind</span>
             <select
               id="products-filter-kind"
@@ -412,14 +412,14 @@ export function ProductsPage() {
               aria-label="Filter by kind"
               value={kindFilter}
               onChange={(e) => setKindFilter(e.target.value as "" | ProductKind)}
-              className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+              className="mt-1.5 block w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
             >
               <option value="">All kinds</option>
               <option value="product">Product</option>
               <option value="service">Service</option>
             </select>
           </label>
-          <label className="block text-sm font-medium text-slate-700">
+          <label className="block text-sm font-semibold text-[#221933]">
             <span>Status</span>
             <select
               id="products-filter-status"
@@ -427,7 +427,7 @@ export function ProductsPage() {
               aria-label="Filter by status"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as "" | ProductStatus)}
-              className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+              className="mt-1.5 block w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
             >
               <option value="">All statuses</option>
               <option value="active">Active</option>
@@ -435,7 +435,7 @@ export function ProductsPage() {
               <option value="archived">Archived</option>
             </select>
           </label>
-          <label className="block text-sm font-medium text-slate-700">
+          <label className="block text-sm font-semibold text-[#221933]">
             <span>Sort</span>
             <select
               id="products-sort"
@@ -443,7 +443,7 @@ export function ProductsPage() {
               aria-label="Sort products"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as ProductSort)}
-              className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+              className="mt-1.5 block w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
             >
               <option value="newest">Newest first</option>
               <option value="name_asc">Name (A–Z)</option>
@@ -454,38 +454,43 @@ export function ProductsPage() {
         </div>
 
         {(productsQuery.data?.items ?? []).length === 0 ? (
-          <div className="rounded-lg border border-dashed border-slate-200 p-6 text-center text-sm text-slate-600">
+          <div className="rounded-xl border border-dashed border-[#d4cab9] bg-[#faf8f5] p-6 text-center text-sm text-[#554c66]">
             No products or services match your current filters.{" "}
             {canWrite ? "Add your first authoritative item below." : ""}
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
-              <thead className="bg-slate-50 text-xs font-semibold uppercase text-slate-600">
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label="Catalogue items table"
+            className="overflow-x-auto rounded-xl border border-[#e5ded1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6d28d9]"
+          >
+            <table className="min-w-full divide-y divide-[#e5ded1] text-left text-sm">
+              <thead className="bg-[#f3efe8] text-xs font-bold uppercase text-[#4e465c]">
                 <tr>
-                  <th className="px-3 py-2">SKU</th>
-                  <th className="px-3 py-2">Name</th>
-                  <th className="px-3 py-2">Kind</th>
-                  <th className="px-3 py-2">Price</th>
-                  <th className="px-3 py-2">Status</th>
-                  <th className="px-3 py-2">Attributes</th>
-                  {canWrite ? <th className="px-3 py-2 text-right">Actions</th> : null}
+                  <th className="px-3.5 py-3">SKU</th>
+                  <th className="px-3.5 py-3">Name</th>
+                  <th className="px-3.5 py-3">Kind</th>
+                  <th className="px-3.5 py-3">Price</th>
+                  <th className="px-3.5 py-3">Status</th>
+                  <th className="px-3.5 py-3">Attributes</th>
+                  {canWrite ? <th className="px-3.5 py-3 text-right">Actions</th> : null}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-[#efe8dc] bg-[#fffdf9]">
                 {(productsQuery.data?.items ?? []).map((item) => (
-                  <tr key={item.id}>
-                    <td className="px-3 py-2 font-mono text-xs text-slate-800">{item.sku}</td>
-                    <td className="px-3 py-2 font-medium text-slate-900">{item.name}</td>
-                    <td className="px-3 py-2 capitalize text-slate-600">{item.kind}</td>
-                    <td className="px-3 py-2 font-medium text-slate-900">
+                  <tr key={item.id} className="transition hover:bg-[#faf8f5]">
+                    <td className="px-3.5 py-2.5 font-mono text-xs text-[#3c344a]">{item.sku}</td>
+                    <td className="px-3.5 py-2.5 font-semibold text-[#1c1726]">{item.name}</td>
+                    <td className="px-3.5 py-2.5 capitalize text-[#554c66]">{item.kind}</td>
+                    <td className="px-3.5 py-2.5 font-semibold text-[#1c1726] tabular-nums">
                       {item.currency} {item.price.toFixed(2)}
                     </td>
-                    <td className="px-3 py-2">
+                    <td className="px-3.5 py-2.5">
                       <Badge
                         tone={
                           item.status === "active"
-                            ? "success"
+                            ? "teal"
                             : item.status === "draft"
                               ? "warning"
                               : "muted"
@@ -494,7 +499,7 @@ export function ProductsPage() {
                         {item.status}
                       </Badge>
                     </td>
-                    <td className="px-3 py-2 text-xs text-slate-600">
+                    <td className="px-3.5 py-2.5 text-xs text-[#554c66]">
                       {Object.entries(item.attributes)
                         .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(", ") : String(v)}`)
                         .join(" • ") || "—"}
@@ -525,7 +530,7 @@ export function ProductsPage() {
       {canWrite ? (
         <section className="space-y-4 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-5 shadow-2xs sm:p-6">
           <div className="flex items-center justify-between">
-            <h2 className="text-lg font-semibold text-slate-900">
+            <h2 className="text-lg font-bold text-[#1c1726]">
               {editingProduct ? `Edit Item (${editingProduct.sku})` : "Add Product or Service"}
             </h2>
             {editingProduct ? (
@@ -556,7 +561,7 @@ export function ProductsPage() {
               placeholder="e.g. Ioniq 5 Long Range"
             />
             <div className="grid grid-cols-2 gap-2">
-              <label className="block text-sm font-medium text-slate-700">
+              <label className="block text-sm font-semibold text-[#221933]">
                 <span>Kind</span>
                 <select
                   id="product-form-kind"
@@ -564,13 +569,13 @@ export function ProductsPage() {
                   aria-label="Item kind"
                   value={formKind}
                   onChange={(e) => setFormKind(e.target.value as ProductKind)}
-                  className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  className="mt-1.5 block w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
                 >
                   <option value="product">Product</option>
                   <option value="service">Service</option>
                 </select>
               </label>
-              <label className="block text-sm font-medium text-slate-700">
+              <label className="block text-sm font-semibold text-[#221933]">
                 <span>Status</span>
                 <select
                   id="product-form-status"
@@ -578,7 +583,7 @@ export function ProductsPage() {
                   aria-label="Item status"
                   value={formStatus}
                   onChange={(e) => setFormStatus(e.target.value as ProductStatus)}
-                  className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  className="mt-1.5 block w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
                 >
                   <option value="active">Active</option>
                   <option value="draft">Draft</option>
@@ -608,8 +613,8 @@ export function ProductsPage() {
           </div>
 
           {Object.keys(schemaProps).length > 0 ? (
-            <div className="space-y-3 border-t border-slate-100 pt-4">
-              <h3 className="text-sm font-semibold text-slate-800">
+            <div className="space-y-3 border-t border-[#efe8dc] pt-4">
+              <h3 className="text-sm font-bold text-[#221933]">
                 Template Attributes ({orgTemplateQuery.data?.effective_template.name})
               </h3>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -618,7 +623,7 @@ export function ProductsPage() {
                   const val = formAttributes[key];
                   if (spec.enum?.length) {
                     return (
-                      <label key={key} className="block text-sm font-medium text-slate-700">
+                      <label key={key} className="block text-sm font-semibold text-[#221933]">
                         <span>
                           {spec.title}
                           {isReq ? " *" : ""}
@@ -631,7 +636,7 @@ export function ProductsPage() {
                           onChange={(e) =>
                             setFormAttributes((prev) => ({ ...prev, [key]: e.target.value }))
                           }
-                          className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                          className="mt-1.5 block w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
                         >
                           <option value="">Select {spec.title}...</option>
                           {spec.enum.map((opt) => (
@@ -647,7 +652,7 @@ export function ProductsPage() {
                     return (
                       <label
                         key={key}
-                        className="flex items-center gap-2 pt-6 text-sm font-medium text-slate-700"
+                        className="flex items-center gap-2 pt-6 text-sm font-medium text-[#3c344a]"
                       >
                         <input
                           id={`product-attr-${key}`}
@@ -657,7 +662,7 @@ export function ProductsPage() {
                           onChange={(e) =>
                             setFormAttributes((prev) => ({ ...prev, [key]: e.target.checked }))
                           }
-                          className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                          className="h-4 w-4 rounded border-[#d4cab9] accent-[#6d28d9]"
                         />
                         <span>
                           {spec.title}
@@ -699,15 +704,15 @@ export function ProductsPage() {
 
       <section className="space-y-4 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-5 shadow-2xs sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-lg font-semibold text-slate-900">Time-Bound Offers</h2>
-          <label className="inline-flex items-center gap-2 text-xs text-slate-700">
+          <h2 className="text-lg font-bold text-[#1c1726]">Time-Bound Offers</h2>
+          <label className="inline-flex items-center gap-2 text-xs font-medium text-[#3c344a]">
             <input
               id="offers-active-only"
               name="activeOnlyOffers"
               type="checkbox"
               checked={activeOnlyOffers}
               onChange={(e) => setActiveOnlyOffers(e.target.checked)}
-              className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+              className="h-4 w-4 rounded border-[#d4cab9] accent-[#6d28d9]"
             />
             Show currently valid offers only
           </label>
@@ -773,7 +778,7 @@ export function ProductsPage() {
         ) : null}
 
         {canWrite ? (
-          <div className="grid gap-3 border-t border-slate-100 pt-4 md:grid-cols-3">
+          <div className="grid gap-3 border-t border-[#efe8dc] pt-4 md:grid-cols-3">
             {createOfferMutation.error ? (
               <div className="md:col-span-3">
                 <Alert error={createOfferMutation.error} />
@@ -792,7 +797,7 @@ export function ProductsPage() {
               onChange={(e) => setOfferTitle(e.target.value)}
               placeholder="e.g. Festive Exchange Bonus"
             />
-            <label className="block text-sm font-medium text-slate-700">
+            <label className="block text-sm font-semibold text-[#221933]">
               <span>Target product (optional)</span>
               <select
                 id="offer-target-product"
@@ -800,7 +805,7 @@ export function ProductsPage() {
                 aria-label="Target product"
                 value={offerProductId}
                 onChange={(e) => setOfferProductId(e.target.value)}
-                className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                className="mt-1.5 block w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
               >
                 <option value="">All products in org</option>
                 {(productsQuery.data?.items ?? []).map((p) => (
@@ -811,7 +816,7 @@ export function ProductsPage() {
               </select>
             </label>
             <div className="grid grid-cols-2 gap-2">
-              <label className="block text-sm font-medium text-slate-700">
+              <label className="block text-sm font-semibold text-[#221933]">
                 <span>Discount type</span>
                 <select
                   id="offer-discount-type"
@@ -819,7 +824,7 @@ export function ProductsPage() {
                   aria-label="Discount type"
                   value={offerType}
                   onChange={(e) => setOfferType(e.target.value as DiscountType)}
-                  className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  className="mt-1.5 block w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
                 >
                   <option value="percent">Percent (%)</option>
                   <option value="fixed_amount">Fixed amount</option>
@@ -865,13 +870,13 @@ export function ProductsPage() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="prod-delete-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#181224]/60 p-4 backdrop-blur-xs"
         >
-          <div className="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-xl">
-            <h2 id="prod-delete-title" className="text-lg font-bold text-slate-900">
+          <div className="w-full max-w-md space-y-4 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-xl">
+            <h2 id="prod-delete-title" className="text-lg font-bold text-[#1c1726]">
               Confirm Product Deletion
             </h2>
-            <p className="text-sm text-slate-700">
+            <p className="text-sm text-[#554c66]">
               Delete <strong>{confirmDeleteProd.name}</strong> ({confirmDeleteProd.sku}) and its
               linked product offers? This action cannot be undone.
             </p>

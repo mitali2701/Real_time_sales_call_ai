@@ -32,8 +32,8 @@ export function TermsPage() {
           <div className="flex items-start gap-3">
             <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#b45309]" aria-hidden="true" />
             <div>
-              <p className="font-semibold">Beta Service Terms — Legal Review Recommended</p>
-              <p className="mt-1 leading-relaxed text-amber-900">
+              <p className="font-bold text-[#92400e]">Beta Service Terms — Legal Review Recommended</p>
+              <p className="mt-1 leading-relaxed text-[#78350f]">
                 CONVORA AI is provided &ldquo;as is&rdquo; for product evaluation and Free Public
                 Beta exploration. Consult qualified legal counsel before relying on these terms for
                 commercial customer agreements.
@@ -43,8 +43,8 @@ export function TermsPage() {
         </aside>
 
         <section className="space-y-3 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs">
-          <h2 className="text-lg font-semibold text-slate-900">1. Beta Scope &amp; Availability</h2>
-          <p className="text-sm leading-relaxed text-slate-700">
+          <h2 className="text-lg font-bold text-[#1c1726]">1. Beta Scope &amp; Availability</h2>
+          <p className="text-sm leading-relaxed text-[#4e465c]">
             The Free Public Beta runs on starter cloud hosting and shared free-tier AI quotas.
             Availability is best-effort with no uptime guarantees. Idle workspaces may take 30–50
             seconds to wake up, and AI requests may slow down or pause briefly if shared limits are
@@ -53,10 +53,10 @@ export function TermsPage() {
         </section>
 
         <section className="space-y-3 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs">
-          <h2 className="text-lg font-semibold text-slate-900">
+          <h2 className="text-lg font-bold text-[#1c1726]">
             2. Call Recording &amp; Customer Consent
           </h2>
-          <p className="text-sm leading-relaxed text-slate-700">
+          <p className="text-sm leading-relaxed text-[#4e465c]">
             You are responsible for providing any legally required notices and obtaining valid
             customer consent before recording live audio or uploading conversation recordings to
             CONVORA AI. Do not upload sensitive financial card details, medical records, or
@@ -65,10 +65,10 @@ export function TermsPage() {
         </section>
 
         <section className="space-y-3 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs">
-          <h2 className="text-lg font-semibold text-slate-900">
+          <h2 className="text-lg font-bold text-[#1c1726]">
             3. AI Limitations &amp; Human Review
           </h2>
-          <p className="text-sm leading-relaxed text-slate-700">
+          <p className="text-sm leading-relaxed text-[#4e465c]">
             Transcripts, call summaries, Sales Copilot drafts, and Assistant replies are advisory
             aids grounded in the documents and catalog details you provide. AI outputs may contain
             errors or fall back to rule-based summaries when upstream capacity is limited. Human
@@ -78,10 +78,10 @@ export function TermsPage() {
         </section>
 
         <section className="space-y-3 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs">
-          <h2 className="text-lg font-semibold text-slate-900">
+          <h2 className="text-lg font-bold text-[#1c1726]">
             4. Acceptable Use &amp; Email Verification Limits
           </h2>
-          <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-slate-700">
+          <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-[#4e465c]">
             <li>
               Do not attempt automated abuse, unauthorized access across workspaces, or prompt
               manipulation.
@@ -90,7 +90,7 @@ export function TermsPage() {
               During the Free Public Beta, automated verification and reset emails use a test
               sandbox sender (<code>onboarding@resend.dev</code>), restricting delivery to permitted
               test addresses. Visitors without an invited beta address can explore workflows via the{" "}
-              <Link to="/demo" className="font-semibold text-indigo-700 hover:underline">
+              <Link to="/demo" className="font-semibold text-[#6d28d9] hover:text-[#5b21b6] hover:underline">
                 Interactive Product Demo
               </Link>
               .
@@ -99,11 +99,11 @@ export function TermsPage() {
         </section>
 
         <section className="space-y-3 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs">
-          <h2 className="text-lg font-semibold text-slate-900">5. Your Content &amp; Rights</h2>
-          <p className="text-sm leading-relaxed text-slate-700">
+          <h2 className="text-lg font-bold text-[#1c1726]">5. Your Content &amp; Rights</h2>
+          <p className="text-sm leading-relaxed text-[#4e465c]">
             You retain ownership of all catalogs, uploaded documents, customer notes, and recordings
             you submit to your workspace. Please review our{" "}
-            <Link to="/privacy" className="font-semibold text-indigo-700 hover:underline">
+            <Link to="/privacy" className="font-semibold text-[#6d28d9] hover:text-[#5b21b6] hover:underline">
               Privacy Policy
             </Link>{" "}
             for details on consent withdrawal and data deletion.

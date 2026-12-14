@@ -321,7 +321,7 @@ export function TicketsPage() {
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div className="min-w-0 flex-1 space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="text-base font-bold text-[#1c1726]">{ticket.subject}</h3>
+                    <h2 className="text-base font-bold text-[#1c1726]">{ticket.subject}</h2>
                     <Badge tone={statusTone(ticket.status)}>{ticket.status}</Badge>
                     <Badge tone={priorityTone(ticket.priority)}>{ticket.priority}</Badge>
                     <Badge tone="plum">{ticket.escalation_reason}</Badge>
@@ -369,7 +369,7 @@ export function TicketsPage() {
                                 assignedTo: e.target.value || null,
                               })
                             }
-                            className="rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3 py-1.5 text-xs font-medium text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
+                            className="max-w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3 py-1.5 text-xs font-medium text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
                           >
                             <option value="">Unassigned</option>
                             {members.map((m) => (

@@ -76,7 +76,7 @@ export function LoginPage() {
       footer={
         <span>
           New to CONVORA AI?{" "}
-          <Link to="/register" className="font-semibold text-indigo-600 hover:text-indigo-700">
+          <Link to="/register" className="font-semibold text-[#6d28d9] hover:text-[#5b21b6] hover:underline">
             Create an organization account
           </Link>
         </span>
@@ -131,7 +131,7 @@ export function LoginPage() {
           <div className="flex items-center justify-end">
             <Link
               to="/forgot-password"
-              className="text-xs font-medium text-indigo-600 hover:text-indigo-700"
+              className="text-xs font-semibold text-[#6d28d9] hover:text-[#5b21b6] hover:underline"
             >
               Forgot password?
             </Link>

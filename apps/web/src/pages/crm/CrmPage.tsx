@@ -755,7 +755,7 @@ export function CrmPage() {
                     new Date(t.due_at!).getTime() < nowMs;
                   return (
                     <div key={t.id} className="flex flex-wrap items-center justify-between gap-3 py-3.5">
-                      <div>
+                      <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2 font-semibold text-[#1c1726]">
                           <span>{t.title}</span>
                           {isOverdue && <Badge tone="coral">Overdue</Badge>}

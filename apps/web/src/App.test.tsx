@@ -47,7 +47,7 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
   });
 
   it("redirects unauthenticated traffic to /login, signs in, and switches orgs via org.id (F-07 / P0-1)", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     let authenticated = false;
     let activeOrgId = "org-1";
     let switchPayload: unknown = null;
@@ -168,7 +168,7 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
   });
 
   it("handles 204 No Content on password reset confirmation without crashing (F-02 / P0-2)", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = typeof input === "string" ? input : input.toString();
       if (url.endsWith("/api/v1/me")) {
@@ -292,7 +292,7 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
   });
 
   it("supports owner workflows across team, security logout-all, and 404", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     let logoutAllCalled = false;
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -385,8 +385,8 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
     await screen.findByRole("heading", { name: /Page not found/i });
   });
 
-  it("B-04 MFA: enforces login & invite-accept challenges, renders local QR, and syncs /me (CNV-015)", async () => {
-    const user = userEvent.setup();
+  it("B-04 MFA: enforces login challenge, renders local QR, and syncs /me (CNV-015)", async () => {
+    const user = userEvent.setup({ delay: null });
     let mfaDone = false;
     let mfaEnabled = false;
     const demoKey = ["JBSWY3DP", "EHPK3PXP"].join("");
@@ -396,24 +396,33 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
       const method = init?.method ?? "GET";
       const hdrs = new Headers(init?.headers);
 
+      if (url.endsWith("/api/v1/ready")) {
+        return jsonResponse({ status: "ready", database: "ok" });
+      }
+      if (url.includes("/api/v1/analytics/summary")) {
+        return jsonResponse({
+          org_id: "org-mfa",
+          from_date: null,
+          to_date: null,
+          branch_id: null,
+          conversations_count: 0,
+          leads_count: 0,
+          open_tasks_count: 0,
+          overdue_tasks_count: 0,
+          tickets_count: 0,
+          leads_by_stage: {},
+          has_any_data: false,
+        });
+      }
+      if (url.endsWith("/api/v1/org/branches")) {
+        return jsonResponse([]);
+      }
       if (url.endsWith("/api/v1/auth/login") && method === "POST") {
         return jsonResponse({
           user_id: "u-mfa",
           email: "mfa@acme.example",
           active_org_id: "org-mfa",
           role: "owner",
-          csrf_token: "pending-mfa-csrf",
-          expires_at: "2026-12-20T00:00:00Z",
-          mfa_required: true,
-          mfa_verified: false,
-        });
-      }
-      if (url.endsWith("/api/v1/invitations/accept") && method === "POST") {
-        return jsonResponse({
-          user_id: "u-mfa",
-          email: "mfa@acme.example",
-          active_org_id: "org-mfa",
-          role: "sales",
           csrf_token: "pending-mfa-csrf",
           expires_at: "2026-12-20T00:00:00Z",
           mfa_required: true,
@@ -492,7 +501,7 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
     });
 
     window.history.pushState({}, "", "/login");
-    const loginRender = render(<App />);
+    render(<App />);
 
     await user.type(await screen.findByLabelText(/work email/i), "mfa@acme.example");
     await user.type(screen.getByLabelText(/password/i), "LongSecureTestPassword!2026");
@@ -520,10 +529,101 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
 
     await user.click(screen.getByRole("link", { name: /^Dashboard$/i }));
     expect(await screen.findByText("MFA enabled")).toBeInTheDocument();
-    loginRender.unmount();
+  });
 
-    // P0-3: AcceptInvitePage renders MFA verification step when session.mfa_required=true
-    mfaDone = false;
+  it("P0-3 / B-04 MFA: enforces invite-accept MFA challenge cleanly (CNV-015)", async () => {
+    const user = userEvent.setup({ delay: null });
+    let mfaDone = false;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+      const hdrs = new Headers(init?.headers);
+
+      if (url.endsWith("/api/v1/ready")) {
+        return jsonResponse({ status: "ready", database: "ok" });
+      }
+      if (url.includes("/api/v1/analytics/summary")) {
+        return jsonResponse({
+          org_id: "org-mfa",
+          from_date: null,
+          to_date: null,
+          branch_id: null,
+          conversations_count: 0,
+          leads_count: 0,
+          open_tasks_count: 0,
+          overdue_tasks_count: 0,
+          tickets_count: 0,
+          leads_by_stage: {},
+          has_any_data: false,
+        });
+      }
+      if (url.endsWith("/api/v1/org/branches")) {
+        return jsonResponse([]);
+      }
+      if (url.endsWith("/api/v1/invitations/accept") && method === "POST") {
+        return jsonResponse({
+          user_id: "u-mfa",
+          email: "mfa@acme.example",
+          active_org_id: "org-mfa",
+          role: "sales",
+          csrf_token: "pending-mfa-csrf",
+          expires_at: "2026-12-20T00:00:00Z",
+          mfa_required: true,
+          mfa_verified: false,
+        });
+      }
+      if (url.endsWith("/api/v1/auth/mfa/verify") && method === "POST") {
+        expect(hdrs.get("X-CSRF-Token")).toBe("pending-mfa-csrf");
+        mfaDone = true;
+        return jsonResponse({
+          user_id: "u-mfa",
+          email: "mfa@acme.example",
+          active_org_id: "org-mfa",
+          role: "owner",
+          csrf_token: "verified-mfa-csrf",
+          expires_at: "2026-12-20T00:00:00Z",
+          mfa_required: false,
+          mfa_verified: true,
+        });
+      }
+      if (url.endsWith("/api/v1/me") && method === "GET") {
+        if (!mfaDone) {
+          return jsonResponse(
+            { status: 401, title: "401", detail: "No cookie", type: "about:blank" },
+            401,
+          );
+        }
+        return jsonResponse({
+          user_id: "u-mfa",
+          email: "mfa@acme.example",
+          email_verified_at: "2026-12-06T00:00:00Z",
+          active_org_id: "org-mfa",
+          role: "owner",
+          csrf_token: "verified-mfa-csrf",
+          expires_at: "2026-12-20T00:00:00Z",
+          mfa_enabled: true,
+          mfa_verified: true,
+        });
+      }
+      if (url.endsWith("/api/v1/orgs") && method === "GET") {
+        return jsonResponse([
+          {
+            id: "org-mfa",
+            name: "MFA Security Co",
+            industry: "saas",
+            status: "active",
+            plan: "free",
+            role: "owner",
+            membership_status: "active",
+            created_at: "2026-01-01T00:00:00Z",
+            updated_at: "2026-01-01T00:00:00Z",
+          },
+        ]);
+      }
+      return jsonResponse({ detail: "Not mocked" }, 404);
+    });
+
     window.history.pushState({}, "", "/accept-invite?token=invite-mfa-tok");
     render(<App />);
     await user.type(await screen.findByLabelText(/Set account password/i), "ExistingPassword!2026");
@@ -536,7 +636,7 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
   });
 
   it("displays active org template snapshot, product schema preview, and applies another template (CNV-016)", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     let activeSlug = "general";
     let appliedPayload: Record<string, unknown> | null = null;
 
@@ -847,7 +947,7 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
   });
 
   it("renders /products with template-driven fields, creates product & offer, and respects read-only role (CNV-018)", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     let createdProductBody: Record<string, unknown> | null = null;
     const productsList: Array<Record<string, unknown>> = [];
     const offersList: Array<Record<string, unknown>> = [];
@@ -996,7 +1096,7 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
   });
 
   it("clears transient product/offer drafts and delete modals when switching organizations (FIND-M2-03)", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     let activeOrg = "org-sw-1";
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -1195,7 +1295,7 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
   });
 
   it("renders 7-step Onboarding Wizard, enforces typed cloud confirmation, and resumes state (CNV-017 / AC-05 / F-09)", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const completedSteps: string[] = [];
     let orgName = "Initial Org";
     let templateSlug = "general";
@@ -1465,7 +1565,7 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
   });
 
   it("resets transient child-step onboarding drafts on org switch while preserving server progress (FIND-M2-03)", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     let activeOrg = "org-w1";
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -1707,7 +1807,7 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
   });
 
   it("uploads docs, validates files, polls multi-version jobs, tests retrieval & confirms delete (CNV-021 / F-05 / F-07)", async () => {
-    const user = userEvent.setup({ applyAccept: false });
+    const user = userEvent.setup({ applyAccept: false, delay: null });
     const docs: Record<string, unknown>[] = [];
     const uploadedDocIds: Array<string | null> = [];
     let detailShouldFail = false;
@@ -2024,7 +2124,7 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
   });
 
   it("allows resending verification email from expired /verify-email and post-register views", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const resendPayloads: Array<{ email: string }> = [];
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {

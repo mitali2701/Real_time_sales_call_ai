@@ -259,6 +259,7 @@ export function WorkflowsPage() {
             </div>
           ) : workflows.length === 0 ? (
             <EmptyState
+              headingLevel="h3"
               icon={Workflow}
               title="No workflows configured"
               description="Create a preset automation rule above to automate follow-ups or approval checks."
@@ -273,7 +274,7 @@ export function WorkflowsPage() {
                   <button
                     type="button"
                     onClick={() => setSelectedWorkflowId(wf.id)}
-                    className="text-left"
+                    className="min-w-0 text-left"
                   >
                     <p className="text-sm font-bold text-[#1c1726]">{wf.name}</p>
                     <p className="text-xs text-[#554c66]">Trigger: {wf.trigger_event}</p>
@@ -318,10 +319,10 @@ export function WorkflowsPage() {
                   {(executionsQuery.data ?? []).map((ex) => (
                     <li
                       key={ex.id}
-                      className="flex items-center justify-between rounded-xl border border-[#efe8dc] bg-[#faf8f5] px-3 py-2 text-xs"
+                      className="flex items-center justify-between gap-2 rounded-xl border border-[#efe8dc] bg-[#faf8f5] px-3 py-2 text-xs"
                     >
-                      <span className="truncate font-mono text-[#3c344a]">{ex.idempotency_key}</span>
-                      <Badge tone={ex.status === "succeeded" ? "teal" : "warning"}>
+                      <span className="min-w-0 truncate font-mono text-[#3c344a]">{ex.idempotency_key}</span>
+                      <Badge tone={ex.status === "succeeded" ? "teal" : "warning"} className="shrink-0">
                         {ex.status} (tries: {ex.attempts})
                       </Badge>
                     </li>
@@ -353,6 +354,7 @@ export function WorkflowsPage() {
             </div>
           ) : approvals.length === 0 ? (
             <EmptyState
+              headingLevel="h3"
               icon={ShieldAlert}
               title="No pending approvals"
               description="Sensitive workflow or AI actions requiring human sign-off appear here."

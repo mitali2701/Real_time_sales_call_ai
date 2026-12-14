@@ -72,7 +72,7 @@ export function VerifyEmailPage() {
           </Alert>
           <Link
             to="/login"
-            className="inline-flex w-full items-center justify-center rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+            className="inline-flex w-full items-center justify-center rounded-xl bg-[#6d28d9] px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-[#5b21b6]"
           >
             Continue to sign in
           </Link>
@@ -81,11 +81,11 @@ export function VerifyEmailPage() {
       {status === "error" ? (
         <div className="space-y-4">
           <Alert error={error} />
-          <form onSubmit={(e) => void onResendSubmit(e)} noValidate className="space-y-3 border-t border-slate-200 pt-4">
-            <p className="text-xs font-medium text-slate-700">
+          <form onSubmit={(e) => void onResendSubmit(e)} noValidate className="space-y-3 border-t border-[#e5ded1] pt-4">
+            <p className="text-xs font-semibold text-[#221933]">
               Need a new verification link?
             </p>
-            <p className="text-xs text-slate-600">
+            <p className="text-xs text-[#554c66]">
               Note: During Free Public Beta, Resend sandbox mode restricts outbound delivery to
               permitted test addresses.
             </p>
@@ -108,10 +108,10 @@ export function VerifyEmailPage() {
             </Button>
           </form>
           <div className="flex justify-between text-sm">
-            <Link to="/register" className="font-medium text-indigo-600 hover:text-indigo-700">
+            <Link to="/register" className="font-semibold text-[#6d28d9] hover:text-[#5b21b6] hover:underline">
               Register a new workspace
             </Link>
-            <Link to="/login" className="font-medium text-slate-600 hover:text-slate-900">
+            <Link to="/login" className="font-medium text-[#554c66] hover:text-[#1c1726] hover:underline">
               Back to sign in
             </Link>
           </div>

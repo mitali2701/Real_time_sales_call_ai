@@ -65,7 +65,12 @@ export function AuditLogsPage() {
       ) : null}
 
       {(auditQuery.data?.items.length ?? 0) > 0 ? (
-        <div className="overflow-x-auto rounded-2xl border border-[#e5ded1] bg-[#fffdf9] shadow-2xs">
+        <div
+          tabIndex={0}
+          role="region"
+          aria-label="Audit logs table"
+          className="overflow-x-auto rounded-2xl border border-[#e5ded1] bg-[#fffdf9] shadow-2xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6d28d9]"
+        >
           <table className="min-w-full divide-y divide-[#e5ded1] text-left text-sm">
             <thead className="bg-[#f3efe8] text-xs font-bold tracking-wider text-[#4e465c] uppercase">
               <tr>

@@ -318,8 +318,13 @@ function AppShellContent() {
                   ) : null}
                 </div>
               </div>
-              <Button variant="ghost" onClick={() => void handleLogout()} className="px-2.5 py-1.5 text-xs">
-                <LogOut className="h-4 w-4 text-[#dc4a38]" />
+              <Button
+                variant="ghost"
+                aria-label="Sign out"
+                onClick={() => void handleLogout()}
+                className="px-2.5 py-1.5 text-xs"
+              >
+                <LogOut className="h-4 w-4 text-[#dc4a38]" aria-hidden="true" />
                 <span className="hidden lg:inline">Sign out</span>
               </Button>
             </div>

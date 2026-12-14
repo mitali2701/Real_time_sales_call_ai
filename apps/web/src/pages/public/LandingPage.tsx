@@ -28,7 +28,7 @@ const FAQ_ITEMS: readonly { q: string; a: ReactNode }[] = [
     a: (
       <>
         Open our{" "}
-        <Link to="/demo" className="font-semibold text-indigo-700 hover:underline">
+        <Link to="/demo" className="font-semibold text-[#6d28d9] hover:text-[#5b21b6] hover:underline">
           Interactive Product Demo
         </Link>
         . Visitors, evaluators, and prospective teams can explore call insights, Sales Copilot

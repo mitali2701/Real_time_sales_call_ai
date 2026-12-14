@@ -171,17 +171,6 @@ export function ConversationDetailPage() {
     }
   }, [orgId, conversationId, stopActiveCapture]);
 
-  useEffect(() => {
-    if (!confirmWithdrawDelete) return;
-    function onKeyDown(evt: KeyboardEvent) {
-      if (evt.key === "Escape") {
-        setConfirmWithdrawDelete(false);
-      }
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [confirmWithdrawDelete]);
-
   const detailQuery = useQuery({
     queryKey: ["org", orgId, "conversations", conversationId, "detail"],
     queryFn: () => getConversationDetail(conversationId),
@@ -331,6 +320,17 @@ export function ConversationDetailPage() {
       setBannerError(err);
     },
   });
+
+  useEffect(() => {
+    if (!confirmWithdrawDelete) return;
+    function onKeyDown(evt: KeyboardEvent) {
+      if (evt.key === "Escape" && !withdrawConsentMutation.isPending) {
+        setConfirmWithdrawDelete(false);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [confirmWithdrawDelete, withdrawConsentMutation.isPending]);
 
   const uploadAudioMutation = useMutation({
     mutationFn: async (file: File) =>
@@ -660,7 +660,7 @@ export function ConversationDetailPage() {
       <div className="space-y-4">
         <Link
           to="/conversations"
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-indigo-700 hover:underline"
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-[#6d28d9] hover:underline"
         >
           <ArrowLeft className="h-4 w-4" /> Back to Conversations
         </Link>
@@ -909,6 +909,7 @@ export function ConversationDetailPage() {
             {segments.length === 0 ? (
               <div className="mt-4">
                 <EmptyState
+                  headingLevel="h3"
                   title="No transcript segments yet"
                   description="Grant consent and record live audio or upload an audio file to generate a transcript."
                 />

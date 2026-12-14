@@ -32,15 +32,23 @@ interface EmptyStateProps {
   description: string;
   action?: ReactNode;
   icon?: LucideIcon;
+  headingLevel?: "h2" | "h3";
 }
 
-export function EmptyState({ title, description, action, icon: Icon = Sparkles }: EmptyStateProps) {
+export function EmptyState({
+  title,
+  description,
+  action,
+  icon: Icon = Sparkles,
+  headingLevel = "h2",
+}: EmptyStateProps) {
+  const Heading = headingLevel;
   return (
     <div className="rounded-2xl border border-dashed border-[#d4cab9] bg-[#fffdf9] p-8 text-center shadow-2xs">
       <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-[#f4efff] text-[#6d28d9] ring-1 ring-[#d9c7ff]">
         <Icon className="h-5 w-5" aria-hidden="true" />
       </div>
-      <h3 className="text-base font-bold text-[#1c1726]">{title}</h3>
+      <Heading className="text-base font-bold text-[#1c1726]">{title}</Heading>
       <p className="mx-auto mt-1.5 max-w-md text-sm leading-relaxed text-[#554c66]">
         {description}
       </p>

@@ -290,7 +290,7 @@ export function SalesCopilotPanel({
           <p className="text-xs text-[#554c66]">
             Intent: <strong>{draft.intent}</strong>
             {draft.budget_detected ? ` · Budget detected: ${draft.budget_detected}` : ""} ·
-            Idempotency Key: <span className="font-mono">{idempotencyKey}</span>
+            Idempotency Key: <span className="break-all font-mono">{idempotencyKey}</span>
           </p>
 
           <div className="flex flex-wrap gap-2">
@@ -312,7 +312,7 @@ export function SalesCopilotPanel({
         <p className="text-sm text-[#716784]">No grounded suggestion available.</p>
       ) : (
         <div className="grid gap-5 md:grid-cols-2">
-          <div className="space-y-4">
+          <div className="min-w-0 space-y-4">
             <div className="rounded-xl border border-[#efe8dc] bg-[#faf8f5] p-4">
               <h3 className="text-xs font-bold tracking-wider text-[#5b21b6] uppercase">
                 Suggested Next Questions
@@ -380,7 +380,7 @@ export function SalesCopilotPanel({
             )}
           </div>
 
-          <div className="space-y-3">
+          <div className="min-w-0 space-y-3">
             <h3 className="text-xs font-bold tracking-wider text-[#0f766e] uppercase">
               Recommended Products &amp; Sources
             </h3>
@@ -389,7 +389,7 @@ export function SalesCopilotPanel({
                 {suggestions.escalation_note || "No matching catalogue products."}
               </div>
             ) : (
-              <div className="space-y-3">
+              <div className="min-w-0 space-y-3">
                 {suggestions.product_recommendation.map((prod) => (
                   <div
                     key={prod.product_id}
