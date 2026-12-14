@@ -54,7 +54,10 @@ export function SalesCopilotPanel({
     };
   }, []);
 
-  useEffect(() => {
+  const contextKey = `${orgId ?? ""}:${conversationId}:${customerId ?? ""}`;
+  const [prevContextKey, setPrevContextKey] = useState(contextKey);
+  if (prevContextKey !== contextKey) {
+    setPrevContextKey(contextKey);
     setConfirmOpen(false);
     setCreatedLead(null);
     setLeadError(null);
@@ -64,7 +67,7 @@ export function SalesCopilotPanel({
     setSelectedCustomerId(customerId ?? "");
     setIdempotencyKey("");
     setCopiedReply(false);
-  }, [conversationId, customerId, orgId]);
+  }
 
   const suggestionsQuery = useQuery({
     queryKey: ["conversations", orgId, conversationId, "suggestions"],

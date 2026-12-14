@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Calendar, MessageSquare, RefreshCw, Ticket, TrendingUp } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ApiError } from "../../api/client";
 import { getAnalyticsSummary, listOrgBranches } from "../../api/endpoints";
@@ -21,11 +21,13 @@ export function OverviewPage() {
   const [toDate, setToDate] = useState("");
   const [branchId, setBranchId] = useState("");
 
-  useEffect(() => {
+  const [prevOrgId, setPrevOrgId] = useState(orgId);
+  if (prevOrgId !== orgId) {
+    setPrevOrgId(orgId);
     setFromDate("");
     setToDate("");
     setBranchId("");
-  }, [orgId]);
+  }
 
   const branchesQuery = useQuery({
     queryKey: ["org", orgId, "branches"],

@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { BarChart3, Download, RefreshCw } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { ApiError } from "../../api/client";
 import {
   createAnalyticsExport,
@@ -39,13 +39,15 @@ export function AnalyticsPage() {
   const [lastExport, setLastExport] = useState<ExportJobOut | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const [prevOrgId, setPrevOrgId] = useState(orgId);
+  if (prevOrgId !== orgId) {
+    setPrevOrgId(orgId);
     setFromDate("");
     setToDate("");
     setBranchId("");
     setLastExport(null);
     setExportError(null);
-  }, [orgId]);
+  }
 
   const branchesQuery = useQuery({
     queryKey: ["org", orgId, "branches"],
