@@ -135,7 +135,7 @@ export function AssistantPage() {
               minLength={2}
               maxLength={1500}
               required
-              className="w-full rounded-xl border border-[#d4cab9] bg-[#faf8f5] px-3.5 py-2.5 text-sm text-[#1c1726] placeholder:text-[#867c99] focus:border-[#6d28d9] focus:bg-[#fffdf9] focus:outline-none"
+              className="w-full rounded-xl border border-[#d4cab9] bg-[#faf8f5] px-3.5 py-2.5 text-sm text-[#1c1726] placeholder:text-[#716784] focus:border-[#6d28d9] focus:bg-[#fffdf9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
             />
           </div>
 
@@ -148,7 +148,7 @@ export function AssistantPage() {
                 id="assistant-kind"
                 value={kindFilter}
                 onChange={(e) => setKindFilter(e.target.value as "" | KnowledgeKind)}
-                className="rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2 text-sm font-medium text-[#1c1726] focus:border-[#6d28d9] focus:outline-none"
+                className="rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2 text-sm font-medium text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
               >
                 <option value="">All knowledge &amp; catalogue</option>
                 <option value="faq">FAQs</option>

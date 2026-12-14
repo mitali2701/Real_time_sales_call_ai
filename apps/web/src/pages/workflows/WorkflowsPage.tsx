@@ -181,7 +181,7 @@ export function WorkflowsPage() {
                 id="wf-trigger"
                 value={triggerEvent}
                 onChange={(e) => setTriggerEvent(e.target.value as WorkflowTrigger)}
-                className="w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-none"
+                className="w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
               >
                 <option value="lead.created">Lead created</option>
                 <option value="ticket.escalated">Ticket escalated</option>
@@ -195,7 +195,7 @@ export function WorkflowsPage() {
                 id="wf-action"
                 value={actionType}
                 onChange={(e) => setActionType(e.target.value as WorkflowActionType)}
-                className="w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-none"
+                className="w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
               >
                 <option value="create_follow_up_task">Create follow-up task</option>
                 <option value="notify_assignee">Notify assignee</option>
@@ -211,7 +211,7 @@ export function WorkflowsPage() {
                   id="wf-stage"
                   value={stageOptions.includes(targetStage) ? targetStage : (stageOptions[0] ?? "won")}
                   onChange={(e) => setTargetStage(e.target.value)}
-                  className="w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-none"
+                  className="w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
                 >
                   {stageOptions.map((stage) => (
                     <option key={stage} value={stage}>

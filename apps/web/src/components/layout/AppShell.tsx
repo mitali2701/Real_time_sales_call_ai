@@ -240,7 +240,7 @@ function AppShellContent() {
 
       <header className="sticky top-0 z-30 border-b border-[#e5ded1] bg-[#fffdf9]/95 backdrop-blur-sm">
         <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-2 px-3 py-3 sm:gap-4 sm:px-6">
-          <div className="flex min-w-0 shrink-0 items-center gap-2 sm:gap-3">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <button
               type="button"
               onClick={() => setMobileMenuOpen((prev) => !prev)}
@@ -280,7 +280,7 @@ function AppShellContent() {
                     onChange={(e) => {
                       void handleSwitchOrg(e.target.value);
                     }}
-                    className="w-32 appearance-none truncate rounded-xl border border-[#d4cab9] bg-[#fffdf9] py-1.5 pr-7 pl-2.5 text-xs font-semibold text-[#1c1726] shadow-2xs transition focus:border-[#6d28d9] focus:outline-none sm:w-44 sm:text-sm xl:w-56"
+                    className="w-28 appearance-none truncate rounded-xl border border-[#d4cab9] bg-[#fffdf9] py-1.5 pr-7 pl-2.5 text-xs font-semibold text-[#1c1726] shadow-2xs transition focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9] sm:w-44 sm:text-sm xl:w-56"
                   >
                     {activeOrgs.map((org) => (
                       <option key={org.id} value={org.id}>

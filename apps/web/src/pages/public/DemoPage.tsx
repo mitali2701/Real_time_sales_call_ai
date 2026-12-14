@@ -351,7 +351,7 @@ export function DemoPage() {
                     }`}
                   >
                     <span className="block font-semibold">{conv.customerLabel}</span>
-                    <span className="block text-[11px] opacity-80">{conv.industryLabel}</span>
+                    <span className="block text-[11px] text-[#554c66]">{conv.industryLabel}</span>
                   </button>
                 ))}
               </div>

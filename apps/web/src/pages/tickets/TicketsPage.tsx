@@ -226,7 +226,7 @@ export function TicketsPage() {
                 onChange={(e) => setDescription(e.target.value)}
                 maxLength={5000}
                 placeholder="Customer context, policy question, or requested follow-up"
-                className="w-full rounded-xl border border-[#d4cab9] bg-[#faf8f5] px-3.5 py-2.5 text-sm text-[#1c1726] placeholder:text-[#867c99] focus:border-[#6d28d9] focus:bg-[#fffdf9] focus:outline-none"
+                className="w-full rounded-xl border border-[#d4cab9] bg-[#faf8f5] px-3.5 py-2.5 text-sm text-[#1c1726] placeholder:text-[#716784] focus:border-[#6d28d9] focus:bg-[#fffdf9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
               />
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
@@ -238,7 +238,7 @@ export function TicketsPage() {
                   id="ticket-priority"
                   value={priority}
                   onChange={(e) => setPriority(e.target.value as TicketPriority)}
-                  className="w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-none"
+                  className="w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
                 >
                   <option value="low">Low</option>
                   <option value="normal">Normal</option>
@@ -254,7 +254,7 @@ export function TicketsPage() {
                   id="ticket-reason"
                   value={reason}
                   onChange={(e) => setReason(e.target.value as EscalationReason)}
-                  className="w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-none"
+                  className="w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
                 >
                   {Object.entries(REASON_LABELS).map(([k, lbl]) => (
                     <option key={k} value={k}>
@@ -276,13 +276,12 @@ export function TicketsPage() {
         </section>
       ) : null}
 
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Ticket status filter">
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Ticket status filter">
         {STATUS_FILTERS.map((f) => (
           <button
             key={f.value || "all"}
             type="button"
-            role="tab"
-            aria-selected={statusFilter === f.value}
+            aria-pressed={statusFilter === f.value}
             onClick={() => setStatusFilter(f.value)}
             className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
               statusFilter === f.value
@@ -370,7 +369,7 @@ export function TicketsPage() {
                                 assignedTo: e.target.value || null,
                               })
                             }
-                            className="rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3 py-1.5 text-xs font-medium text-[#1c1726] focus:border-[#6d28d9] focus:outline-none"
+                            className="rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3 py-1.5 text-xs font-medium text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
                           >
                             <option value="">Unassigned</option>
                             {members.map((m) => (
@@ -391,7 +390,7 @@ export function TicketsPage() {
                               status: e.target.value as "open" | "in_progress" | "resolved" | "closed",
                             })
                           }
-                          className="rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3 py-1.5 text-xs font-medium text-[#1c1726] focus:border-[#6d28d9] focus:outline-none"
+                          className="rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3 py-1.5 text-xs font-medium text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
                         >
                           <option value="open">Open</option>
                           <option value="in_progress">In Progress</option>

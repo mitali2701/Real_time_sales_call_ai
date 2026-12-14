@@ -142,7 +142,7 @@ export function LandingPage() {
                     key={item.label}
                     className={`rounded-xl border px-3.5 py-2.5 ${item.accent}`}
                   >
-                    <p className="text-[11px] font-bold tracking-wider uppercase opacity-80">
+                    <p className="text-[11px] font-bold tracking-wider uppercase">
                       {item.label}
                     </p>
                     <p className="mt-0.5 text-xs font-bold text-[#1c1726]">{item.value}</p>

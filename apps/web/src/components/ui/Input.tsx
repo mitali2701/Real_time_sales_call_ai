@@ -26,7 +26,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
         id={inputId}
         aria-invalid={Boolean(error) || undefined}
         aria-describedby={describedBy.length > 0 ? describedBy.join(" ") : undefined}
-        className={`block w-full rounded-xl border px-3.5 py-2.5 text-sm text-[#1c1726] shadow-2xs transition placeholder:text-[#867c99] focus:outline-2 focus:outline-offset-0 ${
+        className={`block w-full rounded-xl border px-3.5 py-2.5 text-sm text-[#1c1726] shadow-2xs transition placeholder:text-[#716784] focus:outline-2 focus:outline-offset-0 ${
           error
             ? "border-[#dc4a38] bg-[#fff9f8] focus:border-[#b93829] focus:outline-[#dc4a38]"
             : "border-[#d4cab9] bg-[#fffdf9] focus:border-[#6d28d9] focus:outline-[#6d28d9]"

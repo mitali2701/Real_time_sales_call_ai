@@ -257,7 +257,7 @@ export function OrgSettingsPage() {
                     id="org-template-selector"
                     name="templateSlug"
                     aria-label="Industry template selector"
-                    className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none disabled:bg-slate-100"
+                    className="mt-1 block w-full rounded-lg border border-[#d4cab9] bg-[#fffdf9] px-3 py-2 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9] disabled:bg-[#f3efe8]"
                     disabled={!canEdit || applyTemplateMutation.isPending}
                     value={selectedSlug || orgTemplateQuery.data.template_slug}
                     onChange={(e) => {

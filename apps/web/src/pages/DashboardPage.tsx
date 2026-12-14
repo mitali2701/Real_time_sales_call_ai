@@ -28,6 +28,10 @@ export function DashboardPage() {
 
   const activeOrg = (orgsQuery.data ?? []).find((o) => o.id === user?.active_org_id);
   const canViewAnalytics = hasPermission(user?.role, "analytics:read");
+  const canViewConversations = hasPermission(user?.role, "conv:read");
+  const canUseAssistant = hasPermission(user?.role, "assistant:use");
+  const canViewOnboarding = hasPermission(user?.role, "org:read");
+  const hasQuickLaunchLinks = canViewConversations || canUseAssistant || canViewOnboarding;
 
   return (
     <div className="space-y-6">
@@ -121,34 +125,42 @@ export function DashboardPage() {
             </div>
           </div>
 
-          <div className="mt-5 flex flex-wrap items-center gap-2.5 border-t border-[#efe8dc] pt-4">
-            <span className="text-xs font-bold tracking-wider text-[#716784] uppercase">
-              Quick launch:
-            </span>
-            <Link
-              to="/conversations"
-              className="inline-flex items-center gap-2 rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2 text-xs font-semibold text-[#1c1726] shadow-2xs transition hover:border-[#6d28d9] hover:bg-[#f4efff] hover:text-[#5b21b6]"
-            >
-              <Mic className="h-3.5 w-3.5 text-[#6d28d9]" aria-hidden="true" />
-              Record / Upload Call
-              <ArrowRight className="h-3 w-3" aria-hidden="true" />
-            </Link>
-            <Link
-              to="/assistant"
-              className="inline-flex items-center gap-2 rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2 text-xs font-semibold text-[#1c1726] shadow-2xs transition hover:border-[#0f766e] hover:bg-[#e9fbf6] hover:text-[#0f766e]"
-            >
-              <Bot className="h-3.5 w-3.5 text-[#0f766e]" aria-hidden="true" />
-              Test AI Assistant
-            </Link>
-            <Link
-              to="/onboarding"
-              className="inline-flex items-center gap-2 rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2 text-xs font-semibold text-[#1c1726] shadow-2xs transition hover:border-[#d97706] hover:bg-[#fef6e4] hover:text-[#b45309]"
-            >
-              <Sparkles className="h-3.5 w-3.5 text-[#d97706]" aria-hidden="true" />
-              Review Setup Wizard
-            </Link>
-            {activeOrg ? <Badge tone="plum" className="ml-auto hidden sm:inline-flex">Ready</Badge> : null}
-          </div>
+          {hasQuickLaunchLinks ? (
+            <div className="mt-5 flex flex-wrap items-center gap-2.5 border-t border-[#efe8dc] pt-4">
+              <span className="text-xs font-bold tracking-wider text-[#716784] uppercase">
+                Quick launch:
+              </span>
+              {canViewConversations ? (
+                <Link
+                  to="/conversations"
+                  className="inline-flex items-center gap-2 rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2 text-xs font-semibold text-[#1c1726] shadow-2xs transition hover:border-[#6d28d9] hover:bg-[#f4efff] hover:text-[#5b21b6]"
+                >
+                  <Mic className="h-3.5 w-3.5 text-[#6d28d9]" aria-hidden="true" />
+                  Record / Upload Call
+                  <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                </Link>
+              ) : null}
+              {canUseAssistant ? (
+                <Link
+                  to="/assistant"
+                  className="inline-flex items-center gap-2 rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2 text-xs font-semibold text-[#1c1726] shadow-2xs transition hover:border-[#0f766e] hover:bg-[#e9fbf6] hover:text-[#0f766e]"
+                >
+                  <Bot className="h-3.5 w-3.5 text-[#0f766e]" aria-hidden="true" />
+                  Test AI Assistant
+                </Link>
+              ) : null}
+              {canViewOnboarding ? (
+                <Link
+                  to="/onboarding"
+                  className="inline-flex items-center gap-2 rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2 text-xs font-semibold text-[#1c1726] shadow-2xs transition hover:border-[#d97706] hover:bg-[#fef6e4] hover:text-[#b45309]"
+                >
+                  <Sparkles className="h-3.5 w-3.5 text-[#d97706]" aria-hidden="true" />
+                  Review Setup Wizard
+                </Link>
+              ) : null}
+              {activeOrg ? <Badge tone="plum" className="ml-auto hidden sm:inline-flex">Ready</Badge> : null}
+            </div>
+          ) : null}
         </div>
       </section>
 

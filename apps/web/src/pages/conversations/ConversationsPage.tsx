@@ -157,7 +157,7 @@ export function ConversationsPage() {
                 id="conv-channel"
                 value={newChannel}
                 onChange={(e) => setNewChannel(e.target.value as "live" | "upload")}
-                className="w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-none"
+                className="w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
               >
                 <option value="live">Live Microphone (Browser)</option>
                 <option value="upload">Audio File Upload</option>
@@ -193,7 +193,7 @@ export function ConversationsPage() {
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
             placeholder="Search by conversation title..."
-            className="w-full rounded-xl border border-[#d4cab9] bg-[#faf8f5] py-2 pr-3 pl-10 text-sm text-[#1c1726] placeholder:text-[#867c99] focus:border-[#6d28d9] focus:bg-[#fffdf9] focus:outline-none"
+            className="w-full rounded-xl border border-[#d4cab9] bg-[#faf8f5] py-2 pr-3 pl-10 text-sm text-[#1c1726] placeholder:text-[#716784] focus:border-[#6d28d9] focus:bg-[#fffdf9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
           />
         </div>
         <select
@@ -202,7 +202,7 @@ export function ConversationsPage() {
           aria-label="Filter by status"
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
-          className="rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2 text-sm font-medium text-[#1c1726] focus:border-[#6d28d9] focus:outline-none"
+          className="rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2 text-sm font-medium text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
         >
           <option value="">All statuses</option>
           <option value="created">Created</option>

@@ -115,7 +115,7 @@ export function OverviewPage() {
                 aria-label="Branch"
                 value={branchId}
                 onChange={(e) => setBranchId(e.target.value)}
-                className="w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] shadow-2xs focus:border-[#6d28d9] focus:outline-none"
+                className="w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] shadow-2xs focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
               >
                 <option value="">All branches</option>
                 {branches.map((b) => (

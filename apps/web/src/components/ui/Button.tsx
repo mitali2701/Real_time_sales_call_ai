@@ -8,7 +8,7 @@ const VARIANT_STYLES: Record<ButtonVariant, string> = {
   secondary:
     "border border-[#d4cab9] bg-[#fffdf9] text-[#1c1726] shadow-2xs hover:bg-[#f3efe8] focus-visible:outline-[#6d28d9] disabled:opacity-60",
   danger:
-    "bg-[#dc4a38] text-white shadow-xs hover:bg-[#b93829] focus-visible:outline-[#dc4a38] disabled:bg-[#f9c9c3] disabled:text-[#6d1f16] disabled:shadow-none",
+    "bg-[#b93829] text-white shadow-xs hover:bg-[#991b1b] focus-visible:outline-[#b93829] disabled:bg-[#f9c9c3] disabled:text-[#6d1f16] disabled:shadow-none",
   ghost:
     "text-[#3c344a] hover:bg-[#efeaf7] hover:text-[#1c1726] focus-visible:outline-[#6d28d9] disabled:opacity-60",
   teal:

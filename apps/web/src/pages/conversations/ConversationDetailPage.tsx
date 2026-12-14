@@ -789,7 +789,7 @@ export function ConversationDetailPage() {
                 aria-label="Lawful basis"
                 value={lawfulBasis}
                 onChange={(e) => setLawfulBasis(e.target.value as LawfulBasis)}
-                className="rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3 py-2 text-xs font-medium text-[#1c1726] focus:border-[#6d28d9] focus:outline-none"
+                className="rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3 py-2 text-xs font-medium text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
               >
                 <option value="customer_affirmative">Customer Affirmative</option>
                 <option value="contractual_notice">Contractual Notice</option>
@@ -900,7 +900,7 @@ export function ConversationDetailPage() {
 
       {/* Transcript, Sales Copilot & Side Tools */}
       <div className="grid gap-6 lg:grid-cols-3">
-        <div className="space-y-6 lg:col-span-2">
+        <div className="min-w-0 space-y-6 lg:col-span-2">
           <section className="rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-5 shadow-2xs sm:p-6">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-base font-bold text-[#1c1726]">Transcript</h2>
@@ -952,7 +952,7 @@ export function ConversationDetailPage() {
           />
         </div>
 
-        <div className="space-y-6">
+        <div className="min-w-0 space-y-6">
           <section className="rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-5 shadow-2xs">
             <h2 className="text-base font-bold text-[#1c1726]">Speaker Role Correction</h2>
             <p className="mt-1 text-xs leading-relaxed text-[#554c66]">
@@ -977,7 +977,7 @@ export function ConversationDetailPage() {
                           [label]: e.target.value as SpeakerRole,
                         }))
                       }
-                      className="rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3 py-1.5 text-xs font-medium text-[#1c1726] focus:border-[#6d28d9] focus:outline-none"
+                      className="rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3 py-1.5 text-xs font-medium text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
                     >
                       <option value="salesperson">Salesperson</option>
                       <option value="customer">Customer</option>

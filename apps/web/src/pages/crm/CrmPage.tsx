@@ -292,18 +292,21 @@ export function CrmPage() {
 
       <div className="flex flex-wrap gap-2 border-b border-[#e5ded1] pb-3.5">
         <Button
+          aria-pressed={tab === "leads"}
           variant={tab === "leads" ? "primary" : "secondary"}
           onClick={() => setTab("leads")}
         >
           Leads Pipeline ({leads.length})
         </Button>
         <Button
+          aria-pressed={tab === "customers"}
           variant={tab === "customers" ? "primary" : "secondary"}
           onClick={() => setTab("customers")}
         >
           <Users className="h-3.5 w-3.5" /> Customers ({customers.length})
         </Button>
         <Button
+          aria-pressed={tab === "tasks"}
           variant={tab === "tasks" ? "primary" : "secondary"}
           onClick={() => setTab("tasks")}
         >
@@ -335,7 +338,7 @@ export function CrmPage() {
                     aria-label="Lead customer"
                     value={leadCustomerId}
                     onChange={(e) => setLeadCustomerId(e.target.value)}
-                    className="w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-none"
+                    className="w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
                     required
                   >
                     <option value="">Select customer...</option>
@@ -362,7 +365,7 @@ export function CrmPage() {
                     aria-label="Lead stage"
                     value={leadStage || stages[0]}
                     onChange={(e) => setLeadStage(e.target.value)}
-                    className="w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-none"
+                    className="w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
                   >
                     {stages.map((s) => (
                       <option key={s} value={s}>
@@ -439,7 +442,7 @@ export function CrmPage() {
                 return (
                   <div
                     key={stage}
-                    className={`overflow-hidden rounded-2xl border border-t-4 border-[#e5ded1] ${style.border} bg-[#fffdf9] shadow-2xs`}
+                    className={`min-w-0 overflow-hidden rounded-2xl border border-t-4 border-[#e5ded1] ${style.border} bg-[#fffdf9] shadow-2xs`}
                   >
                     <div className={`flex items-center justify-between border-b border-[#efe8dc] px-3.5 py-2.5 ${style.headerBg}`}>
                       <span className="text-xs font-bold tracking-wider text-[#1c1726] uppercase">
@@ -449,7 +452,9 @@ export function CrmPage() {
                     </div>
                     <div className="space-y-2.5 p-3">
                       {stageLeads.length === 0 ? (
-                        <p className="py-4 text-center text-xs text-[#867c99]">No deals in {stage}</p>
+                        <p className="py-4 text-center text-xs font-medium text-[#574f66]">
+                          No deals in {stage}
+                        </p>
                       ) : (
                         stageLeads.map((lead) => (
                           <div
@@ -472,7 +477,7 @@ export function CrmPage() {
                                       setPendingStageLead({ lead, nextStage: e.target.value });
                                     }
                                   }}
-                                  className="w-full rounded-lg border border-[#d4cab9] bg-[#fffdf9] px-2.5 py-1.5 text-xs font-medium text-[#1c1726] focus:border-[#6d28d9] focus:outline-none"
+                                  className="w-full rounded-lg border border-[#d4cab9] bg-[#fffdf9] px-2.5 py-1.5 text-xs font-medium text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
                                 >
                                   {Array.from(new Set([lead.stage, ...stages])).map((opt) => (
                                     <option key={opt} value={opt}>
@@ -691,7 +696,7 @@ export function CrmPage() {
                     aria-label="Task customer"
                     value={taskCustomerId}
                     onChange={(e) => setTaskCustomerId(e.target.value)}
-                    className="w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-none"
+                    className="w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
                   >
                     <option value="">Optional customer...</option>
                     {customers.map((c) => (

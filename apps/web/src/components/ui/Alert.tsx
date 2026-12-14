@@ -80,7 +80,7 @@ export function Alert({ variant = "info", title, children, error, onRetry }: Ale
           {requestId || onRetry ? (
             <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
               {requestId ? (
-                <p className="font-mono text-xs opacity-80">Request ID: {requestId}</p>
+                <p className="font-mono text-xs opacity-95">Request ID: {requestId}</p>
               ) : (
                 <span />
               )}

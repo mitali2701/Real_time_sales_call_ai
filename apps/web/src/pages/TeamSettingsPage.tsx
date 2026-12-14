@@ -163,7 +163,7 @@ export function TeamSettingsPage() {
               <select
                 id="invite-role"
                 {...register("role")}
-                className="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+                className="block w-full rounded-lg border border-[#d4cab9] bg-[#fffdf9] px-3 py-2 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
               >
                 {assignableRoles.map((r) => (
                   <option key={r} value={r}>

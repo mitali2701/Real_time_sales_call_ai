@@ -396,6 +396,49 @@ describe("SaaS UI/UX Upgrade, Resilience & Disclosures", () => {
     expect(screen.queryByText(/PostgreSQL/i)).not.toBeInTheDocument();
   });
 
+  it("hides Dashboard quick-launch links that require unavailable role permissions", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith("/api/v1/orgs")) {
+        return jsonResponse([{ id: "org-1", name: "Horizon Workspace", role: "read_only" }]);
+      }
+      if (url.includes("/api/v1/analytics/overview")) {
+        return jsonResponse({
+          from_date: null,
+          to_date: null,
+          branch_id: null,
+          conversations_count: 1,
+          leads_count: 0,
+          open_tasks_count: 0,
+          overdue_tasks_count: 0,
+          tickets_count: 0,
+          leads_by_stage: {},
+          has_any_data: true,
+        });
+      }
+      if (url.endsWith("/api/v1/org/branches")) {
+        return jsonResponse([]);
+      }
+      return jsonResponse({}, 404);
+    });
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <AuthContext.Provider value={makeAuth("read_only")}>
+          <MemoryRouter initialEntries={["/dashboard"]}>
+            <DashboardPage />
+          </MemoryRouter>
+        </AuthContext.Provider>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByRole("heading", { name: "Horizon Workspace" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Test AI Assistant/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Review Setup Wizard/i })).not.toBeInTheDocument();
+  });
+
   it("renders PageHeader breadcrumbs cleanly and keeps accessible disabled button contrast", () => {
     render(
       <MemoryRouter>

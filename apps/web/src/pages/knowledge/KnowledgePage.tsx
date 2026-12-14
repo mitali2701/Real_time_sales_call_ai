@@ -195,6 +195,17 @@ export function KnowledgePage() {
     },
   });
 
+  useEffect(() => {
+    if (!confirmDeleteDoc) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !deleteMutation.isPending) {
+        setConfirmDeleteDoc(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [confirmDeleteDoc, deleteMutation.isPending]);
+
   if (docsQuery.isLoading) {
     return <LoadingState label="Loading knowledge base..." />;
   }
@@ -587,7 +598,7 @@ export function KnowledgePage() {
                         Keyword: {hit.keyword_score !== null ? hit.keyword_score.toFixed(3) : "—"}
                         {hit.page_number ? ` | Page ${hit.page_number}` : ""}
                       </p>
-                      <pre className="whitespace-pre-wrap break-words rounded bg-white p-2 font-sans text-xs text-slate-800 border border-slate-200">
+                      <pre className="min-w-0 overflow-x-auto whitespace-pre-wrap break-words rounded-lg border border-[#e5ded1] bg-[#fffdf9] p-2.5 font-sans text-xs text-[#1c1726]">
                         {hit.content}
                       </pre>
                     </li>
@@ -604,13 +615,13 @@ export function KnowledgePage() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="kb-delete-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#181224]/60 p-4 backdrop-blur-xs"
         >
-          <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl space-y-4">
-            <h2 id="kb-delete-title" className="text-lg font-bold text-slate-900">
+          <div className="w-full max-w-md space-y-4 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-xl">
+            <h2 id="kb-delete-title" className="text-lg font-bold text-[#1c1726]">
               Confirm Knowledge Deletion
             </h2>
-            <p className="text-sm text-slate-700">
+            <p className="text-sm text-[#554c66]">
               Permanently delete <strong>{confirmDeleteDoc.title}</strong>, all immutable versions,
               vector chunks, and private stored files? This action cannot be undone.
             </p>
@@ -625,6 +636,7 @@ export function KnowledgePage() {
               </Button>
               <Button
                 type="button"
+                variant="danger"
                 disabled={deleteMutation.isPending}
                 onClick={() => deleteMutation.mutate(confirmDeleteDoc.id)}
               >
