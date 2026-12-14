@@ -147,9 +147,9 @@ export const SYNTHETIC_CONVERSATIONS: readonly SyntheticConversationItem[] = [
   },
   {
     id: "demo-conv-2",
-    title: "Sample Call — Multi-Branch SaaS Annual Renewal Discovery",
+    title: "Sample Call — Multi-Branch Software Annual Renewal Discovery",
     customerLabel: "Arjun Nair (Sample Buyer)",
-    industryLabel: "B2B Software Operations",
+    industryLabel: "Software & Subscriptions",
     channel: "live",
     durationLabel: "05:15",
     status: "analyzed",

@@ -1,10 +1,17 @@
 import { AlertTriangle, Lock, ShieldCheck } from "lucide-react";
 import { useEffect } from "react";
 import { Link, useLocation } from "react-router-dom";
+import { usePageMetadata } from "../../lib/usePageMetadata";
 import { PublicLayout } from "./PublicLayout";
 
 export function PrivacyPage() {
   const { hash } = useLocation();
+
+  usePageMetadata({
+    title: "Privacy Policy & Data Handling — CONVORA AI",
+    description:
+      "Learn how CONVORA AI protects workspace data, enforces recording consent and deletion, and works with cloud infrastructure during the Free Public Beta.",
+  });
 
   useEffect(() => {
     if (!hash) {
@@ -98,27 +105,36 @@ export function PrivacyPage() {
             3. Cloud Services, AI Processing &amp; Beta Limits
           </h2>
           <p className="text-sm leading-relaxed text-slate-700">
-            During the Free Public Beta, CONVORA AI relies on managed cloud providers for hosting,
-            isolated database storage, AI transcription/analysis, and transactional emails:
+            During the Free Public Beta, CONVORA AI works with trusted cloud service providers for
+            web delivery, backend hosting, organization-isolated database storage, optional AI
+            processing, and test verification emails:
           </p>
           <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-slate-700">
             <li>
-              <strong>Organization-Isolated Storage:</strong> Each company&apos;s conversations,
-              documents, and customer leads remain separated by organization boundaries.
+              <strong>Web Hosting &amp; Traffic Routing (Cloudflare):</strong> Serves the web
+              application and securely routes workspace API requests to the backend service.
             </li>
             <li>
-              <strong>Starter Cloud Hosting:</strong> Free-tier backend services sleep when idle
-              and may take 30–50 seconds to wake up on first load.
+              <strong>Application Hosting (Render):</strong> Runs the CONVORA AI backend on
+              free-tier cloud hosting. Services sleep after inactivity and may take 30–50 seconds to
+              wake up on first load.
             </li>
             <li>
-              <strong>AI &amp; Speech Services:</strong> Used for call transcription and grounded
-              suggestions within shared free usage limits; when busy or unavailable, the app falls
-              back safely to basic rule-based summaries or human review prompts.
+              <strong>Organization-Isolated Database Storage (Neon):</strong> Stores each
+              company&apos;s conversations, reference documents, and customer leads inside
+              dedicated organization boundaries.
             </li>
             <li>
-              <strong>Beta Verification Emails:</strong> Outbound signup and recovery emails run in
-              sandbox test mode (via <code>onboarding@resend.dev</code>), restricting delivery to
-              approved test addresses until a custom verified domain is enabled.
+              <strong>AI &amp; Speech Processing (Groq, when enabled):</strong> Provides optional
+              cloud speech transcription and draft reply generation within shared free usage limits.
+              When cloud limits are busy or disabled, CONVORA AI falls back safely to built-in
+              rule-based summaries and human review prompts.
+            </li>
+            <li>
+              <strong>Beta Verification Emails (Resend):</strong> Dispatches outbound signup and
+              account recovery emails in sandbox test mode (via <code>onboarding@resend.dev</code>),
+              which restricts delivery to approved beta test addresses until a custom verified domain
+              is configured.
             </li>
           </ul>
         </section>

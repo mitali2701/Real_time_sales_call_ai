@@ -1,8 +1,14 @@
 import { AlertTriangle, FileCheck2 } from "lucide-react";
 import { Link } from "react-router-dom";
+import { usePageMetadata } from "../../lib/usePageMetadata";
 import { PublicLayout } from "./PublicLayout";
 
 export function TermsPage() {
+  usePageMetadata({
+    title: "Terms of Service — CONVORA AI",
+    description:
+      "Read the Free Public Beta Terms of Service for CONVORA AI, including recording consent obligations, AI review limits, and beta email restrictions.",
+  });
   return (
     <PublicLayout>
       <div className="mx-auto max-w-4xl space-y-8 px-4 py-12 sm:px-6 lg:px-8">

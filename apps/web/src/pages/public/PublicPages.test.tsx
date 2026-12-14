@@ -49,7 +49,13 @@ describe("Public SaaS Landing, Interactive Demo & Legal Pages", () => {
     expect(
       screen.getByRole("heading", { name: /Every Conversation\. Smarter Decisions\./i }),
     ).toBeInTheDocument();
-    expect(screen.getAllByRole("link", { name: /Explore Demo/i }).length).toBeGreaterThan(0);
+    expect(document.title).toBe("CONVORA AI — Every Conversation. Smarter Decisions.");
+    expect(
+      document.head.querySelector('meta[property="og:title"]')?.getAttribute("content"),
+    ).toBe("CONVORA AI — Every Conversation. Smarter Decisions.");
+    expect(
+      screen.getAllByRole("link", { name: /Explore Interactive Demo/i }).length,
+    ).toBeGreaterThan(0);
     expect(screen.getAllByRole("link", { name: /Get Started/i }).length).toBeGreaterThan(0);
     expect(
       screen.getByRole("heading", { name: /AI Conversation Intelligence/i }),
@@ -63,8 +69,24 @@ describe("Public SaaS Landing, Interactive Demo & Legal Pages", () => {
 
     // Ensure marketing landing copy avoids exposing internal database/infra jargon
     const textContent = container.textContent ?? "";
-    expect(textContent).not.toMatch(/PostgreSQL|NOBYPASSRLS|FORCE ROW|CSRF|Content Security Policy/i);
+    expect(textContent).not.toMatch(
+      /PostgreSQL|NOBYPASSRLS|FORCE ROW|CSRF|Content Security Policy|B2B SaaS/i,
+    );
     expect(textContent).not.toMatch(/Recruiter/i);
+
+    // FAQ #1 exposes a clickable link to the interactive product demo and FAQ toggles work
+    expect(screen.getByRole("link", { name: /Interactive Product Demo/i })).toHaveAttribute(
+      "href",
+      "/demo",
+    );
+    await user.click(
+      screen.getByRole("button", {
+        name: /Does the AI ever reply to customers or update CRM deals automatically\?/i,
+      }),
+    );
+    expect(
+      screen.getByText(/Every suggested reply, follow-up lead, and support escalation remains a draft/i),
+    ).toBeInTheDocument();
 
     // Switch preview tabs cleanly and verify ARIA tab/tabpanel semantics
     const copilotTab = screen.getByRole("tab", { name: "Copilot" });
@@ -96,12 +118,23 @@ describe("Public SaaS Landing, Interactive Demo & Legal Pages", () => {
     const user = userEvent.setup();
     const fetchSpy = vi.spyOn(globalThis, "fetch");
 
-    renderWithAuth(<DemoPage />, "/demo");
+    const { container } = renderWithAuth(<DemoPage />, "/demo");
+
+    expect(document.title).toBe("Interactive Product Demo — CONVORA AI");
+    expect(
+      document.head.querySelector('meta[property="og:title"]')?.getAttribute("content"),
+    ).toBe("Interactive Product Demo — CONVORA AI");
+    expect(
+      document.head.querySelector('meta[name="description"]')?.getAttribute("content"),
+    ).toMatch(/read-only sample data/i);
 
     expect(
       screen.getByText(/Interactive Product Demo · Read-Only Sample Data/i),
     ).toBeInTheDocument();
     expect(screen.getByText("Sample Conversations")).toBeInTheDocument();
+    expect(container.textContent ?? "").not.toMatch(
+      /PostgreSQL|NOBYPASSRLS|FORCE ROW|CSRF|Recruiter|SQL|B2B SaaS/i,
+    );
 
     await user.click(screen.getByRole("tab", { name: /Call Analysis & Consent/i }));
     expect(screen.getByText(/AI Call Analysis/i)).toBeInTheDocument();
@@ -112,15 +145,15 @@ describe("Public SaaS Landing, Interactive Demo & Legal Pages", () => {
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", { name: /Sales Copilot/i }));
-    await user.click(screen.getByRole("button", { name: /Simulate Lead Confirmation/i }));
+    await user.click(screen.getByRole("button", { name: /Preview Lead Confirmation/i }));
     expect(
-      screen.getByText(/no real CRM database record created/i),
+      screen.getByText(/Sample confirmation shown \(no real CRM record created\)/i),
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", { name: /AI Assistant/i }));
-    await user.type(screen.getByLabelText(/Try a simulated knowledge question/i), "warranty");
-    await user.click(screen.getByRole("button", { name: /Simulate Query/i }));
-    expect(screen.getByText(/Simulated sample match:/i)).toBeInTheDocument();
+    await user.type(screen.getByLabelText(/Try a sample question/i), "warranty");
+    await user.click(screen.getByRole("button", { name: /Run Sample Query/i }));
+    expect(screen.getByText(/Sample preview match:/i)).toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", { name: /CRM & Knowledge/i }));
     expect(screen.getByText(/Sample CRM Leads Pipeline/i)).toBeInTheDocument();
@@ -128,24 +161,52 @@ describe("Public SaaS Landing, Interactive Demo & Legal Pages", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it("renders truthful Privacy Policy and Terms of Service with clear beta and legal notices", () => {
-    const { unmount } = renderWithAuth(<PrivacyPage />, "/privacy");
-    expect(
-      screen.getByRole("heading", { name: /Privacy Policy & Data Handling/i }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/Beta Transparency Notice — Legal Counsel Review Recommended/i),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/onboarding@resend\.dev/i)).toBeInTheDocument();
-    expect(screen.getByText(/SOC 2, ISO 27001, or HIPAA certification/i)).toBeInTheDocument();
-    unmount();
+  it("renders truthful Privacy Policy and Terms of Service with provider transparency, SEO metadata, and hash scrolling", () => {
+    const originalScrollIntoView = Element.prototype.scrollIntoView;
+    const scrollSpy = vi.fn();
+    Element.prototype.scrollIntoView = scrollSpy;
 
-    renderWithAuth(<TermsPage />, "/terms");
-    expect(screen.getByRole("heading", { name: /Terms of Service/i })).toBeInTheDocument();
-    expect(
-      screen.getByText(/Beta Service Terms — Legal Review Recommended/i),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/Human staff must review and approve/i)).toBeInTheDocument();
+    try {
+      const { unmount } = renderWithAuth(<PrivacyPage />, "/privacy#beta-support");
+      expect(
+        screen.getByRole("heading", { name: /Privacy Policy & Data Handling/i }),
+      ).toBeInTheDocument();
+      expect(document.title).toBe("Privacy Policy & Data Handling — CONVORA AI");
+      expect(
+        document.head.querySelector('meta[property="og:title"]')?.getAttribute("content"),
+      ).toBe("Privacy Policy & Data Handling — CONVORA AI");
+      expect(scrollSpy).toHaveBeenCalledTimes(1);
+      expect(
+        screen.getByText(/Beta Transparency Notice — Legal Counsel Review Recommended/i),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(/Web Hosting & Traffic Routing \(Cloudflare\)/i),
+      ).toBeInTheDocument();
+      expect(screen.getByText(/Application Hosting \(Render\)/i)).toBeInTheDocument();
+      expect(
+        screen.getByText(/Organization-Isolated Database Storage \(Neon\)/i),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(/AI & Speech Processing \(Groq, when enabled\)/i),
+      ).toBeInTheDocument();
+      expect(screen.getByText(/Beta Verification Emails \(Resend\)/i)).toBeInTheDocument();
+      expect(screen.getByText(/onboarding@resend\.dev/i)).toBeInTheDocument();
+      expect(screen.getByText(/SOC 2, ISO 27001, or HIPAA certification/i)).toBeInTheDocument();
+      unmount();
+
+      renderWithAuth(<TermsPage />, "/terms");
+      expect(screen.getByRole("heading", { name: /Terms of Service/i })).toBeInTheDocument();
+      expect(document.title).toBe("Terms of Service — CONVORA AI");
+      expect(
+        document.head.querySelector('meta[property="og:title"]')?.getAttribute("content"),
+      ).toBe("Terms of Service — CONVORA AI");
+      expect(
+        screen.getByText(/Beta Service Terms — Legal Review Recommended/i),
+      ).toBeInTheDocument();
+      expect(screen.getByText(/Human staff must review and approve/i)).toBeInTheDocument();
+    } finally {
+      Element.prototype.scrollIntoView = originalScrollIntoView;
+    }
   });
 
   it("shows Go to Workspace CTA on LandingPage when already authenticated", () => {

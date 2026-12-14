@@ -14,17 +14,28 @@ import {
   Sparkles,
   Users,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useAuth } from "../../features/auth/auth-context";
+import { usePageMetadata } from "../../lib/usePageMetadata";
 import { PublicLayout } from "./PublicLayout";
 
 type PreviewTab = "dashboard" | "intelligence" | "copilot" | "crm";
 
-const FAQ_ITEMS = [
+const FAQ_ITEMS: readonly { q: string; a: ReactNode }[] = [
   {
     q: "How can I try CONVORA AI without setting up an account first?",
-    a: "Open our interactive product demo at /demo. Visitors, evaluators, and prospective teams can explore call insights, Sales Copilot guidance, Assistant Q&A, CRM pipelines, and analytics using realistic sample data — with no sign-in required and zero access to private customer workspaces.",
+    a: (
+      <>
+        Open our{" "}
+        <Link to="/demo" className="font-semibold text-indigo-700 hover:underline">
+          Interactive Product Demo
+        </Link>
+        . Visitors, evaluators, and prospective teams can explore call insights, Sales Copilot
+        guidance, Assistant Q&amp;A, CRM pipelines, and analytics using realistic sample data — with
+        no sign-in required and zero access to private customer workspaces.
+      </>
+    ),
   },
   {
     q: "How does CONVORA AI keep each organization's data separate and secure?",
@@ -53,6 +64,12 @@ export function LandingPage() {
   const { hash } = useLocation();
   const [previewTab, setPreviewTab] = useState<PreviewTab>("dashboard");
   const [openFaq, setOpenFaq] = useState<number | null>(0);
+
+  usePageMetadata({
+    title: "CONVORA AI — Every Conversation. Smarter Decisions.",
+    description:
+      "CONVORA AI turns consented sales and support calls into structured transcripts, grounded reply guidance, CRM follow-ups, and clear team analytics.",
+  });
 
   useEffect(() => {
     if (!hash) {
@@ -95,7 +112,7 @@ export function LandingPage() {
                   to="/demo"
                   className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
                 >
-                  Explore Demo
+                  Explore Interactive Demo
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </Link>
                 {isAuthenticated ? (
@@ -421,7 +438,7 @@ export function LandingPage() {
               },
               {
                 icon: Users,
-                title: "B2B SaaS & Subscriptions",
+                title: "Software & Subscriptions",
                 desc: "Plan comparisons, multi-branch seat renewals, security policy Q&A, and approval workflows.",
               },
               {

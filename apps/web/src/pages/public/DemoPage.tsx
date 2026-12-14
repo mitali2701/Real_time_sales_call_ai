@@ -16,6 +16,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Badge } from "../../components/ui/Badge";
+import { usePageMetadata } from "../../lib/usePageMetadata";
 import { PublicLayout } from "./PublicLayout";
 import {
   SYNTHETIC_ASSISTANT_PRESETS,
@@ -28,6 +29,12 @@ import {
 type DemoTab = "overview" | "conversation" | "copilot" | "assistant" | "crm";
 
 export function DemoPage() {
+  usePageMetadata({
+    title: "Interactive Product Demo — CONVORA AI",
+    description:
+      "Explore CONVORA AI workflows—call transcripts, recording consent controls, Sales Copilot, grounded AI Assistant, and CRM leads—using read-only sample data.",
+  });
+
   const [activeTab, setActiveTab] = useState<DemoTab>("overview");
   const [selectedConvId, setSelectedConvId] = useState(SYNTHETIC_CONVERSATIONS[0].id);
   const [speakerFilter, setSpeakerFilter] = useState<"all" | "customer" | "staff">("all");
@@ -96,7 +103,7 @@ export function DemoPage() {
         ? {
             id: `custom-${prev.length}`,
             prompt: cleaned,
-            answer: `Simulated sample match: ${match.snippet}`,
+            answer: `Sample preview match: ${match.snippet}`,
             sourceTitle: match.title,
             sourceType: match.kind,
             confidence: 0.88,
@@ -550,7 +557,7 @@ export function DemoPage() {
               {leadPreviewConfirmed ? (
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
                   <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                  Simulated confirmation shown (no real CRM database record created)
+                  Sample confirmation shown (no real CRM record created)
                 </span>
               ) : (
                 <button
@@ -558,7 +565,7 @@ export function DemoPage() {
                   onClick={() => setLeadPreviewConfirmed(true)}
                   className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
                 >
-                  Simulate Lead Confirmation
+                  Preview Lead Confirmation
                 </button>
               )}
             </div>
@@ -599,7 +606,7 @@ export function DemoPage() {
 
               <form onSubmit={handleCustomDemoAsk} className="mt-4 flex flex-col gap-2 sm:flex-row">
                 <label htmlFor="demo-assistant-input" className="sr-only">
-                  Try a simulated knowledge question
+                  Try a sample question
                 </label>
                 <input
                   id="demo-assistant-input"
@@ -613,7 +620,7 @@ export function DemoPage() {
                   type="submit"
                   className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
                 >
-                  Simulate Query
+                  Run Sample Query
                 </button>
               </form>
             </div>
@@ -631,7 +638,7 @@ export function DemoPage() {
                         {turn.refused ? "Refused / Escalate" : "Grounded"}
                       </Badge>
                       <Badge tone="neutral">
-                        Simulated ({Math.round(turn.confidence * 100)}%)
+                        Sample ({Math.round(turn.confidence * 100)}%)
                       </Badge>
                     </div>
                   </div>
