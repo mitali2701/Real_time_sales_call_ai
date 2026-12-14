@@ -15,8 +15,15 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.adapters.base import LLMGenerateResult, LLMStructuredOutputError
-from app.ai.adapters.ollama import OllamaHttpLLMAdapter
+from app.ai.adapters.base import (
+    LLMAdapter,
+    LLMConfigurationError,
+    LLMGenerateResult,
+    LLMStructuredOutputError,
+    LLMUnsafeUrlError,
+)
+from app.ai.adapters.health import get_llm_adapter
+from app.ai.adapters.ollama import MisconfiguredLLMAdapter
 from app.ai.adapters.repository import SqlModelConfigRepository
 from app.ai.fallback.rules import (
     classify_intent_rules,
@@ -570,10 +577,14 @@ def get_model_router(
             max_per_org=settings.ai_max_concurrent_per_org,
         )
         request.app.state.ai_fair_scheduler = scheduler
-    adapter = OllamaHttpLLMAdapter(
-        base_url=settings.ollama_base_url,
-        allowed_service_hosts=settings.allowed_ollama_hosts,
-    )
+    adapter: LLMAdapter
+    try:
+        adapter = get_llm_adapter(request, settings)
+    except (LLMConfigurationError, LLMUnsafeUrlError) as exc:
+        adapter = MisconfiguredLLMAdapter(
+            provider_name=settings.llm_provider.strip().lower() or "ollama",
+            detail=str(exc),
+        )
     return ModelRouter(
         settings=settings,
         primary_adapter=adapter,

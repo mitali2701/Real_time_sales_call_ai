@@ -20,7 +20,7 @@ from app.ai.adapters.repository import (
     ModelConfigRepository,
     SqlModelConfigRepository,
     StaticModelConfigRepository,
-    default_model_config_for_task,
+    resolve_effective_task_model_config,
 )
 from app.auth.service import AuthenticatedSession
 from app.config import Settings
@@ -80,15 +80,13 @@ async def resolve_task_model_config(
     settings: Settings,
     task_type: str,
 ) -> ModelConfigRecord:
-    """Load DB config for task_type, falling back to conversation_analysis or Settings."""
-    rec = await repo.get_for_task(task_type)
-    if rec is not None:
-        return rec
-    if task_type != "conversation_analysis":
-        fallback_rec = await repo.get_for_task("conversation_analysis")
-        if fallback_rec is not None:
-            return fallback_rec
-    return default_model_config_for_task(task_type, settings)
+    """Load DB config for task_type with explicit provider precedence (env overrides cloud)."""
+    return await resolve_effective_task_model_config(
+        repo=repo,
+        settings=settings,
+        task_type=task_type,
+        fallback_to_conversation_analysis=True,
+    )
 
 
 @ai_health_router.get(
@@ -103,32 +101,36 @@ async def ai_health(
     repo: ModelConfigRepository = Depends(get_model_config_repository),
 ) -> AiHealthOut:
     """Probe primary and secondary LLM models cleanly; never crash when provider is unavailable."""
-    cfg = await resolve_task_model_config(
-        repo=repo,
-        settings=settings,
-        task_type="health_probe",
-    )
+    resolved_cfg: ModelConfigRecord | None = None
     try:
+        resolved_cfg = await resolve_task_model_config(
+            repo=repo,
+            settings=settings,
+            task_type="health_probe",
+        )
         adapter = get_llm_adapter(request, settings)
         p_status = await adapter.health_check(
-            model=cfg.primary_model,
-            connect_timeout_seconds=cfg.connect_timeout_seconds,
-            first_token_timeout_seconds=cfg.first_token_timeout_seconds,
-            total_timeout_seconds=cfg.total_timeout_seconds,
+            model=resolved_cfg.primary_model,
+            connect_timeout_seconds=resolved_cfg.connect_timeout_seconds,
+            first_token_timeout_seconds=resolved_cfg.first_token_timeout_seconds,
+            total_timeout_seconds=resolved_cfg.total_timeout_seconds,
         )
-        s_status = await adapter.health_check(
-            model=cfg.secondary_model,
-            connect_timeout_seconds=cfg.connect_timeout_seconds,
-            first_token_timeout_seconds=cfg.first_token_timeout_seconds,
-            total_timeout_seconds=cfg.total_timeout_seconds,
-        )
+        if resolved_cfg.secondary_model == resolved_cfg.primary_model:
+            s_status = p_status
+        else:
+            s_status = await adapter.health_check(
+                model=resolved_cfg.secondary_model,
+                connect_timeout_seconds=resolved_cfg.connect_timeout_seconds,
+                first_token_timeout_seconds=resolved_cfg.first_token_timeout_seconds,
+                total_timeout_seconds=resolved_cfg.total_timeout_seconds,
+            )
     except (LLMUnsafeUrlError, LLMConfigurationError) as exc:
         return AiHealthOut(
             status="fallback",
             provider=settings.llm_provider.strip().lower() or "ollama",
-            primary_model=cfg.primary_model,
-            secondary_model=cfg.secondary_model,
-            fallback_model=cfg.fallback_model,
+            primary_model=resolved_cfg.primary_model if resolved_cfg is not None else "",
+            secondary_model=resolved_cfg.secondary_model if resolved_cfg is not None else "",
+            fallback_model=resolved_cfg.fallback_model if resolved_cfg is not None else "",
             primary_healthy=False,
             secondary_healthy=False,
             fallback_active=True,
@@ -142,13 +144,13 @@ async def ai_health(
     return AiHealthOut(
         status=overall,
         provider=adapter.provider_name,
-        primary_model=cfg.primary_model,
-        secondary_model=cfg.secondary_model,
-        fallback_model=cfg.fallback_model,
+        primary_model=resolved_cfg.primary_model,
+        secondary_model=resolved_cfg.secondary_model,
+        fallback_model=resolved_cfg.fallback_model,
         primary_healthy=p_status.healthy,
         secondary_healthy=s_status.healthy,
         fallback_active=not (p_status.healthy and s_status.healthy),
         latency_ms=p_status.latency_ms or s_status.latency_ms,
-        digest=p_status.digest or s_status.digest or cfg.primary_digest,
+        digest=p_status.digest or s_status.digest or resolved_cfg.primary_digest,
         detail=detail,
     )

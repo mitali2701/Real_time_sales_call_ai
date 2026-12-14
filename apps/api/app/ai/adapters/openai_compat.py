@@ -87,11 +87,19 @@ class OpenAICompatibleLLMAdapter(LLMAdapter):
         request: LLMGenerateRequest,
     ) -> LLMGenerateResult:
         started = time.monotonic()
+        system_content = request.system_prompt
+        if request.response_schema is not None:
+            compact_schema = json.dumps(request.response_schema, separators=(",", ":"))
+            system_content = (
+                f"{request.system_prompt}\n\n"
+                "Return ONLY a single valid JSON object strictly matching this JSON Schema "
+                f"(no markdown fences, no extra keys): {compact_schema}"
+            )
         payload: dict[str, Any] = {
             "model": request.model,
             "temperature": float(request.temperature),
             "messages": [
-                {"role": "system", "content": request.system_prompt},
+                {"role": "system", "content": system_content},
                 {"role": "user", "content": request.user_prompt},
             ],
         }

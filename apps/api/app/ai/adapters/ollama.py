@@ -16,6 +16,7 @@ from app.ai.adapters.base import (
     AdapterHealthStatus,
     LLMAdapter,
     LLMAdapterError,
+    LLMConfigurationError,
     LLMGenerateRequest,
     LLMGenerateResult,
     LLMStructuredOutputError,
@@ -23,6 +24,7 @@ from app.ai.adapters.base import (
     LLMUnavailableError,
     validate_private_ollama_url,
 )
+from app.ai.adapters.repository import normalize_llm_provider
 from app.config import Settings
 
 logger = logging.getLogger(__name__)
@@ -330,9 +332,39 @@ class DeterministicStubLLMAdapter(LLMAdapter):
         )
 
 
+class MisconfiguredLLMAdapter(LLMAdapter):
+    """Fail-closed adapter used when provider config is invalid so ModelRouter falls back safely."""
+
+    def __init__(self, *, provider_name: str, detail: str) -> None:
+        self.provider_name = provider_name or "unknown"
+        self._detail = detail
+
+    async def generate(self, request: LLMGenerateRequest) -> LLMGenerateResult:
+        del request
+        raise LLMConfigurationError(self._detail)
+
+    async def health_check(
+        self,
+        *,
+        model: str,
+        connect_timeout_seconds: float = 3.0,
+        first_token_timeout_seconds: float = 10.0,
+        total_timeout_seconds: float = 15.0,
+    ) -> AdapterHealthStatus:
+        del connect_timeout_seconds, first_token_timeout_seconds, total_timeout_seconds
+        return AdapterHealthStatus(
+            healthy=False,
+            provider=self.provider_name,
+            model=model,
+            digest="",
+            latency_ms=0,
+            detail=self._detail,
+        )
+
+
 def build_llm_adapter(settings: Settings) -> LLMAdapter:
     """Build primary LLMAdapter from Settings (private Ollama by default; gated HTTPS cloud)."""
-    provider = settings.llm_provider.strip().lower()
+    provider = normalize_llm_provider(settings)
     if provider == "openai_compatible":
         from app.ai.adapters.openai_compat import OpenAICompatibleLLMAdapter
 
