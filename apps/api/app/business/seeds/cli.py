@@ -34,7 +34,10 @@ async def run_seed_for_org(
     settings: Settings,
 ) -> SeedSummary:
     """Execute idempotent synthetic demo seeding inside an org-scoped Postgres transaction."""
-    dsn = settings.database_url.strip() or settings.database_url_migrations.strip()
+    dsn = (
+        settings.database_url.get_secret_value().strip()
+        or settings.database_url_migrations.get_secret_value().strip()
+    )
     if not dsn:
         raise RuntimeError("DATABASE_URL (or DATABASE_URL_MIGRATIONS) must be configured.")
 

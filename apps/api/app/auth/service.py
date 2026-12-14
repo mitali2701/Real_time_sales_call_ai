@@ -28,6 +28,10 @@ _REGISTER_MESSAGE = (
     "Registration accepted. If the email is eligible, check your configured "
     "verification delivery channel to activate your account."
 )
+_RESEND_VERIFY_MESSAGE = (
+    "If an unverified account exists for this email address, a fresh "
+    "verification link has been dispatched via the configured email channel."
+)
 _RESET_REQUEST_MESSAGE = (
     "If an eligible account exists for this email address, password reset "
     "instructions have been dispatched via the configured email channel."
@@ -172,6 +176,85 @@ class AuthService:
 
         await repo.commit()
         return _REGISTER_MESSAGE
+
+    async def resend_verification_email(
+        self,
+        *,
+        repo: AuthRepository,
+        email: str,
+        request_id: str,
+        client_ip: str | None,
+    ) -> str:
+        """Issue a fresh verification token for an unverified user without enumerating."""
+        normalized_email = normalize_email(email)
+        ip_hash = hash_metadata(client_ip, self._settings.validated_secret_key)
+        now = datetime.now(UTC)
+
+        user = await repo.get_user_by_email(normalized_email)
+        if user is None or user.email_verified_at is not None:
+            await asyncio.to_thread(self._password_service.dummy_verify, normalized_email)
+            org_id: uuid.UUID | None = None
+            if user is not None:
+                org_id, _ = await repo.resolve_default_org_and_role(user_id=user.id)
+            await self._record_audit(
+                repo,
+                AuditEventInput(
+                    org_id=org_id,
+                    actor_user_id=user.id if user is not None else None,
+                    action="auth.verify_email.resend",
+                    target_type="user",
+                    target_id=str(user.id) if user is not None else None,
+                    result="success",
+                    request_id=request_id,
+                    ip_hash=ip_hash,
+                    diff_summary={"eligible": False},
+                ),
+            )
+            await repo.commit()
+            return _RESEND_VERIFY_MESSAGE
+
+        raw_token = generate_opaque_token()
+        expires_at = now + timedelta(hours=self._settings.email_verification_ttl_hours)
+        await repo.replace_email_verification_token(
+            user_id=user.id,
+            token_hash=hash_token(raw_token),
+            expires_at=expires_at,
+            now=now,
+        )
+        org_id, _ = await repo.resolve_default_org_and_role(user_id=user.id)
+        await self._record_audit(
+            repo,
+            AuditEventInput(
+                org_id=org_id,
+                actor_user_id=user.id,
+                action="auth.verify_email.resend",
+                target_type="user",
+                target_id=str(user.id),
+                result="success",
+                request_id=request_id,
+                ip_hash=ip_hash,
+                diff_summary={"eligible": True},
+            ),
+        )
+
+        base_url = self._settings.app_base_url.rstrip("/")
+        verification_url = f"{base_url}/verify-email?token={quote(raw_token, safe='')}"
+        try:
+            await self._email_sender.send_verification_email(
+                to_email=user.email,
+                verification_url=verification_url,
+                expires_at=expires_at,
+            )
+        except EmailDeliveryError as exc:
+            raise ProblemError(
+                status=503,
+                title="Verification delivery unavailable",
+                detail="Unable to dispatch verification message; please retry later.",
+                problem_type="email-delivery-failed",
+            ) from exc
+
+        await repo.commit()
+        return _RESEND_VERIFY_MESSAGE
 
     async def verify_email(
         self,

@@ -384,7 +384,7 @@ def build_email_sender(settings: Settings) -> EmailSender:
     if transport == "https":
         return HttpsEmailSender(
             api_url=settings.email_api_url,
-            api_key=settings.email_api_key,
+            api_key=settings.email_api_key.get_secret_value(),
             from_address=settings.email_from,
         )
     if transport == "console":

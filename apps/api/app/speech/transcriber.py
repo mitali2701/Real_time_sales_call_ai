@@ -256,6 +256,17 @@ class SttHealthStatus:
     detail: str
 
 
+def _is_non_canonical_numeric_host(host: str) -> bool:
+    """Reject decimal/hex/octal/shorthand IPv4 host forms accepted by OS resolvers."""
+    labels = host.split(".")
+    if not labels:
+        return False
+    return all(
+        re.fullmatch(r"(?:0x[0-9a-f]+|[0-9]+)", lbl) is not None
+        for lbl in labels
+    )
+
+
 def _is_public_global_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
         ip = ip.ipv4_mapped
@@ -302,6 +313,9 @@ def validate_stt_https_url(raw_url: str, *, resolve_dns: bool = True) -> str:
         if not _is_public_global_ip(ip):
             raise TranscriptionError("STT_API_URL must resolve to a public routable IP address.")
         return cleaned
+
+    if _is_non_canonical_numeric_host(host):
+        raise TranscriptionError("STT_API_URL must not use non-canonical numeric IPv4 notation.")
 
     if resolve_dns:
         port = parsed.port or 443

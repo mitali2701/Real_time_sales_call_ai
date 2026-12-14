@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ipaddress
+import re
 import socket
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -176,6 +177,17 @@ def validate_private_ollama_url(
     return cleaned
 
 
+def _is_non_canonical_numeric_host(host: str) -> bool:
+    """Reject decimal/hex/octal/shorthand IPv4 host forms accepted by OS resolvers."""
+    labels = host.split(".")
+    if not labels:
+        return False
+    return all(
+        re.fullmatch(r"(?:0x[0-9a-f]+|[0-9]+)", lbl) is not None
+        for lbl in labels
+    )
+
+
 def _is_public_global_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     """Allow only globally routable unicast IPs; block loopback, RFC1918, link-local, metadata."""
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
@@ -234,6 +246,9 @@ def validate_public_https_endpoint(
         if not _is_public_global_ip(ip):
             raise LLMUnsafeUrlError(f"{env_name} must resolve to a public routable IP address.")
         return cleaned
+
+    if _is_non_canonical_numeric_host(host):
+        raise LLMUnsafeUrlError(f"{env_name} must not use non-canonical numeric IPv4 notation.")
 
     if resolve_dns:
         port = parsed.port or 443

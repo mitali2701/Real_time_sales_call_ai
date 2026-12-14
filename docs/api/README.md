@@ -16,7 +16,8 @@ Interactive OpenAPI schema documentation for implemented endpoints is served at 
 | Method | Path (Alias) | Auth / Guards | Success | Notes |
 |---|---|---|---|---|
 | `POST` | `/api/v1/auth/register` | Public + `auth_register` rate limit | `202 MessageOut` | Creates org, owner user, `verify_email` token (24 h TTL), audit event; non-enumerating on duplicates (`B-01`, `B-02`). |
-| `GET` | `/api/v1/auth/verify` | Public + single-use query `token` | `204` | Marks `email_verified_at`, rejects expired/reused/wrong-purpose tokens (`400`). |
+| `GET` | `/api/v1/auth/verify` | Public + `auth_verify` rate limit + single-use query `token` | `204` | Marks `email_verified_at`, rejects expired/reused/wrong-purpose tokens (`400`). |
+| `POST` | `/api/v1/auth/verify/resend` | Public + `auth_verify_resend_ip` & `auth_verify_resend_account` | `202 MessageOut` | Issues replacement `verify_email` token (invalidates prior unused tokens) for unverified accounts; non-enumerating `202` regardless. |
 | `POST` | `/api/v1/auth/login` | Public + `auth_login_ip` & `auth_login_account` limits/backoff | `200 SessionOut` | Argon2id check, generic `401`, session rotation (`S-06`), sets `__Host-convora_sid` cookie. |
 | `POST` | `/api/v1/auth/password-reset/request` (`/api/v1/auth/forgot-password`) | Public + `auth_reset_request_ip` & `auth_reset_request_account` | `202 MessageOut` | Issues 15 min single-use `password_reset` token if user exists; identical `202` response regardless (`FR-AUTH-04`). |
 | `POST` | `/api/v1/auth/password-reset/confirm` (`/api/v1/auth/reset-password`) | Public + `auth_reset_confirm_ip` & `auth_reset_confirm_token` | `204` | Atomically consumes token, sets Argon2id hash, revokes **all** user sessions, clears cookie (`B-06`). |
@@ -56,6 +57,7 @@ Database errors on `rate_limit_buckets` fail closed with HTTP `503` (`rate-limit
 | `auth_login_ip` | `RATE_LIMIT_LOGIN_IP_*` | `20` | `300 s` | IP |
 | `auth_login_account` | `RATE_LIMIT_LOGIN_FAILURE_*`, `RATE_LIMIT_LOGIN_LOCKOUT_SECONDS`, `RATE_LIMIT_LOGIN_DELAY_*` | `5` failures (`0, 0.25, 0.5, 1.0, 2.0 s` progressive delay) | `900 s` window / `60 s` lockout | Normalized account email HMAC |
 | `auth_reset_request_*` | `RATE_LIMIT_RESET_REQUEST_*` | `3` | `900 s` | IP + account email HMAC |
+| `auth_verify_resend_*` | `RATE_LIMIT_VERIFY_RESEND_*` | `3` | `900 s` | IP + account email HMAC |
 | `auth_reset_confirm_*` | `RATE_LIMIT_RESET_CONFIRM_*` | `5` | `900 s` | IP + token hash HMAC |
 | `upload` | `RATE_LIMIT_UPLOAD_*` | `20` | `60 s` | IP + org (when authenticated) |
 | `ai` | `RATE_LIMIT_AI_*` | `30` | `60 s` | IP + org (when authenticated) |

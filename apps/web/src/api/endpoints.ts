@@ -82,6 +82,7 @@ import type {
   ProductStatus,
   ProductUpdateIn,
   RegisterIn,
+  ResendVerificationIn,
   ReadyStatusOut,
   SessionOut,
   SttHealthOut,
@@ -92,6 +93,12 @@ import type {
 
 export async function registerAccount(payload: RegisterIn): Promise<MessageOut> {
   return apiRequest<MessageOut>("/auth/register", { method: "POST", body: payload });
+}
+
+export async function resendVerificationEmail(
+  payload: ResendVerificationIn,
+): Promise<MessageOut> {
+  return apiRequest<MessageOut>("/auth/verify/resend", { method: "POST", body: payload });
 }
 
 export async function verifyEmailToken(token: string): Promise<void> {
