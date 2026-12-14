@@ -375,8 +375,26 @@ class SupportAssistantService:
                 raise LLMStructuredOutputError(str(exc)) from exc
 
             safe_text = sanitize_model_output_text(mask_sensitive_text(parsed.text)[0])
-            valid_citations = [c for c in parsed.citations if c in context_chunks]
-            invalid_citations = [c for c in parsed.citations if c not in context_chunks]
+            valid_citations: list[str] = []
+            invalid_citations: list[str] = []
+            for raw_cit in parsed.citations:
+                cleaned_cit = raw_cit.strip()
+                resolved_cit: str | None = None
+                if cleaned_cit in context_chunks:
+                    resolved_cit = cleaned_cit
+                elif cleaned_cit.startswith("chunk:"):
+                    stripped_cit = cleaned_cit[6:]
+                    if stripped_cit in context_chunks:
+                        resolved_cit = stripped_cit
+                    elif f"product:{stripped_cit}" in context_chunks:
+                        resolved_cit = f"product:{stripped_cit}"
+                elif f"product:{cleaned_cit}" in context_chunks:
+                    resolved_cit = f"product:{cleaned_cit}"
+                if resolved_cit is not None:
+                    if resolved_cit not in valid_citations:
+                        valid_citations.append(resolved_cit)
+                else:
+                    invalid_citations.append(raw_cit)
             if invalid_citations:
                 raise LLMStructuredOutputError(
                     f"Ungrounded citation ID(s): {', '.join(invalid_citations)}"

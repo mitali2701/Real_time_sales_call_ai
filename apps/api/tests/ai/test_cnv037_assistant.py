@@ -230,3 +230,84 @@ def test_a07_a08_injection_guard_and_rbac_enforcement(
         json={"question": "What is the standard warranty?"},
     )
     assert denied.status_code == 403
+
+
+def test_assistant_citation_prefix_normalization_and_router_tier_warning(
+    auth_harness: AuthTestHarness,
+    caplog: Any,
+) -> None:
+    """Assistant accepts `chunk:` / bare product UUID matching retrieved context & logs fallback."""
+    import logging
+
+    caplog.set_level(logging.WARNING)
+    client, csrf, uid, org_id = _register_and_login(
+        auth_harness, email="norm-asst@example.com", org_name="Norm Support AI"
+    )
+    headers = _csrf(csrf)
+    chunk_id = _seed_kb_chunk(
+        auth_harness,
+        org_id=org_id,
+        user_id=uid,
+        content="Convora Starter Plan refund policy: 14-day full money-back guarantee.",
+    )
+    prod = client.post(
+        "/api/v1/products",
+        headers=headers,
+        json={
+            "kind": "product",
+            "sku": "CONV-STARTER",
+            "name": "Convora Starter Plan",
+            "price": "49.00",
+            "currency": "USD",
+            "attributes": {"category": "SaaS", "summary": "Starter subscription plan"},
+        },
+    )
+    assert prod.status_code == 201
+    prod_id = prod.json()["id"]
+
+    scripted = _ScriptedAssistantAdapter(
+        [
+            {
+                "text": "Convora Starter Plan is USD 49.00 with a 14-day refund guarantee.",
+                "citations": [f"chunk:{chunk_id}", prod_id],
+                "confidence": 0.94,
+                "refused": False,
+                "escalation_recommended": False,
+            },
+            # Unknown fabricated ID still rejected on primary -> triggers router fallback warning
+            {
+                "text": "Fabricated answer.",
+                "citations": ["00000000-0000-0000-0000-000000000000"],
+                "confidence": 0.5,
+                "refused": False,
+                "escalation_recommended": False,
+            },
+        ]
+    )
+    auth_harness.client.app.state.model_router = ModelRouter(  # type: ignore[union-attr]
+        settings=auth_harness.settings,
+        primary_adapter=scripted,
+        secondary_adapter=scripted,
+        config_repo=StaticModelConfigRepository(settings=auth_harness.settings),
+        usage_repo=auth_harness.ai_usage_repo,
+    )
+
+    ok_res = client.post(
+        "/api/v1/assistant/ask",
+        headers=headers,
+        json={"question": "What is the refund policy and price of Convora Starter Plan?"},
+    )
+    assert ok_res.status_code == 200, ok_res.text
+    ok_body = ok_res.json()
+    assert ok_body["provenance"]["tier"] == "primary"
+    assert set(ok_body["citations"]) == {str(chunk_id), f"product:{prod_id}"}
+
+    # Unmatched fabricated ID is rejected, repaired/failed -> ModelRouter logs sanitized warning
+    fb_res = client.post(
+        "/api/v1/assistant/ask",
+        headers=headers,
+        json={"question": "What is the refund policy of Convora Starter Plan?"},
+    )
+    assert fb_res.status_code == 200
+    assert fb_res.json()["provenance"]["tier"] == "fallback"
+    assert any("ai.router.tier_failed task=rag_answer" in r.getMessage() for r in caplog.records)
