@@ -1,6 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { AlertTriangle, Bot, CheckCircle2, Send, ShieldAlert } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { askAssistant, createTicket } from "../../api/endpoints";
 import type { AssistantAskOut, KnowledgeKind, SupportTicketOut } from "../../api/types";
@@ -29,13 +29,15 @@ export function AssistantPage() {
   const [bannerError, setBannerError] = useState<unknown>(null);
   const [escalatingTurnId, setEscalatingTurnId] = useState<string | null>(null);
 
-  useEffect(() => {
+  const [prevOrgId, setPrevOrgId] = useState(orgId);
+  if (prevOrgId !== orgId) {
+    setPrevOrgId(orgId);
     setQuestion("");
     setKindFilter("");
     setTurns([]);
     setBannerError(null);
     setEscalatingTurnId(null);
-  }, [orgId]);
+  }
 
   const askMutation = useMutation({
     mutationFn: (qText: string) =>

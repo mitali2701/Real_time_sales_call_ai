@@ -17,6 +17,10 @@ function describeAiMode(modelAdapter: string): string {
       return "AI mode: Primary local/tunneled model active";
     case "ollama_secondary":
       return "AI mode: Secondary fallback model active";
+    case "openai_compatible_primary":
+      return "AI mode: Cloud OpenAI-compatible model active";
+    case "openai_compatible_secondary":
+      return "AI mode: Cloud secondary fallback model active";
     case "deterministic_fallback":
       return "AI mode: Deterministic rule-based fallback active (Ollama offline)";
     case "not_configured":
@@ -35,7 +39,6 @@ export function DemoStatusBanner({
 
   useEffect(() => {
     if (initialStatus !== undefined) {
-      setReadyStatus(initialStatus);
       return;
     }
     const controller = new AbortController();
@@ -68,18 +71,21 @@ export function DemoStatusBanner({
     };
   }, [demoMode, initialStatus, retryIntervalMs]);
 
+  const effectiveStatus = initialStatus !== undefined ? initialStatus : readyStatus;
+
   const isFallbackOrDegraded =
-    readyStatus !== null &&
-    (readyStatus.model_adapter === "deterministic_fallback" ||
-      readyStatus.model_adapter === "ollama_secondary" ||
-      readyStatus.status !== "ready");
+    effectiveStatus !== null &&
+    (effectiveStatus.model_adapter === "deterministic_fallback" ||
+      effectiveStatus.model_adapter === "ollama_secondary" ||
+      effectiveStatus.model_adapter === "openai_compatible_secondary" ||
+      effectiveStatus.status !== "ready");
 
   if (!demoMode && !isFallbackOrDegraded) {
     return null;
   }
 
-  const aiLabel = readyStatus
-    ? describeAiMode(readyStatus.model_adapter)
+  const aiLabel = effectiveStatus
+    ? describeAiMode(effectiveStatus.model_adapter)
     : "AI mode: Waking free-tier backend";
 
   return (
@@ -101,9 +107,9 @@ export function DemoStatusBanner({
           ) : null}
           <span>{aiLabel}.</span>
         </div>
-        {readyStatus ? (
+        {effectiveStatus ? (
           <span className="rounded bg-amber-100 px-2 py-0.5 font-mono text-[11px] text-amber-900">
-            /ready: {readyStatus.status} · db: {readyStatus.database}
+            /ready: {effectiveStatus.status} · db: {effectiveStatus.database}
           </span>
         ) : null}
       </div>

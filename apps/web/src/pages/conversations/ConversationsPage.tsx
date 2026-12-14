@@ -39,14 +39,16 @@ export function ConversationsPage() {
   const [confirmDelete, setConfirmDelete] = useState<ConversationOut | null>(null);
   const [bannerError, setBannerError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const [prevOrgId, setPrevOrgId] = useState(orgId);
+  if (prevOrgId !== orgId) {
+    setPrevOrgId(orgId);
     setSearchInput("");
     setStatusFilter("");
     setShowCreate(false);
     setNewTitle("");
     setConfirmDelete(null);
     setBannerError(null);
-  }, [orgId]);
+  }
 
   useEffect(() => {
     if (!confirmDelete) return;

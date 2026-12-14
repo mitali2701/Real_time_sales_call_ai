@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarClock, CheckCircle2, Plus, RefreshCw, Tags, UserPlus, Users } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { ApiError } from "../../api/client";
 import {
   attachTag,
@@ -71,13 +71,16 @@ export function CrmPage() {
   // Tag form
   const [tagName, setTagName] = useState("");
 
-  useEffect(() => {
+  const [nowMs] = useState(() => Date.now());
+  const [prevOrgId, setPrevOrgId] = useState(orgId);
+  if (prevOrgId !== orgId) {
+    setPrevOrgId(orgId);
     setSelectedCustomerId(null);
     setPendingStageLead(null);
     setActionError(null);
     setLeadCustomerId("");
     setTaskCustomerId("");
-  }, [orgId]);
+  }
 
   const stagesQuery = useQuery({
     queryKey: ["crm", orgId, "stages"],
@@ -705,7 +708,7 @@ export function CrmPage() {
                   const isOverdue =
                     Boolean(t.due_at) &&
                     t.status !== "completed" &&
-                    new Date(t.due_at!).getTime() < Date.now();
+                    new Date(t.due_at!).getTime() < nowMs;
                   return (
                     <div key={t.id} className="flex items-center justify-between py-3">
                       <div>

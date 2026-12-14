@@ -9,7 +9,11 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.ai.adapters.base import LLMAdapter, LLMUnsafeUrlError
+from app.ai.adapters.base import (
+    LLMAdapter,
+    LLMConfigurationError,
+    LLMUnsafeUrlError,
+)
 from app.ai.adapters.ollama import build_llm_adapter
 from app.ai.adapters.repository import (
     ModelConfigRecord,
@@ -93,18 +97,19 @@ async def resolve_task_model_config(
     responses={401: {"description": "Authentication required"}, 403: {"description": "Forbidden"}},
 )
 async def ai_health(
+    request: Request,
     _auth: AuthenticatedSession = Depends(require_permission("org:read")),
     settings: Settings = Depends(get_app_settings),
     repo: ModelConfigRepository = Depends(get_model_config_repository),
-    adapter: LLMAdapter = Depends(get_llm_adapter),
 ) -> AiHealthOut:
-    """Probe primary and secondary LLM models cleanly; never crash when Ollama is stopped."""
+    """Probe primary and secondary LLM models cleanly; never crash when provider is unavailable."""
     cfg = await resolve_task_model_config(
         repo=repo,
         settings=settings,
         task_type="health_probe",
     )
     try:
+        adapter = get_llm_adapter(request, settings)
         p_status = await adapter.health_check(
             model=cfg.primary_model,
             connect_timeout_seconds=cfg.connect_timeout_seconds,
@@ -117,10 +122,10 @@ async def ai_health(
             first_token_timeout_seconds=cfg.first_token_timeout_seconds,
             total_timeout_seconds=cfg.total_timeout_seconds,
         )
-    except LLMUnsafeUrlError as exc:
+    except (LLMUnsafeUrlError, LLMConfigurationError) as exc:
         return AiHealthOut(
-            status="degraded",
-            provider=adapter.provider_name,
+            status="fallback",
+            provider=settings.llm_provider.strip().lower() or "ollama",
             primary_model=cfg.primary_model,
             secondary_model=cfg.secondary_model,
             fallback_model=cfg.fallback_model,
