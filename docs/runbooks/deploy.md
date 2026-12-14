@@ -45,8 +45,8 @@ Both `.github/workflows/deploy-staging.yml` and `.github/workflows/zap-baseline.
 
 | Name | Kind | Purpose |
 |---|---|---|
-| `STAGING_URL` | Environment Variable | Staging Cloudflare Pages HTTPS origin (e.g. `https://staging.convora-ai-web.pages.dev`). |
-| `CLOUDFLARE_PAGES_PROJECT` | Environment Variable (optional) | Defaults to `convora-ai-web`. |
+| `STAGING_URL` | Environment Variable | Staging Cloudflare Pages HTTPS origin (e.g. `https://staging.convora-ai-web-staging.pages.dev`). |
+| `CLOUDFLARE_PAGES_PROJECT` | Environment Variable (optional) | Staging project name (`convora-ai-web-staging`; defaults to `convora-ai-web`). |
 | `DATABASE_URL_MIGRATIONS` | Environment Secret | Neon staging owner DSN used exclusively for `alembic upgrade head`. |
 | `RENDER_DEPLOY_HOOK_URL` | Environment Secret | Render deploy hook URL for the staging API service. |
 | `CLOUDFLARE_API_TOKEN` | Environment Secret (optional) | Scoped Cloudflare Pages edit token for publishing the `staging` branch bundle. |
@@ -56,7 +56,7 @@ Both `.github/workflows/deploy-staging.yml` and `.github/workflows/zap-baseline.
 
 1. After configuring the `staging` environment above, trigger `.github/workflows/deploy-staging.yml` (via `workflow_dispatch` or push to `dev`) to apply migrations, deploy, and run `infra/scripts/smoke_check.py`.
 2. Trigger `.github/workflows/zap-baseline.yml` (automatically on `dev` push once `STAGING_URL` is set, or via `workflow_dispatch`) and inspect the uploaded `zap-baseline-report` artifact.
-3. Authenticated Playwright E2E against staging (`apps/web/e2e/vertical-slice.spec.ts`) must run only against an isolated staging database/environment, never against production.
+3. Authenticated Playwright E2E against staging (`apps/web/tests/e2e/vertical-slice.spec.ts`) must run only against an isolated staging database/environment, never against production.
 
 ### Cloudflare Pages vs. Unrelated Worker Integration
 
@@ -76,7 +76,7 @@ By default, Resend's sandbox sender (`EMAIL_FROM=onboarding@resend.dev`) only pe
    - Set `EMAIL_FROM` to an address on the verified domain (e.g. `CONVORA AI <noreply@yourdomain.com>`).
    - Keep `EMAIL_TRANSPORT=https`, `EMAIL_API_URL=https://api.resend.com/emails`, and `EMAIL_API_KEY` stored only in Render secrets.
 5. **Safe verification procedure:**
-   - Register a controlled test account, confirm `201` on `/api/v1/auth/register` and `Delivered` in Resend Events.
+   - Register a controlled test account, confirm `202` on `/api/v1/auth/register` and `Delivered` in Resend Events.
    - Verify the email link points to the exact `APP_BASE_URL` HTTPS origin.
    - Confirm single-use verification (second submission of the same token fails) and token expiry (`EMAIL_VERIFICATION_TTL_HOURS=24`, `EMAIL_RESET_TTL_MINUTES=15`).
    - Confirm `apps/api/app/auth/email.py` logs only sanitized status/code/request_id without recipient email, API key, or verification tokens.

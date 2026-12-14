@@ -9,17 +9,17 @@
 |---|---|
 | **Current Project Phase** | M6 Release 0.1.0 — Active Delivery |
 | **Current Milestone** | M6 Release 0.1.0 |
-| **Git Branch / Latest Commit** | `chore/sync-pages-config-and-release-docs` (`a3f4459`) |
+| **Git Branch / Latest Commit** | `docs/release-readiness-and-runbooks-sync` (`876e0a5`) |
 | **Total Planned Tasks** | 48 |
 | **Completed Tasks** | 47 |
-| **In-Progress Tasks** | 1 |
+| **In-Progress Tasks** | 0 |
 | **Blocked Tasks** | 0 |
-| **Not-Started Tasks** | 0 |
+| **Not-Started Tasks** | 1 |
 | **Completion Percentage** | 97.9% (47/48) |
 | **Latest Completed Task** | #88 — [CNV-048] Backup and restore rehearsal, key rotation drill |
 | **Current Blocker** | None labelled `status:blocked` (live cloud deployment & `main` release merge await external operator secrets/approval). |
 | **Next Recommended Task** | #85 — [CNV-047] Release checklist and v0.1.0 tag |
-| **Last Updated** | 2026-12-13 09:52 UTC |
+| **Last Updated** | 2026-12-14 05:58 UTC |
 
 ---
 
@@ -46,7 +46,8 @@
 
 ## Open Pull Requests
 
-- #157 — release(0.1.0): Promote CONVORA AI M0–M6 to main (https://github.com/mitali2701/Real_time_sales_call_ai/pull/157)
+- #187 — fix(speech,security): harden HTTP Whisper pipeline, SSRF/PDF/DB_ECHO guards, and STT UI status (https://github.com/mitali2701/Real_time_sales_call_ai/pull/187)
+- #186 — fix(ai): enforce provider model precedence, wire cloud adapter, and harden Groq JSON schema (https://github.com/mitali2701/Real_time_sales_call_ai/pull/186)
 
 ---
 

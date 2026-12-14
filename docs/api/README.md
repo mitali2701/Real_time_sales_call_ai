@@ -9,7 +9,7 @@ Interactive OpenAPI schema documentation for implemented endpoints is served at 
 | Method | Path (Alias) | Auth / Guards | Success | Notes |
 |---|---|---|---|---|
 | `GET` | `/health` (`/api/v1/health`) | Public | `200` | Liveness probe returning `service`, `version`, and `environment`. |
-| `GET` | `/ready` (`/api/v1/ready`) | Public | `200` / `503` | Verifies PostgreSQL `SELECT 1` (`503` if unconfigured/unavailable) and probes LLM adapter (`ollama_primary`, `ollama_secondary`, or `deterministic_fallback`). |
+| `GET` | `/ready` (`/api/v1/ready`) | Public | `200` / `503` | Verifies PostgreSQL `SELECT 1` (`503` if unconfigured/unavailable) and probes LLM adapter (`ollama_primary`, `ollama_secondary`, `openai_compatible_primary`, `openai_compatible_secondary`, or `deterministic_fallback`). |
 
 ## Implemented Authentication Endpoints (`CNV-009` + `CNV-010`)
 
@@ -83,7 +83,7 @@ Canonical system roles (`roles` table & [`apps/api/app/core/permissions.py`](../
 ## Tenant Isolation Guarantees (`CNV-012` + `CNV-016`)
 
 - [`apps/api/app/core/tenancy.py`](../../apps/api/app/core/tenancy.py) enforces server-derived `TenantContext` strictly from authenticated session memberships (`TenantContextMiddleware`, `resolve_tenant_context`, `require_tenant_context`) and rejects conflicting client `X-Org-Id`, `X-Tenant-Id`, or `?org_id=` overrides with `403 tenant-context-invalid`.
-- All tables carrying `org_id` (`organization_memberships`, `invitations`, `audit_logs`, `organization_settings`, `products`, `offers`, `file_objects`, `knowledge_documents`, `document_versions`, `document_chunks`, `jobs`, `branches`, `retention_policies`) are registered in `TENANT_TABLE_CATALOGUE`, enforce `ENABLE` + `FORCE ROW LEVEL SECURITY` in PostgreSQL via migrations `0001`, `0005`, `0008`, `0009`, `0010`, and `0011`, and return 0 rows when `app.org_id` is unset.
+- All `31` tenant tables carrying `org_id` are registered in `TENANT_TABLE_CATALOGUE` (`apps/api/app/core/tenancy.py`), enforce `ENABLE` + `FORCE ROW LEVEL SECURITY` in PostgreSQL across migrations `0001`–`0022`, and return 0 rows when `app.org_id` is unset.
 - `TenantScopedRepository` and AST check `find_raw_tenant_text_queries()` ban un-scoped queries and raw SQL `text()` calls on tenant tables.
 
 ## Audit Logging Endpoints (`CNV-013`)
@@ -168,7 +168,7 @@ Persisted resumable 7-step setup ([`apps/api/app/orgs/setup.py`](../../apps/api/
 
 ## AI Adapters & Model Health (`CNV-023`)
 
-Provider-neutral [`LLMAdapter`](../../apps/api/app/ai/adapters/base.py) protocol with streaming [`OllamaHttpLLMAdapter`](../../apps/api/app/ai/adapters/ollama.py) enforcing private/loopback URL allow-listing, connect/first-token/total timeouts, structured JSON output, and database-backed [`model_configs`](../../apps/api/alembic/versions/0013_model_configs.py).
+Provider-neutral [`LLMAdapter`](../../apps/api/app/ai/adapters/base.py) protocol with streaming [`OllamaHttpLLMAdapter`](../../apps/api/app/ai/adapters/ollama.py) (private/loopback URL allow-listing) and explicit opt-in [`OpenAICompatibleLLMAdapter`](../../apps/api/app/ai/adapters/openai_compat.py) (HTTPS SSRF-guarded behind `ALLOW_CLOUD_INFERENCE=true`), enforcing connect/first-token/total timeouts, structured JSON output, and database-backed [`model_configs`](../../apps/api/alembic/versions/0013_model_configs.py).
 
 | Method | Path | Auth / Permission | Success | Notes |
 |---|---|---|---|---|
@@ -252,6 +252,6 @@ Provider-neutral [`LLMAdapter`](../../apps/api/app/ai/adapters/base.py) protocol
 
 ## Migrations (`apps/api/`)
 ```powershell
-alembic upgrade head   # applies 0001 -> 0002 -> ... -> 0021
+alembic upgrade head   # applies 0001 -> 0002 -> ... -> 0022
 alembic check          # verifies zero ORM/schema drift
 ```
