@@ -10,8 +10,12 @@ from typing import Protocol
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.adapters.base import LLMConfigurationError
 from app.config import Settings
 from app.core.models import ModelConfig
+
+SUPPORTED_LLM_PROVIDERS: frozenset[str] = frozenset({"ollama", "openai_compatible"})
+OLLAMA_DEFAULT_MODELS: frozenset[str] = frozenset({"qwen3:8b", "gemma4:e4b", "phi3:mini"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,8 +55,104 @@ def _to_record(row: ModelConfig) -> ModelConfigRecord:
     )
 
 
+def normalize_llm_provider(settings: Settings) -> str:
+    """Return validated provider name ('ollama' or 'openai_compatible')."""
+    provider = settings.llm_provider.strip().lower()
+    if not provider:
+        return "ollama"
+    if provider not in SUPPORTED_LLM_PROVIDERS:
+        raise LLMConfigurationError(
+            f"Unsupported LLM_PROVIDER '{settings.llm_provider}'. "
+            "Expected 'ollama' or 'openai_compatible'."
+        )
+    return provider
+
+
+def _validate_cloud_model_name(env_name: str, raw: str) -> str:
+    cleaned = raw.strip()
+    if not cleaned:
+        raise LLMConfigurationError(
+            f"{env_name} must be configured when LLM_PROVIDER=openai_compatible."
+        )
+    if any(ch.isspace() for ch in cleaned):
+        raise LLMConfigurationError(f"{env_name} must not contain whitespace.")
+    if cleaned in OLLAMA_DEFAULT_MODELS:
+        raise LLMConfigurationError(
+            f"{env_name} cannot use Ollama default model '{cleaned}' when "
+            "LLM_PROVIDER=openai_compatible; configure an explicit cloud model identifier."
+        )
+    return cleaned
+
+
+def resolve_provider_model_names(settings: Settings) -> tuple[str, str, str]:
+    """Resolve explicit (primary, secondary, fallback) model names for the active provider.
+
+    - For `ollama`: preserves configured local defaults (`qwen3:8b` / `gemma4:e4b` / `phi3:mini`).
+    - For `openai_compatible`: requires explicit non-Ollama `LLM_PRIMARY_MODEL`; if secondary or
+      fallback env vars were not explicitly set, inherits from primary/secondary instead of
+      silently leaking Ollama defaults to cloud inference gateways.
+    """
+    provider = normalize_llm_provider(settings)
+    if provider == "ollama":
+        primary = settings.llm_primary_model.strip()
+        if not primary:
+            raise LLMConfigurationError("LLM_PRIMARY_MODEL must not be empty.")
+        secondary = settings.llm_secondary_model.strip() or primary
+        fallback = settings.llm_fallback_model.strip() or secondary
+        return primary, secondary, fallback
+
+    # openai_compatible: explicit cloud model configuration required; never silently use Ollama tags
+    if "llm_primary_model" not in settings.model_fields_set:
+        raise LLMConfigurationError(
+            "LLM_PRIMARY_MODEL must be explicitly set when LLM_PROVIDER=openai_compatible."
+        )
+    primary = _validate_cloud_model_name("LLM_PRIMARY_MODEL", settings.llm_primary_model)
+    if "llm_secondary_model" in settings.model_fields_set and settings.llm_secondary_model.strip():
+        secondary = _validate_cloud_model_name("LLM_SECONDARY_MODEL", settings.llm_secondary_model)
+    else:
+        secondary = primary
+    if "llm_fallback_model" in settings.model_fields_set and settings.llm_fallback_model.strip():
+        fallback = _validate_cloud_model_name("LLM_FALLBACK_MODEL", settings.llm_fallback_model)
+    else:
+        fallback = secondary
+    return primary, secondary, fallback
+
+
+def apply_provider_model_precedence(
+    record: ModelConfigRecord,
+    settings: Settings,
+) -> ModelConfigRecord:
+    """Apply explicit provider precedence between DB `model_configs` rows and Settings.
+
+    - When `LLM_PROVIDER=ollama`: DB `model_configs` rows remain authoritative.
+    - When `LLM_PROVIDER=openai_compatible`: environment-configured cloud model names take
+      precedence over Ollama-seeded DB model identifiers while preserving task-specific timeouts
+      and `num_ctx` from the DB row.
+    """
+    provider = normalize_llm_provider(settings)
+    if provider == "ollama":
+        return record
+    primary, secondary, fallback = resolve_provider_model_names(settings)
+    return ModelConfigRecord(
+        id=record.id,
+        task_type=record.task_type,
+        primary_model=primary,
+        primary_digest="",
+        secondary_model=secondary,
+        secondary_digest="",
+        fallback_model=fallback,
+        num_ctx=record.num_ctx,
+        connect_timeout_seconds=record.connect_timeout_seconds,
+        first_token_timeout_seconds=record.first_token_timeout_seconds,
+        total_timeout_seconds=record.total_timeout_seconds,
+        is_active=record.is_active,
+        updated_at=record.updated_at,
+    )
+
+
 def default_model_config_for_task(task_type: str, settings: Settings) -> ModelConfigRecord:
     """Build deterministic fallback config from typed Settings when DB overrides are absent."""
+    primary, secondary, fallback = resolve_provider_model_names(settings)
     total_timeout = (
         settings.llm_assistant_total_timeout_seconds
         if task_type == "rag_answer"
@@ -61,11 +161,11 @@ def default_model_config_for_task(task_type: str, settings: Settings) -> ModelCo
     return ModelConfigRecord(
         id=None,
         task_type=task_type,
-        primary_model=settings.llm_primary_model,
+        primary_model=primary,
         primary_digest="",
-        secondary_model=settings.llm_secondary_model,
+        secondary_model=secondary,
         secondary_digest="",
-        fallback_model=settings.llm_fallback_model,
+        fallback_model=fallback,
         num_ctx=settings.llm_num_ctx,
         connect_timeout_seconds=settings.llm_connect_timeout_seconds,
         first_token_timeout_seconds=settings.llm_first_token_timeout_seconds,
@@ -73,6 +173,24 @@ def default_model_config_for_task(task_type: str, settings: Settings) -> ModelCo
         is_active=True,
         updated_at=None,
     )
+
+
+async def resolve_effective_task_model_config(
+    *,
+    repo: ModelConfigRepository,
+    settings: Settings,
+    task_type: str,
+    fallback_to_conversation_analysis: bool = True,
+) -> ModelConfigRecord:
+    """Single authoritative task model resolver enforcing explicit provider precedence."""
+    # Validate provider & cloud model env BEFORE any DB query so misconfig fails fast
+    resolve_provider_model_names(settings)
+    rec = await repo.get_for_task(task_type)
+    if rec is None and fallback_to_conversation_analysis and task_type != "conversation_analysis":
+        rec = await repo.get_for_task("conversation_analysis")
+    if rec is None:
+        return default_model_config_for_task(task_type, settings)
+    return apply_provider_model_precedence(rec, settings)
 
 
 class ModelConfigRepository(Protocol):
