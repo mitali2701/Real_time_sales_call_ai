@@ -70,16 +70,21 @@ export function OrgSettingsPage() {
     }
   }, [orgQuery.data, reset]);
 
-  useEffect(() => {
+  const [prevOrgId, setPrevOrgId] = useState(orgId);
+  if (prevOrgId !== orgId) {
+    setPrevOrgId(orgId);
     setSaved(false);
     setTemplateSaved(null);
-  }, [orgId]);
+  }
 
-  useEffect(() => {
-    if (orgTemplateQuery.data) {
-      setSelectedSlug(orgTemplateQuery.data.template_slug);
+  const templateSlugFromServer = orgTemplateQuery.data?.template_slug ?? null;
+  const [prevTemplateSlug, setPrevTemplateSlug] = useState(templateSlugFromServer);
+  if (prevTemplateSlug !== templateSlugFromServer) {
+    setPrevTemplateSlug(templateSlugFromServer);
+    if (templateSlugFromServer) {
+      setSelectedSlug(templateSlugFromServer);
     }
-  }, [orgTemplateQuery.data]);
+  }
 
   const updateMutation = useMutation({
     mutationFn: updateActiveOrganization,

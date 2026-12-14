@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Clock, Plus, RefreshCw, ShieldAlert, XCircle } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { ApiError } from "../../api/client";
 import {
   createWorkflow,
@@ -36,13 +36,15 @@ export function WorkflowsPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [decisionReason, setDecisionReason] = useState("");
 
-  useEffect(() => {
+  const [prevOrgId, setPrevOrgId] = useState(orgId);
+  if (prevOrgId !== orgId) {
+    setPrevOrgId(orgId);
     setSelectedWorkflowId("");
     setWfName("");
     setTargetStage("won");
     setActionError(null);
     setDecisionReason("");
-  }, [orgId]);
+  }
 
   const stagesQuery = useQuery({
     queryKey: ["crm", orgId, "stages"],

@@ -99,7 +99,9 @@ export function ProductsPage() {
   const [offerFormError, setOfferFormError] = useState<string | null>(null);
 
   const activeOrgRef = useRef(orgId);
-  activeOrgRef.current = orgId;
+  useEffect(() => {
+    activeOrgRef.current = orgId;
+  }, [orgId]);
   const prevOrgRef = useRef(orgId);
   const pendingSaveOrgRef = useRef(orgId);
   const pendingDeleteOrgRef = useRef(orgId);
