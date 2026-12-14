@@ -1,15 +1,39 @@
 import { AlertTriangle, Lock, ShieldCheck } from "lucide-react";
-import { Link } from "react-router-dom";
+import { useEffect } from "react";
+import { Link, useLocation } from "react-router-dom";
+import { usePageMetadata } from "../../lib/usePageMetadata";
 import { PublicLayout } from "./PublicLayout";
 
 export function PrivacyPage() {
+  const { hash } = useLocation();
+
+  usePageMetadata({
+    title: "Privacy Policy & Data Handling — CONVORA AI",
+    description:
+      "Learn how CONVORA AI protects workspace data, enforces recording consent and deletion, and works with cloud infrastructure during the Free Public Beta.",
+  });
+
+  useEffect(() => {
+    if (!hash) {
+      return;
+    }
+    const target = document.getElementById(hash.slice(1));
+    if (target && typeof target.scrollIntoView === "function") {
+      const prefersReduced =
+        typeof window !== "undefined" &&
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      target.scrollIntoView({ behavior: prefersReduced ? "auto" : "smooth" });
+    }
+  }, [hash]);
+
   return (
     <PublicLayout>
       <div className="mx-auto max-w-4xl space-y-8 px-4 py-12 sm:px-6 lg:px-8">
         <div className="space-y-3">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-800">
             <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-            CONVORA AI · Free Public Beta Disclosures
+            CONVORA AI · Free Public Beta
           </span>
           <h1 className="text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">
             Privacy Policy &amp; Data Handling
@@ -26,12 +50,12 @@ export function PrivacyPage() {
           <div className="flex items-start gap-3">
             <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" aria-hidden="true" />
             <div>
-              <p className="font-semibold">Engineering Draft — Legal Counsel Review Recommended</p>
+              <p className="font-semibold">Beta Transparency Notice — Legal Counsel Review Recommended</p>
               <p className="mt-1 leading-relaxed text-amber-900">
-                This notice accurately describes CONVORA AI&apos;s technical controls, storage, and
-                subprocessors during the Free Public Beta. Before using CONVORA AI for commercial
-                production or regulated workloads, have qualified legal counsel review compliance
-                obligations (such as GDPR, CCPA, or local call-recording laws) in your jurisdiction.
+                This summary clearly describes how CONVORA AI handles workspace data during the Free
+                Public Beta. Before adopting the platform for commercial production or regulated
+                industries, consult qualified legal counsel regarding privacy and call-recording laws
+                applicable to your region.
               </p>
             </div>
           </div>
@@ -41,77 +65,76 @@ export function PrivacyPage() {
           <h2 className="text-lg font-semibold text-slate-900">1. Information We Process</h2>
           <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-slate-700">
             <li>
-              <strong>Account &amp; Workspace Data:</strong> Work email address, password hashes
-              (Argon2), organization name, industry template selection, optional MFA TOTP settings,
-              and role assignments.
+              <strong>Account &amp; Workspace Details:</strong> Work email address, securely hashed
+              credentials, organization name, industry settings, optional two-factor authentication
+              preferences, and team role assignments.
             </li>
             <li>
-              <strong>Customer-Submitted Knowledge &amp; CRM Data:</strong> Product catalogues,
-              uploaded knowledge-base files (PDF, TXT, DOCX, CSV), customer contact records, CRM
-              pipeline stages, tasks, and support tickets you explicitly enter.
+              <strong>Business Catalog &amp; CRM Information:</strong> Product descriptions,
+              uploaded reference files (PDF, TXT, DOCX, CSV), customer contact records, lead stages,
+              follow-up tasks, and support tickets created by your team.
             </li>
             <li>
-              <strong>Conversation Audio &amp; Transcripts:</strong> Uploaded recordings or
-              live-captured browser audio chunks, associated speech-to-text transcripts, speaker role
-              labels, and structured conversation analyses.
+              <strong>Conversation Audio &amp; Transcripts:</strong> Uploaded audio recordings or
+              live browser recordings, resulting transcripts, speaker role labels, and AI summaries.
             </li>
             <li>
-              <strong>Security &amp; Audit Logs:</strong> Request correlation IDs, authentication
-              outcomes, and append-only tenant audit actions (without logging secrets or passwords).
+              <strong>Activity &amp; Security History:</strong> Sign-in outcomes and important
+              workspace events stored without exposing passwords or private secrets.
             </li>
           </ul>
         </section>
 
         <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
           <h2 className="text-lg font-semibold text-slate-900">
-            2. Explicit Audio Consent, Withdrawal &amp; Deletion
+            2. Recording Consent, Withdrawal &amp; Deletion
           </h2>
           <p className="text-sm leading-relaxed text-slate-700">
-            CONVORA AI enforces an application-level consent gate before browser recording or audio
-            upload is enabled on any conversation. Each organization must choose a lawful basis and
-            confirm customer consent prior to capture.
+            CONVORA AI locks audio recording and audio file uploads until your team selects a valid
+            consent basis and confirms customer recording consent.
           </p>
           <p className="text-sm leading-relaxed text-slate-700">
-            Authorized users can withdraw consent and trigger deletion directly from a conversation
-            detail view, removing stored audio/transcript artifacts and logging the action to the
-            organization&apos;s audit stream. Organization retention windows are configurable in the
-            Onboarding Privacy step.
+            Authorized team members can withdraw consent and trigger deletion directly from a
+            conversation page, removing stored audio and transcript records while logging the action
+            in organization history. Retention preferences can also be configured during onboarding.
           </p>
         </section>
 
         <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
           <h2 className="text-lg font-semibold text-slate-900">
-            3. AI Processing &amp; Infrastructure Subprocessors
+            3. Cloud Services, AI Processing &amp; Beta Limits
           </h2>
           <p className="text-sm leading-relaxed text-slate-700">
-            Depending on active environment configuration, the Free Public Beta connects to the
-            following infrastructure providers:
+            During the Free Public Beta, CONVORA AI works with trusted cloud service providers for
+            web delivery, backend hosting, organization-isolated database storage, optional AI
+            processing, and test verification emails:
           </p>
           <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-slate-700">
             <li>
-              <strong>Neon PostgreSQL 16 (+ pgvector):</strong> Multi-tenant database storage
-              isolated via Row-Level Security (<code>FORCE ROW LEVEL SECURITY</code> and restricted{" "}
-              <code>NOBYPASSRLS</code> application role).
+              <strong>Web Hosting &amp; Traffic Routing (Cloudflare):</strong> Serves the web
+              application and securely routes workspace API requests to the backend service.
             </li>
             <li>
-              <strong>Cloudflare Pages &amp; Functions:</strong> Serves frontend static assets with
-              strict Content Security Policy headers and proxies <code>/api</code> requests.
+              <strong>Application Hosting (Render):</strong> Runs the CONVORA AI backend on
+              free-tier cloud hosting. Services sleep after inactivity and may take 30–50 seconds to
+              wake up on first load.
             </li>
             <li>
-              <strong>Render:</strong> Hosts the FastAPI backend service. Free-tier instances sleep
-              when idle and may take 30–50 seconds to wake on first request.
+              <strong>Organization-Isolated Database Storage (Neon):</strong> Stores each
+              company&apos;s conversations, reference documents, and customer leads inside
+              dedicated organization boundaries.
             </li>
             <li>
-              <strong>Groq Cloud (Free Tier) &amp; Deterministic Fallback:</strong> Used for speech
-              transcription (Whisper) and grounded text reasoning when configured and within
-              free-tier quotas; falls back safely to deterministic rule logic or human escalation
-              notices if quota/rate limits are reached.
+              <strong>AI &amp; Speech Processing (Groq, when enabled):</strong> Provides optional
+              cloud speech transcription and draft reply generation within shared free usage limits.
+              When cloud limits are busy or disabled, CONVORA AI falls back safely to built-in
+              rule-based summaries and human review prompts.
             </li>
             <li>
-              <strong>Resend (Free Sandbox Sender):</strong> Currently configured with{" "}
-              <code>onboarding@resend.dev</code> in sandbox testing mode. External email delivery to
-              unverified arbitrary addresses is restricted during Free Beta until a custom verified
-              domain is configured.
+              <strong>Beta Verification Emails (Resend):</strong> Dispatches outbound signup and
+              account recovery emails in sandbox test mode (via <code>onboarding@resend.dev</code>),
+              which restricts delivery to approved beta test addresses until a custom verified domain
+              is configured.
             </li>
           </ul>
         </section>
@@ -122,10 +145,10 @@ export function PrivacyPage() {
             4. Security Controls &amp; Honest Scope
           </h2>
           <p className="text-sm leading-relaxed text-slate-700">
-            CONVORA AI implements HttpOnly server-bound session cookies, double-submit CSRF tokens,
-            Origin checks, role-based access control (RBAC), TOTP multi-factor authentication,
-            XSS-safe React rendering, and PostgreSQL RLS. CONVORA AI does <strong>not</strong> claim
-            SOC 2, ISO 27001, or HIPAA certification during this Free Public Beta.
+            CONVORA AI uses protected sign-in sessions, organization-level access permissions, role
+            controls, optional two-factor authentication, and per-organization data isolation.
+            CONVORA AI does <strong>not</strong> claim SOC 2, ISO 27001, or HIPAA certification during
+            this Free Public Beta.
           </p>
         </section>
 
@@ -135,13 +158,14 @@ export function PrivacyPage() {
         >
           <h2 className="text-lg font-semibold text-slate-900">5. Beta Support &amp; Contact</h2>
           <p className="text-sm leading-relaxed text-slate-700">
-            Because this Free Public Beta does not yet operate a paid support desk or custom verified
-            domain inbox, recruiters and evaluators can inspect the product immediately using the{" "}
+            Because the Free Public Beta does not yet operate a dedicated support desk or custom
+            verified domain inbox, visitors, evaluators, and prospective teams can explore features
+            immediately through the{" "}
             <Link to="/demo" className="font-semibold text-indigo-700 hover:underline">
-              read-only Synthetic Demo
+              Interactive Product Demo
             </Link>{" "}
-            without creating an account. Bug reports and feedback can be submitted via the{" "}
-            <code>mitali2701/Real_time_sales_call_ai</code> project issue tracker.
+            without creating an account. Feedback and issue reports can be logged through the
+            project repository tracker.
           </p>
         </section>
       </div>

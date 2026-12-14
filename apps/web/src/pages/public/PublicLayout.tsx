@@ -114,7 +114,7 @@ export function PublicLayout({ children }: PublicLayoutProps) {
               to="/demo"
               className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 transition hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
             >
-              Explore Demo
+              Explore Interactive Demo
             </Link>
             {isAuthenticated ? (
               <Link
@@ -217,17 +217,17 @@ export function PublicLayout({ children }: PublicLayoutProps) {
                 <span className="text-base font-bold tracking-tight text-slate-900">CONVORA AI</span>
               </div>
               <p className="mt-2 max-w-md text-sm text-slate-600">
-                Every Conversation. Smarter Decisions. Multi-tenant conversation intelligence,
-                grounded sales copilot, CRM follow-ups, and audited analytics built on PostgreSQL RLS.
+                Every Conversation. Smarter Decisions. Conversation intelligence, grounded sales
+                guidance, CRM follow-ups, and team analytics with built-in organization privacy.
               </p>
               <div className="mt-4 flex flex-wrap gap-3 text-xs text-slate-600">
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1">
                   <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
-                  PostgreSQL 16 RLS Enforced
+                  Organization Data Isolation
                 </span>
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1">
                   <Lock className="h-3.5 w-3.5 text-indigo-600" aria-hidden="true" />
-                  Human-Confirmed Actions
+                  Human-Approved Actions
                 </span>
               </div>
             </div>
@@ -285,7 +285,7 @@ export function PublicLayout({ children }: PublicLayoutProps) {
                 </li>
                 <li>
                   <Link to="/#security" className="hover:text-indigo-600">
-                    Security Architecture
+                    Security &amp; Privacy
                   </Link>
                 </li>
               </ul>
@@ -294,16 +294,16 @@ export function PublicLayout({ children }: PublicLayoutProps) {
 
           <div className="mt-10 flex flex-col justify-between gap-3 border-t border-slate-200 pt-6 text-xs text-slate-600 sm:flex-row sm:items-center">
             <p>
-              CONVORA AI Free Public Beta · Open-source portfolio release under the MIT License.
+              CONVORA AI Free Public Beta · Conversation Intelligence for Growing Teams.
             </p>
             <p>
-              Pre-commercial disclosures: review legal notices on{" "}
+              Please review our{" "}
               <Link to="/privacy" className="font-medium text-indigo-700 hover:underline">
-                Privacy
+                Privacy Policy
               </Link>{" "}
               and{" "}
               <Link to="/terms" className="font-medium text-indigo-700 hover:underline">
-                Terms
+                Terms of Service
               </Link>
               .
             </p>

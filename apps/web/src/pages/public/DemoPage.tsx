@@ -16,6 +16,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Badge } from "../../components/ui/Badge";
+import { usePageMetadata } from "../../lib/usePageMetadata";
 import { PublicLayout } from "./PublicLayout";
 import {
   SYNTHETIC_ASSISTANT_PRESETS,
@@ -28,6 +29,12 @@ import {
 type DemoTab = "overview" | "conversation" | "copilot" | "assistant" | "crm";
 
 export function DemoPage() {
+  usePageMetadata({
+    title: "Interactive Product Demo — CONVORA AI",
+    description:
+      "Explore CONVORA AI workflows—call transcripts, recording consent controls, Sales Copilot, grounded AI Assistant, and CRM leads—using read-only sample data.",
+  });
+
   const [activeTab, setActiveTab] = useState<DemoTab>("overview");
   const [selectedConvId, setSelectedConvId] = useState(SYNTHETIC_CONVERSATIONS[0].id);
   const [speakerFilter, setSpeakerFilter] = useState<"all" | "customer" | "staff">("all");
@@ -96,7 +103,7 @@ export function DemoPage() {
         ? {
             id: `custom-${prev.length}`,
             prompt: cleaned,
-            answer: `Simulated synthetic match: ${match.snippet}`,
+            answer: `Sample preview match: ${match.snippet}`,
             sourceTitle: match.title,
             sourceType: match.kind,
             confidence: 0.88,
@@ -106,8 +113,8 @@ export function DemoPage() {
             id: `custom-${prev.length}`,
             prompt: cleaned,
             answer:
-              "Insufficient verified evidence in the two synthetic demo documents. In your real workspace, CONVORA AI refuses ungrounded claims and drafts a human support escalation.",
-            sourceTitle: "No matching synthetic document",
+              "No verified match found in the two sample documents. In a live workspace, CONVORA AI declines ungrounded answers and prepares a draft for human review.",
+            sourceTitle: "No matching sample document",
             sourceType: "policy",
             confidence: 0.18,
             refused: true,
@@ -121,7 +128,7 @@ export function DemoPage() {
     <PublicLayout>
       <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
         <aside
-          aria-label="Read-only synthetic demo boundary"
+          aria-label="Read-only product demo notice"
           className="rounded-2xl border border-indigo-200 bg-indigo-50/90 p-4 text-sm text-indigo-950 shadow-xs"
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -129,12 +136,12 @@ export function DemoPage() {
               <Info className="mt-0.5 h-5 w-5 shrink-0 text-indigo-700" aria-hidden="true" />
               <div>
                 <p className="font-semibold">
-                  Read-Only Recruiter &amp; Evaluator Demo · 100% Synthetic Sample Data
+                  Interactive Product Demo · Read-Only Sample Data
                 </p>
                 <p className="mt-0.5 text-xs leading-relaxed text-indigo-900">
-                  No sign-in required. All metrics, calls, transcripts, and leads shown here are
-                  client-side synthetic fixtures. This route cannot view private tenant data,
-                  call backend LLM APIs, or persist changes.
+                  No sign-in required. Explore all workflows using realistic sample data for
+                  visitors, evaluators, and prospective teams. Actions here never access private
+                  workspaces or change saved records.
                 </p>
               </div>
             </div>
@@ -142,7 +149,7 @@ export function DemoPage() {
               to="/register"
               className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
             >
-              Create Real Workspace
+              Create Free Workspace
               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
             </Link>
           </div>
@@ -154,7 +161,7 @@ export function DemoPage() {
               <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
                 Interactive Product Preview
               </h1>
-              <Badge tone="brand">Synthetic Mode</Badge>
+              <Badge tone="brand">Sample Mode</Badge>
             </div>
             <p className="mt-1 text-sm text-slate-600">
               Explore CONVORA AI workflows safely across Dashboard, Conversation Intelligence,
@@ -242,7 +249,7 @@ export function DemoPage() {
                     <p className="text-xs font-semibold tracking-wider text-slate-500 uppercase">
                       {kpi.label}
                     </p>
-                    <Badge tone="muted">Synthetic</Badge>
+                    <Badge tone="muted">Sample</Badge>
                   </div>
                   <p className="mt-2 text-3xl font-bold text-slate-900">{kpi.value}</p>
                   <p className="mt-1 text-xs text-slate-600">{kpi.hint}</p>
@@ -254,9 +261,9 @@ export function DemoPage() {
               <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="text-base font-semibold text-slate-900">
-                    Synthetic Pipeline Breakdown
+                    Sample Pipeline Breakdown
                   </h2>
-                  <Badge tone="brand">Sample SQL Funnel</Badge>
+                  <Badge tone="brand">Sample Funnel</Badge>
                 </div>
                 <ul className="mt-5 space-y-3">
                   {SYNTHETIC_OVERVIEW_KPIS.leadsByStage.map((row) => (
@@ -290,9 +297,9 @@ export function DemoPage() {
               <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="text-base font-semibold text-slate-900">
-                    Weekly Call Activity (Synthetic)
+                    Weekly Call Activity (Sample)
                   </h2>
-                  <Badge tone="success">Zero Live DB Writes</Badge>
+                  <Badge tone="success">Preview Only</Badge>
                 </div>
                 <div className="mt-5 grid grid-cols-4 items-end gap-4 pt-4">
                   {SYNTHETIC_OVERVIEW_KPIS.dailyCalls.map((day) => (
@@ -550,7 +557,7 @@ export function DemoPage() {
               {leadPreviewConfirmed ? (
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
                   <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                  Simulated confirmation shown (no real CRM database record created)
+                  Sample confirmation shown (no real CRM record created)
                 </span>
               ) : (
                 <button
@@ -558,7 +565,7 @@ export function DemoPage() {
                   onClick={() => setLeadPreviewConfirmed(true)}
                   className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
                 >
-                  Simulate Lead Confirmation
+                  Preview Lead Confirmation
                 </button>
               )}
             </div>
@@ -575,13 +582,13 @@ export function DemoPage() {
             <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-base font-semibold text-slate-900">
-                  Grounded Knowledge Assistant (Simulated Synthetic Preview)
+                  Grounded Knowledge Assistant (Interactive Sample Preview)
                 </h2>
-                <Badge tone="muted">Zero Live LLM Calls</Badge>
+                <Badge tone="muted">Preview Mode</Badge>
               </div>
               <p className="mt-1 text-xs text-slate-600">
-                Try preset prompts or search terms like &ldquo;warranty&rdquo; or &ldquo;consent&rdquo;
-                against the 2 synthetic documents. Undocumented requests demonstrate safe refusal.
+                Try preset questions or search terms like &ldquo;warranty&rdquo; or &ldquo;consent&rdquo;
+                against the 2 sample documents. Unmatched requests show how the Assistant avoids guessing.
               </p>
 
               <div className="mt-3 flex flex-wrap gap-2">
@@ -599,21 +606,21 @@ export function DemoPage() {
 
               <form onSubmit={handleCustomDemoAsk} className="mt-4 flex flex-col gap-2 sm:flex-row">
                 <label htmlFor="demo-assistant-input" className="sr-only">
-                  Try a simulated knowledge question
+                  Try a sample question
                 </label>
                 <input
                   id="demo-assistant-input"
                   type="text"
                   value={assistantInput}
                   onChange={(e) => setAssistantInput(e.target.value)}
-                  placeholder="Type a synthetic test question (e.g. battery warranty or custom discount)..."
+                  placeholder="Try a sample question (e.g. battery warranty or custom discount)..."
                   className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
                 />
                 <button
                   type="submit"
                   className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
                 >
-                  Simulate Query
+                  Run Sample Query
                 </button>
               </form>
             </div>
@@ -631,7 +638,7 @@ export function DemoPage() {
                         {turn.refused ? "Refused / Escalate" : "Grounded"}
                       </Badge>
                       <Badge tone="neutral">
-                        Simulated ({Math.round(turn.confidence * 100)}%)
+                        Sample ({Math.round(turn.confidence * 100)}%)
                       </Badge>
                     </div>
                   </div>
@@ -660,7 +667,7 @@ export function DemoPage() {
             <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-base font-semibold text-slate-900">
-                  Synthetic CRM Leads Pipeline
+                  Sample CRM Leads Pipeline
                 </h2>
                 <div className="flex flex-wrap gap-1.5">
                   {["all", "new", "qualified", "proposal", "negotiation", "won"].map((stage) => (
@@ -704,9 +711,9 @@ export function DemoPage() {
             </div>
 
             <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-              <h2 className="text-base font-semibold text-slate-900">Synthetic Knowledge Base</h2>
+              <h2 className="text-base font-semibold text-slate-900">Sample Knowledge Base</h2>
               <p className="text-xs text-slate-600">
-                Only approved tenant documents &amp; catalog attributes ground AI suggestions.
+                Only approved company documents and product catalogs guide AI suggestions.
               </p>
               <div className="space-y-3 pt-1">
                 {SYNTHETIC_KB_DOCS.map((doc) => (
