@@ -4,6 +4,7 @@ export type FriendlyErrorCategory =
   | "rate_limit"
   | "quota_exceeded"
   | "timeout"
+  | "email_unavailable"
   | "provider_unavailable"
   | "network"
   | "auth"
@@ -64,6 +65,36 @@ export function formatFriendlyError(
         requestId: error.requestId,
         retryAfter: error.retryAfter,
         category: "timeout",
+      };
+    }
+
+    if (lowerType.includes("email-sandbox-restricted")) {
+      return {
+        title: error.title || "External email delivery unavailable",
+        detail:
+          error.detail ||
+          "Automated outbound emails are limited to approved sandbox addresses during Free Public Beta.",
+        guidance:
+          "No email was sent because custom domain verification is pending on Resend free sandbox mode. Existing verified accounts work normally, or you can explore the interactive Demo without signing up.",
+        requestId: error.requestId,
+        retryAfter: error.retryAfter,
+        category: "email_unavailable",
+      };
+    }
+
+    if (
+      lowerType.includes("email-delivery-failed") ||
+      lowerType.includes("email") ||
+      (error.status === 503 && combined.includes("email"))
+    ) {
+      return {
+        title: error.title || "Email delivery unavailable",
+        detail: error.detail || "Unable to dispatch the requested email right now.",
+        guidance:
+          "No email was sent. During Free Public Beta, automated email delivery uses Resend sandbox mode (approved test recipients only).",
+        requestId: error.requestId,
+        retryAfter: error.retryAfter,
+        category: "email_unavailable",
       };
     }
 

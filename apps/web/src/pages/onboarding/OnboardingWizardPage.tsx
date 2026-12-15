@@ -1005,10 +1005,15 @@ export function OnboardingWizardPage() {
             </div>
             {inviteMutation.error ? <Alert error={inviteMutation.error} /> : null}
             {inviteMutation.isSuccess ? (
-              <Alert variant="success" title="Invitation queued">
+              <Alert variant="success" title="Invitation sent">
                 {`Invited ${inviteMutation.data.email} (${inviteMutation.data.role}).`}
               </Alert>
             ) : null}
+            <p className="text-xs text-[#554c66]">
+              During Free Public Beta, invitation emails use Resend sandbox (
+              <code>onboarding@resend.dev</code>) and only reach permitted test addresses. If
+              external delivery is unavailable, no invitation is created or sent.
+            </p>
             {canInviteTeam ? (
               <div className="grid gap-3 sm:grid-cols-3 items-end">
                 <Input

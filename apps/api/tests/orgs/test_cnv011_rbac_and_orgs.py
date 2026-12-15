@@ -653,3 +653,37 @@ def test_invitation_model_and_migration_0004_offline_ddl() -> None:
     command.downgrade(cfg_down, "0004_org_invitations:0003_auth_rate_limits", sql=True)
     ddl_down = buf_down.getvalue()
     assert "DROP TABLE invitations" in ddl_down
+
+
+def test_invitation_sandbox_restriction_returns_503_without_sending(
+    auth_harness: AuthTestHarness,
+) -> None:
+    """When Resend sandbox rejects an external invitee, API returns honest 503 with no invite."""
+    from app.auth.email import EmailSandboxRestrictedError
+
+    owner_c, owner_csrf, _, _ = _register_and_login(
+        auth_harness,
+        email="sandbox-inviter@acme.example",
+        password=f"inv-sandbox-{secrets.token_hex(8)}",
+        org_name="Sandbox Invite Org",
+    )
+
+    async def _sandbox_fail_invite(**_kwargs: object) -> None:
+        raise EmailSandboxRestrictedError("HTTPS email API returned status 403 (validation_error).")
+
+    orig_invite = auth_harness.email_sink.send_invitation_email
+    auth_harness.email_sink.send_invitation_email = _sandbox_fail_invite  # type: ignore[method-assign]
+    try:
+        res = owner_c.post(
+            "/api/v1/org/invitations",
+            json={"email": "external-rep@other.example", "role": "sales"},
+            headers=_csrf_headers(owner_csrf),
+        )
+        assert res.status_code == 503
+        body = res.json()
+        assert "email-sandbox-restricted" in body["type"]
+        assert "no invitation was created or sent" in body["detail"].lower()
+        assert "403" not in body["detail"]
+        assert len(auth_harness.email_sink.invitation_outbox) == 0
+    finally:
+        auth_harness.email_sink.send_invitation_email = orig_invite  # type: ignore[method-assign]

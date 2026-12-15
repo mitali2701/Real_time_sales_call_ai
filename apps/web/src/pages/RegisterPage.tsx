@@ -8,6 +8,7 @@ import { Alert } from "../components/ui/Alert";
 import { Button } from "../components/ui/Button";
 import { Input } from "../components/ui/Input";
 import { PasswordStrengthMeter } from "../components/ui/PasswordStrengthMeter";
+import { formatFriendlyError } from "../lib/aiErrors";
 import { AuthLayout } from "./AuthLayout";
 
 const registerSchema = z
@@ -145,7 +146,31 @@ export function RegisterPage() {
         </div>
       ) : (
         <form onSubmit={(e) => void handleSubmit(onSubmit)(e)} noValidate className="space-y-4">
-          {submitError ? <Alert error={submitError} /> : null}
+          <Alert variant="info" title="Free Public Beta email notice">
+            Signup verification currently dispatches via Resend sandbox (
+            <code>onboarding@resend.dev</code>) to permitted test addresses only.{" "}
+            <Link to="/demo" className="font-semibold underline">
+              Explore the interactive Demo
+            </Link>{" "}
+            anytime with no email verification required.
+          </Alert>
+          {submitError ? (
+            <div className="space-y-2">
+              <Alert error={submitError} />
+              {formatFriendlyError(submitError).category === "email_unavailable" ? (
+                <p className="text-xs text-[#554c66]">
+                  Want to evaluate CONVORA AI right away?{" "}
+                  <Link
+                    to="/demo"
+                    className="font-semibold text-[#6d28d9] hover:text-[#5b21b6] hover:underline"
+                  >
+                    Open the no-signup Interactive Demo
+                  </Link>
+                  .
+                </p>
+              ) : null}
+            </div>
+          ) : null}
           <Input
             label="Organization name"
             autoComplete="organization"

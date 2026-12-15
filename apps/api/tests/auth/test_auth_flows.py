@@ -432,3 +432,65 @@ def test_resend_verification_delivery_outage_returns_503(
         assert r_503.status_code == 503
     finally:
         auth_harness.email_sink.send_verification_email = orig_send  # type: ignore[method-assign]
+
+
+def test_register_and_auth_emails_fail_closed_on_sandbox_restriction(
+    auth_harness: AuthTestHarness,
+) -> None:
+    """Sandbox 403 restriction returns honest 503 email-sandbox-restricted with no false commit."""
+    from app.auth.email import EmailSandboxRestrictedError
+
+    async def _sandbox_fail_verify(**_kwargs: object) -> None:
+        raise EmailSandboxRestrictedError("HTTPS email API returned status 403 (validation_error).")
+
+    orig_verify = auth_harness.email_sink.send_verification_email
+    auth_harness.email_sink.send_verification_email = _sandbox_fail_verify  # type: ignore[method-assign]
+    try:
+        r_reg = auth_harness.client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": "external@company.example",
+                "password": f"sandbox-pass-{secrets.token_hex(8)}",
+                "organization_name": "External Co",
+            },
+        )
+        assert r_reg.status_code == 503
+        reg_body = r_reg.json()
+        assert "email-sandbox-restricted" in reg_body["type"]
+        assert "403" not in reg_body["detail"]
+        assert "sandbox" in reg_body["detail"].lower()
+        assert "demo" in reg_body["detail"].lower()
+        assert auth_harness.repo.commits == 0
+    finally:
+        auth_harness.email_sink.send_verification_email = orig_verify  # type: ignore[method-assign]
+
+    # Verified account hitting password reset sandbox restriction also gets honest 503
+    passphrase = f"reset-sandbox-{secrets.token_hex(8)}"
+    ok_reg = auth_harness.client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "verified-owner@acme.example",
+            "password": passphrase,
+            "organization_name": "Sandbox Org",
+        },
+    )
+    assert ok_reg.status_code == 202
+    v_tok = _extract_verification_token(auth_harness.email_sink.outbox[-1].verification_url)
+    verify_res = auth_harness.client.get("/api/v1/auth/verify", params={"token": v_tok})
+    assert verify_res.status_code == 204
+
+    async def _sandbox_fail_reset(**_kwargs: object) -> None:
+        raise EmailSandboxRestrictedError("HTTPS email API returned status 403 (validation_error).")
+
+    orig_reset = auth_harness.email_sink.send_password_reset_email
+    auth_harness.email_sink.send_password_reset_email = _sandbox_fail_reset  # type: ignore[method-assign]
+    try:
+        r_reset = auth_harness.client.post(
+            "/api/v1/auth/password-reset/request",
+            json={"email": "verified-owner@acme.example"},
+        )
+        assert r_reset.status_code == 503
+        assert "email-sandbox-restricted" in r_reset.json()["type"]
+        assert "403" not in r_reset.json()["detail"]
+    finally:
+        auth_harness.email_sink.send_password_reset_email = orig_reset  # type: ignore[method-assign]

@@ -16,6 +16,7 @@ from argon2 import Type
 from app.auth.email import (
     ConsoleEmailSink,
     EmailDeliveryError,
+    EmailSandboxRestrictedError,
     HttpsEmailSender,
     build_email_sender,
 )
@@ -212,6 +213,46 @@ async def test_https_email_sender_logs_sanitized_status_without_secrets_or_pii(
     assert "error_name=validation_error" in joined_logs
     assert provider_token not in joined_logs
     assert secret_link_token not in joined_logs
+    assert recipient not in joined_logs
+
+
+@pytest.mark.anyio
+async def test_https_email_sender_raises_sandbox_error_without_owner_email_leak(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Resend 403 sandbox rejection raises EmailSandboxRestrictedError and redacts owner PII."""
+    owner_email = "private-resend-owner@example.net"
+    recipient = "external-visitor@example.com"
+    sender = HttpsEmailSender(
+        api_url="https://api.resend.com/emails",
+        api_key=secrets.token_hex(16),
+        from_address="onboarding@resend.dev",
+        transport=httpx.MockTransport(
+            lambda _req: httpx.Response(
+                403,
+                json={
+                    "statusCode": 403,
+                    "name": "validation_error",
+                    "message": (
+                        f"You can only send testing emails to your own email address "
+                        f"({owner_email})."
+                    ),
+                },
+            )
+        ),
+    )
+
+    with caplog.at_level("WARNING", logger="convora.auth.email"):
+        with pytest.raises(EmailSandboxRestrictedError) as exc_info:
+            await sender.send_verification_email(
+                to_email=recipient,
+                verification_url="https://convora-ai-web.pages.dev/verify-email?token=tok",
+                expires_at=datetime.now(UTC) + timedelta(hours=24),
+            )
+
+    joined_logs = "\n".join(rec.getMessage() for rec in caplog.records)
+    assert owner_email not in str(exc_info.value)
+    assert owner_email not in joined_logs
     assert recipient not in joined_logs
 
 

@@ -49,6 +49,7 @@ export function TeamSettingsPage() {
   const assignableRoles = isOwner ? OWNER_ASSIGNABLE_ROLES : ADMIN_ASSIGNABLE_ROLES;
 
   const [actionError, setActionError] = useState<unknown>(null);
+  const [inviteSuccessMessage, setInviteSuccessMessage] = useState<string | null>(null);
 
   const {
     register,
@@ -74,12 +75,18 @@ export function TeamSettingsPage() {
 
   const inviteMutation = useMutation({
     mutationFn: createOrgInvitation,
-    onSuccess: async () => {
+    onSuccess: async (invitation) => {
       reset({ email: "", role: "sales" });
       setActionError(null);
+      setInviteSuccessMessage(
+        `Invitation email sent to ${invitation.email} (${invitation.role}).`,
+      );
       await queryClient.invalidateQueries({ queryKey: ["org", orgId, "invitations"] });
     },
-    onError: (err) => setActionError(err),
+    onError: (err) => {
+      setInviteSuccessMessage(null);
+      setActionError(err);
+    },
   });
 
   const updateMemberMutation = useMutation({
@@ -110,6 +117,8 @@ export function TeamSettingsPage() {
   });
 
   function onInviteSubmit(values: InviteFormValues) {
+    setActionError(null);
+    setInviteSuccessMessage(null);
     inviteMutation.mutate({ email: values.email, role: values.role });
   }
 
@@ -143,6 +152,19 @@ export function TeamSettingsPage() {
       {canWriteUsers ? (
         <section className="rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs">
           <h2 className="text-base font-bold text-[#1c1726]">Invite a team member</h2>
+          <div className="mt-3 space-y-3">
+            <Alert variant="info" title="Free Beta invitation email scope">
+              Team invitations currently send through Resend sandbox (
+              <code>onboarding@resend.dev</code>) and only deliver to permitted test recipients until
+              a custom email domain is verified. If delivery fails, no invitation is created or
+              sent.
+            </Alert>
+            {inviteSuccessMessage ? (
+              <Alert variant="success" title="Invitation sent">
+                {inviteSuccessMessage}
+              </Alert>
+            ) : null}
+          </div>
           <form
             onSubmit={(e) => void handleSubmit(onInviteSubmit)(e)}
             noValidate
