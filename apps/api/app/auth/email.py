@@ -27,6 +27,10 @@ class EmailDeliveryError(Exception):
     """Raised when transactional email configuration or HTTPS delivery fails."""
 
 
+class EmailSandboxRestrictedError(EmailDeliveryError):
+    """Raised when the email provider's sandbox configuration rejects external recipients."""
+
+
 @dataclass(frozen=True, slots=True)
 class OutboundVerificationEmail:
     """In-transit verification message payload delivered to the configured email transport."""
@@ -314,9 +318,13 @@ class HttpsEmailSender:
                     response.status_code,
                     error_name,
                 )
-                raise EmailDeliveryError(
-                    f"HTTPS email API returned status {response.status_code} ({error_name})."
-                )
+                msg = f"HTTPS email API returned status {response.status_code} ({error_name})."
+                if response.status_code == 403 and (
+                    error_name == "validation_error"
+                    or self._from_address.lower().endswith("@resend.dev")
+                ):
+                    raise EmailSandboxRestrictedError(msg)
+                raise EmailDeliveryError(msg)
         except httpx.HTTPError as exc:
             logger.warning("HTTPS email API transport error (%s).", type(exc).__name__)
             raise EmailDeliveryError("HTTPS email API request failed.") from exc

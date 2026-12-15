@@ -49,11 +49,15 @@ export function ForgotPasswordPage() {
       }
     >
       {sentMessage ? (
-        <Alert variant="success" title="Reset instructions sent">
+        <Alert variant="success" title="Reset instructions requested">
           {sentMessage}
         </Alert>
       ) : (
         <form onSubmit={(e) => void handleSubmit(onSubmit)(e)} noValidate className="space-y-4">
+          <p className="text-xs text-[#554c66]">
+            During Free Public Beta, password reset emails use Resend sandbox delivery and reach
+            permitted test addresses only.
+          </p>
           {submitError ? <Alert error={submitError} /> : null}
           <Input
             label="Work email"

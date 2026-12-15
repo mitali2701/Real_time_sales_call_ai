@@ -23,6 +23,7 @@ import { AuditLogsPage } from "./pages/AuditLogsPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { LoginPage } from "./pages/LoginPage";
 import { RegisterPage } from "./pages/RegisterPage";
+import { TeamSettingsPage } from "./pages/TeamSettingsPage";
 
 function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
@@ -576,5 +577,124 @@ describe("SaaS UI/UX Upgrade, Resilience & Disclosures", () => {
       </QueryClientProvider>,
     );
     expect(screen.getByRole("heading", { name: /Create your organization/i })).toBeInTheDocument();
+  });
+
+  it("formats email sandbox errors honestly and never shows success when signup or invite fails", async () => {
+    const user = userEvent.setup({ delay: null });
+
+    const sandboxInfo = formatFriendlyError(
+      new ApiError({
+        type: "https://convora.invalid/problems/email-sandbox-restricted",
+        title: "External email delivery unavailable",
+        status: 503,
+        detail:
+          "Automated verification emails are limited to approved sandbox addresses during Free Public Beta.",
+        request_id: "req-email-sandbox",
+      }),
+    );
+    expect(sandboxInfo.category).toBe("email_unavailable");
+    expect(sandboxInfo.guidance).toMatch(/Resend free sandbox mode/i);
+    expect(sandboxInfo.guidance).not.toMatch(/upstream AI/i);
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.endsWith("/api/v1/auth/register") && method === "POST") {
+        return jsonResponse(
+          {
+            type: "https://convora.invalid/problems/email-sandbox-restricted",
+            title: "External email delivery unavailable",
+            status: 503,
+            detail:
+              "Automated verification emails are limited to approved sandbox addresses during Free Public Beta. No account was created; explore the public interactive demo instead.",
+            request_id: "req-reg-503",
+          },
+          503,
+        );
+      }
+      if (url.endsWith("/api/v1/org/members")) {
+        return jsonResponse([
+          {
+            id: "mem-1",
+            user_id: "u-1",
+            email: "owner@convora.ai",
+            role: "owner",
+            status: "active",
+            created_at: "2026-01-01T00:00:00Z",
+          },
+        ]);
+      }
+      if (url.endsWith("/api/v1/org/invitations") && method === "GET") {
+        return jsonResponse([]);
+      }
+      if (url.endsWith("/api/v1/org/invitations") && method === "POST") {
+        return jsonResponse(
+          {
+            type: "https://convora.invalid/problems/email-sandbox-restricted",
+            title: "External invitation delivery unavailable",
+            status: 503,
+            detail:
+              "Team invitation emails are limited to approved sandbox recipients during Free Public Beta because a custom email domain is not verified yet. No invitation was created or sent.",
+            request_id: "req-inv-503",
+          },
+          503,
+        );
+      }
+      return jsonResponse({}, 404);
+    });
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { unmount } = render(
+      <QueryClientProvider client={qc}>
+        <AuthContext.Provider value={{ ...makeAuth(), isAuthenticated: false, user: null }}>
+          <MemoryRouter>
+            <RegisterPage />
+          </MemoryRouter>
+        </AuthContext.Provider>
+      </QueryClientProvider>,
+    );
+
+    expect(screen.getByText(/Free Public Beta email notice/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Explore the interactive Demo/i })).toHaveAttribute(
+      "href",
+      "/demo",
+    );
+
+    await user.type(screen.getByLabelText("Organization name"), "Beta Prospect Org");
+    await user.type(screen.getByLabelText("Work email"), "prospect@external.example");
+    await user.type(screen.getByLabelText("Password"), "VeryStrongPassword!2026");
+    await user.type(screen.getByLabelText("Confirm password"), "VeryStrongPassword!2026");
+    await user.click(screen.getByRole("button", { name: /Create workspace/i }));
+
+    const regAlert = await screen.findByRole("alert");
+    expect(regAlert).toHaveTextContent(/External email delivery unavailable/i);
+    expect(regAlert).toHaveTextContent(/Request ID: req-reg-503/i);
+    expect(screen.queryByText(/Verify your email/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Open the no-signup Interactive Demo/i })).toHaveAttribute(
+      "href",
+      "/demo",
+    );
+    unmount();
+
+    const qcTeam = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qcTeam}>
+        <AuthContext.Provider value={makeAuth("owner")}>
+          <MemoryRouter>
+            <TeamSettingsPage />
+          </MemoryRouter>
+        </AuthContext.Provider>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText(/Free Beta invitation email scope/i)).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Teammate email"), "teammate@external.example");
+    await user.click(screen.getByRole("button", { name: /Send invite/i }));
+
+    const invAlert = await screen.findByRole("alert");
+    expect(invAlert).toHaveTextContent(/External invitation delivery unavailable/i);
+    expect(invAlert).toHaveTextContent(/No invitation was created or sent/i);
+    expect(invAlert).toHaveTextContent(/Request ID: req-inv-503/i);
+    expect(screen.queryByText(/Invitation email sent to/i)).not.toBeInTheDocument();
   });
 });

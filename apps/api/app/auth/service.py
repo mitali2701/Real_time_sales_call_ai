@@ -10,7 +10,7 @@ from urllib.parse import quote
 
 from sqlalchemy.exc import IntegrityError
 
-from app.auth.email import EmailDeliveryError, EmailSender
+from app.auth.email import EmailDeliveryError, EmailSandboxRestrictedError, EmailSender
 from app.auth.repository import AuditEventInput, AuthRepository, SessionRecord, UserRecord
 from app.auth.security import (
     PasswordService,
@@ -166,6 +166,17 @@ class AuthService:
                 verification_url=verification_url,
                 expires_at=expires_at,
             )
+        except EmailSandboxRestrictedError as exc:
+            raise ProblemError(
+                status=503,
+                title="External email delivery unavailable",
+                detail=(
+                    "Automated verification emails are limited to approved sandbox addresses "
+                    "during Free Public Beta. No account was created; explore the public "
+                    "interactive demo instead."
+                ),
+                problem_type="email-sandbox-restricted",
+            ) from exc
         except EmailDeliveryError as exc:
             raise ProblemError(
                 status=503,
@@ -245,6 +256,16 @@ class AuthService:
                 verification_url=verification_url,
                 expires_at=expires_at,
             )
+        except EmailSandboxRestrictedError as exc:
+            raise ProblemError(
+                status=503,
+                title="External email delivery unavailable",
+                detail=(
+                    "Automated verification emails are limited to approved sandbox addresses "
+                    "during Free Public Beta."
+                ),
+                problem_type="email-sandbox-restricted",
+            ) from exc
         except EmailDeliveryError as exc:
             raise ProblemError(
                 status=503,
@@ -602,6 +623,16 @@ class AuthService:
                 reset_url=reset_url,
                 expires_at=expires_at,
             )
+        except EmailSandboxRestrictedError as exc:
+            raise ProblemError(
+                status=503,
+                title="External email delivery unavailable",
+                detail=(
+                    "Automated password reset emails are limited to approved sandbox addresses "
+                    "during Free Public Beta."
+                ),
+                problem_type="email-sandbox-restricted",
+            ) from exc
         except EmailDeliveryError as exc:
             raise ProblemError(
                 status=503,

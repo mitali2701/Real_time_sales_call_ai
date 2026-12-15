@@ -155,3 +155,4 @@ streamlit run legacy/streamlit_prototype/app.py
 | `ValueError: A non-placeholder SECRET_KEY ... is required` | Never use `replace-with...` or `local-dev-only...` values when `APP_ENV` is not `local` or `test`. |
 | `/ready` returns `200` with `model_adapter: deterministic_fallback` | Ollama is not reachable on `OLLAMA_BASE_URL`; deterministic rule-based AI fallback is intentionally active. |
 | Email verification link not arriving locally | With `EMAIL_TRANSPORT=console`, check backend stdout or the configured `EMAIL_CONSOLE_OUTBOX_PATH` JSONL file. |
+| External signup/invite returns `503` in deployed Free Beta | Hosted staging/production runs Resend sandbox (`onboarding@resend.dev`) at $0 without a custom verified domain, so external recipients are rejected before DB commit (`email-sandbox-restricted`). Use an owner-verified test email or explore `/demo` without signup. |

@@ -65,9 +65,17 @@ Both `.github/workflows/deploy-staging.yml` and `.github/workflows/zap-baseline.
 
 ---
 
-## Resend Production Email Domain Setup
+## Resend Email Modes (Zero-Cost Sandbox vs. Custom Domain)
 
-By default, Resend's sandbox sender (`EMAIL_FROM=onboarding@resend.dev`) only permits delivery to the Resend account owner's verified email address and returns HTTP `403` for all other recipients. To enable registration verification, password reset, and teammate invitations for general users:
+### Free-Tier Sandbox Behavior (Current Default — Zero Cost)
+
+- By default, Resend's sandbox sender (`EMAIL_FROM=onboarding@resend.dev`) requires **$0** and no custom domain or DNS setup, but only permits delivery to the Resend account owner's verified email address and returns HTTP `403` for all other recipients.
+- When Resend rejects an external recipient (`403 validation_error` or sandbox rejection), `HttpsEmailSender` (`apps/api/app/auth/email.py`) raises `EmailSandboxRestrictedError` without logging PII, tokens, or owner emails. Auth registration/verification/reset (`apps/api/app/auth/service.py`) and team invitations (`apps/api/app/orgs/service.py`) fail closed with HTTP `503` (`problem_type="email-sandbox-restricted"`) **before committing** database changes and never render a false email-sent confirmation in the web UI.
+- Public evaluators and visitors can explore the interactive product preview at `/demo` (`apps/web/src/pages/public/DemoPage.tsx`) with realistic synthetic data and **zero signup, login, or external email verification** required, while all authenticated routes (`/dashboard`, workspace data, and tenant RLS boundaries) remain strictly enforced.
+
+### Optional Custom Domain Setup (When Ready for External Users)
+
+To enable registration verification, password reset, and teammate invitations for arbitrary external email addresses:
 
 1. **Add a custom domain in Resend Dashboard** (Domains -> Add Domain, e.g. `mail.yourdomain.com` or `yourdomain.com`).
 2. **Publish the exact DNS records issued by Resend** at your DNS provider (Resend generates domain-specific **SPF/MX**, **DKIM (`TXT`)**, and optional **DMARC (`TXT`)** records — never invent or hardcode record values).

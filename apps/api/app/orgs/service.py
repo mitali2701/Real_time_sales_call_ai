@@ -7,7 +7,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from urllib.parse import quote
 
-from app.auth.email import EmailDeliveryError, EmailSender
+from app.auth.email import EmailDeliveryError, EmailSandboxRestrictedError, EmailSender
 from app.auth.repository import AuditEventInput, AuthRepository, SessionRecord
 from app.auth.security import (
     PasswordService,
@@ -597,6 +597,17 @@ class OrgService:
                 invitation_url=invite_url,
                 expires_at=expires_at,
             )
+        except EmailSandboxRestrictedError as exc:
+            raise ProblemError(
+                status=503,
+                title="External invitation delivery unavailable",
+                detail=(
+                    "Team invitation emails are limited to approved sandbox recipients during "
+                    "Free Public Beta because a custom email domain is not verified yet. No "
+                    "invitation was created or sent."
+                ),
+                problem_type="email-sandbox-restricted",
+            ) from exc
         except EmailDeliveryError as exc:
             raise ProblemError(
                 status=503,
