@@ -576,6 +576,21 @@ def policy_for(name: str, settings: Settings) -> RateLimitPolicy:
             limit=settings.rate_limit_ai_limit,
             window_seconds=settings.rate_limit_ai_window_seconds,
         ),
+        "auth_oauth_start": RateLimitPolicy(
+            name="auth_oauth_start",
+            limit=settings.rate_limit_oauth_limit,
+            window_seconds=settings.rate_limit_oauth_window_seconds,
+        ),
+        "auth_oauth_callback": RateLimitPolicy(
+            name="auth_oauth_callback",
+            limit=settings.rate_limit_oauth_limit,
+            window_seconds=settings.rate_limit_oauth_window_seconds,
+        ),
+        "org_create": RateLimitPolicy(
+            name="org_create",
+            limit=settings.rate_limit_org_create_limit,
+            window_seconds=settings.rate_limit_org_create_window_seconds,
+        ),
     }
     if name not in policies:
         raise ValueError(f"Unknown rate-limit policy '{name}'.")

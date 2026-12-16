@@ -1,6 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Users } from "lucide-react";
+import { Check, Copy, Link2, Mail, Users } from "lucide-react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -51,6 +51,9 @@ export function TeamSettingsPage() {
 
   const [actionError, setActionError] = useState<unknown>(null);
   const [inviteSuccessMessage, setInviteSuccessMessage] = useState<string | null>(null);
+  const [deliveryMode, setDeliveryMode] = useState<"email" | "link">("email");
+  const [generatedInviteUrl, setGeneratedInviteUrl] = useState<string | null>(null);
+  const [copiedInviteUrl, setCopiedInviteUrl] = useState(false);
   const [confirmRemoveMember, setConfirmRemoveMember] = useState<{
     id: string;
     email: string;
@@ -87,13 +90,23 @@ export function TeamSettingsPage() {
     onSuccess: async (invitation) => {
       reset({ email: "", role: "sales" });
       setActionError(null);
-      setInviteSuccessMessage(
-        `Invitation email sent to ${invitation.email} (${invitation.role}).`,
-      );
+      setCopiedInviteUrl(false);
+      if (invitation.invite_url) {
+        setGeneratedInviteUrl(invitation.invite_url);
+        setInviteSuccessMessage(
+          `Single-use invite link generated for ${invitation.email} (${invitation.role}). Copy it now — it will not be shown again.`,
+        );
+      } else {
+        setGeneratedInviteUrl(null);
+        setInviteSuccessMessage(
+          `Invitation email sent to ${invitation.email} (${invitation.role}).`,
+        );
+      }
       await queryClient.invalidateQueries({ queryKey: ["org", orgId, "invitations"] });
     },
     onError: (err) => {
       setInviteSuccessMessage(null);
+      setGeneratedInviteUrl(null);
       setActionError(err);
     },
   });
@@ -128,7 +141,23 @@ export function TeamSettingsPage() {
   function onInviteSubmit(values: InviteFormValues) {
     setActionError(null);
     setInviteSuccessMessage(null);
-    inviteMutation.mutate({ email: values.email, role: values.role });
+    setGeneratedInviteUrl(null);
+    setCopiedInviteUrl(false);
+    inviteMutation.mutate({
+      email: values.email,
+      role: values.role,
+      delivery_mode: deliveryMode,
+    });
+  }
+
+  async function handleCopyInviteUrl() {
+    if (!generatedInviteUrl) return;
+    try {
+      await navigator.clipboard.writeText(generatedInviteUrl);
+      setCopiedInviteUrl(true);
+    } catch {
+      setCopiedInviteUrl(false);
+    }
   }
 
   if (membersQuery.isLoading || (canWriteUsers && invitationsQuery.isLoading)) {
@@ -160,17 +189,91 @@ export function TeamSettingsPage() {
 
       {canWriteUsers ? (
         <section className="rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs">
-          <h2 className="text-base font-bold text-[#1c1726]">Invite a team member</h2>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-base font-bold text-[#1c1726]">Invite a team member</h2>
+            <div
+              className="inline-flex rounded-xl border border-[#e5ded1] bg-[#faf8f5] p-1"
+              role="group"
+              aria-label="Invitation delivery method"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setDeliveryMode("email");
+                  setGeneratedInviteUrl(null);
+                }}
+                aria-pressed={deliveryMode === "email"}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  deliveryMode === "email"
+                    ? "bg-[#221933] text-white shadow-2xs"
+                    : "text-[#554c66] hover:text-[#1c1726]"
+                }`}
+              >
+                <Mail className="h-3.5 w-3.5" aria-hidden="true" /> Email invite
+              </button>
+              <button
+                type="button"
+                onClick={() => setDeliveryMode("link")}
+                aria-pressed={deliveryMode === "link"}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  deliveryMode === "link"
+                    ? "bg-[#6d28d9] text-white shadow-2xs"
+                    : "text-[#554c66] hover:text-[#1c1726]"
+                }`}
+              >
+                <Link2 className="h-3.5 w-3.5" aria-hidden="true" /> Shareable invite link
+              </button>
+            </div>
+          </div>
           <div className="mt-3 space-y-3">
-            <Alert variant="info" title="Free Beta invitation email scope">
-              Team invitations currently send through Resend sandbox (
-              <code>onboarding@resend.dev</code>) and only deliver to permitted test recipients until
-              a custom email domain is verified. If delivery fails, no invitation is created or
-              sent.
-            </Alert>
+            {deliveryMode === "link" ? (
+              <Alert variant="warning" title="Share invitation links securely">
+                One-time link tokens are shown once after creation, expire automatically, and bind
+                strictly to this organization and selected role. Share only over an encrypted channel
+                — recipients can accept using their verified GitHub identity or account password.
+              </Alert>
+            ) : (
+              <Alert variant="info" title="Free Beta invitation email scope">
+                Email invites dispatch through Resend sandbox (<code>onboarding@resend.dev</code>)
+                to permitted test recipients only. Switch to{" "}
+                <strong>Shareable invite link</strong> for any teammate outside the email sandbox.
+              </Alert>
+            )}
             {inviteSuccessMessage ? (
-              <Alert variant="success" title="Invitation sent">
-                {inviteSuccessMessage}
+              <Alert
+                variant="success"
+                title={generatedInviteUrl ? "One-time invite link ready" : "Invitation sent"}
+              >
+                <div className="space-y-2">
+                  <p>{inviteSuccessMessage}</p>
+                  {generatedInviteUrl ? (
+                    <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#b4ebd9] bg-[#fffdf9] p-2.5">
+                      <input
+                        type="text"
+                        readOnly
+                        aria-label="Generated one-time invitation URL"
+                        value={generatedInviteUrl}
+                        className="min-w-0 flex-1 bg-transparent font-mono text-xs text-[#1c1726] focus:outline-none"
+                      />
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        className="px-2.5 py-1.5 text-xs"
+                        onClick={() => void handleCopyInviteUrl()}
+                      >
+                        {copiedInviteUrl ? (
+                          <>
+                            <Check className="h-3.5 w-3.5 text-[#0f766e]" aria-hidden="true" /> Copied
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3.5 w-3.5" aria-hidden="true" /> Copy link
+                          </>
+                        )}
+                      </Button>
+                    </div>
+                  ) : null}
+                </div>
               </Alert>
             ) : null}
           </div>
@@ -205,7 +308,7 @@ export function TeamSettingsPage() {
             </div>
             <div className="sm:pt-6">
               <Button type="submit" isLoading={inviteMutation.isPending}>
-                Send invite
+                {deliveryMode === "link" ? "Generate invite link" : "Send invite"}
               </Button>
             </div>
           </form>

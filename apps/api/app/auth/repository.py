@@ -15,6 +15,7 @@ from app.core.models import (
     AuditLog,
     EmailToken,
     MfaCredential,
+    OAuthIdentity,
     Organization,
     OrganizationMembership,
     Role,
@@ -32,6 +33,20 @@ class UserRecord:
     password_hash: str
     email_verified_at: datetime | None
     is_platform_admin: bool
+
+
+@dataclass(frozen=True, slots=True)
+class OAuthIdentityRecord:
+    """Internal projection of a linked external OAuth identity."""
+
+    id: uuid.UUID
+    user_id: uuid.UUID
+    provider: str
+    provider_user_id: str
+    provider_login: str
+    verified_email: str
+    created_at: datetime
+    updated_at: datetime
 
 
 @dataclass(frozen=True, slots=True)
@@ -170,8 +185,56 @@ class AuthRepository(Protocol):
     async def record_audit_event(self, event: AuditEventInput) -> None:
         """Write an append-only audit event cleanly inside RLS or global audit helper."""
 
+    async def get_oauth_identity(
+        self,
+        *,
+        provider: str,
+        provider_user_id: str,
+    ) -> OAuthIdentityRecord | None:
+        """Fetch an OAuth identity link by (provider, provider_user_id)."""
+
+    async def list_user_oauth_identities(self, user_id: uuid.UUID) -> list[OAuthIdentityRecord]:
+        """List linked external OAuth identities belonging to user_id."""
+
+    async def create_verified_oauth_user(
+        self,
+        *,
+        email: str,
+        password_hash: str,
+        provider: str,
+        provider_user_id: str,
+        provider_login: str,
+        now: datetime,
+    ) -> UserRecord:
+        """Create a verified user + linked OAuthIdentity row atomically (no password login)."""
+
+    async def upsert_oauth_identity(
+        self,
+        *,
+        user_id: uuid.UUID,
+        provider: str,
+        provider_user_id: str,
+        provider_login: str,
+        verified_email: str,
+        now: datetime,
+    ) -> OAuthIdentityRecord:
+        """Create or update an explicit OAuth link for user_id without silent takeover."""
+
     async def commit(self) -> None:
         """Commit the current unit of work."""
+
+
+def _to_oauth_identity_record(row: OAuthIdentity) -> OAuthIdentityRecord:
+    return OAuthIdentityRecord(
+        id=row.id,
+        user_id=row.user_id,
+        provider=row.provider,
+        provider_user_id=row.provider_user_id,
+        provider_login=row.provider_login,
+        verified_email=row.verified_email,
+        created_at=row.created_at,
+        updated_at=row.updated_at,
+    )
 
 
 def _to_user_record(row: User) -> UserRecord:
@@ -519,6 +582,106 @@ class SqlAuthRepository:
         from app.core.audit import SqlAuditRepository
 
         await SqlAuditRepository(self._session).append_event(event)
+
+    async def get_oauth_identity(
+        self,
+        *,
+        provider: str,
+        provider_user_id: str,
+    ) -> OAuthIdentityRecord | None:
+        """Fetch OAuth identity by (provider, provider_user_id)."""
+        row = (
+            await self._session.execute(
+                select(OAuthIdentity).where(
+                    OAuthIdentity.provider == provider,
+                    OAuthIdentity.provider_user_id == provider_user_id,
+                )
+            )
+        ).scalar_one_or_none()
+        return _to_oauth_identity_record(row) if row is not None else None
+
+    async def list_user_oauth_identities(self, user_id: uuid.UUID) -> list[OAuthIdentityRecord]:
+        """List linked external OAuth identities for user_id."""
+        rows = (
+            await self._session.execute(
+                select(OAuthIdentity)
+                .where(OAuthIdentity.user_id == user_id)
+                .order_by(OAuthIdentity.created_at.asc())
+            )
+        ).scalars().all()
+        return [_to_oauth_identity_record(r) for r in rows]
+
+    async def create_verified_oauth_user(
+        self,
+        *,
+        email: str,
+        password_hash: str,
+        provider: str,
+        provider_user_id: str,
+        provider_login: str,
+        now: datetime,
+    ) -> UserRecord:
+        """Atomically create a verified user and linked OAuthIdentity row."""
+        user = User(
+            email=email,
+            password_hash=password_hash,
+            email_verified_at=now,
+            created_at=now,
+            updated_at=now,
+        )
+        self._session.add(user)
+        await self._session.flush()
+        identity = OAuthIdentity(
+            user_id=user.id,
+            provider=provider,
+            provider_user_id=provider_user_id,
+            provider_login=provider_login[:128],
+            verified_email=email,
+            created_at=now,
+            updated_at=now,
+        )
+        self._session.add(identity)
+        await self._session.flush()
+        return _to_user_record(user)
+
+    async def upsert_oauth_identity(
+        self,
+        *,
+        user_id: uuid.UUID,
+        provider: str,
+        provider_user_id: str,
+        provider_login: str,
+        verified_email: str,
+        now: datetime,
+    ) -> OAuthIdentityRecord:
+        """Create or refresh explicit OAuth link for user_id."""
+        existing = (
+            await self._session.execute(
+                select(OAuthIdentity).where(
+                    OAuthIdentity.user_id == user_id,
+                    OAuthIdentity.provider == provider,
+                )
+            )
+        ).scalar_one_or_none()
+        if existing is None:
+            row = OAuthIdentity(
+                user_id=user_id,
+                provider=provider,
+                provider_user_id=provider_user_id,
+                provider_login=provider_login[:128],
+                verified_email=verified_email,
+                created_at=now,
+                updated_at=now,
+            )
+            self._session.add(row)
+            await self._session.flush()
+            return _to_oauth_identity_record(row)
+        existing.provider_user_id = provider_user_id
+        existing.provider_login = provider_login[:128]
+        existing.verified_email = verified_email
+        existing.updated_at = now
+        await self._session.flush()
+        return _to_oauth_identity_record(existing)
 
     async def commit(self) -> None:
         """Commit the current transaction."""

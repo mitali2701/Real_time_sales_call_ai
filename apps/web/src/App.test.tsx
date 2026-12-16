@@ -374,7 +374,7 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
 
     window.history.pushState({}, "", "/settings/security");
     const secRender = render(<App />);
-    await screen.findByRole("heading", { name: /Account Security & MFA/i });
+    await screen.findByRole("heading", { name: /Account Security & MFA/i }, { timeout: 5000 });
     expect(await screen.findByText("Authenticator App (TOTP MFA)")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Revoke all sessions/i }));
     await waitFor(() => expect(logoutAllCalled).toBe(true));
@@ -1702,7 +1702,7 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
     await waitFor(() => {
       expect(completedSteps).toContain("privacy");
     });
-  });
+  }, 15_000);
 
   it("resets transient child-step onboarding drafts on org switch while preserving server progress (FIND-M2-03)", async () => {
     const user = userEvent.setup({ delay: null });

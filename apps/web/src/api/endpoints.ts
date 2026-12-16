@@ -33,6 +33,7 @@ import type {
   KnowledgeSearchOut,
   KnowledgeUploadOut,
   AudioUploadOut,
+  AuthProvidersOut,
   ConsentDecisionIn,
   ConsentOut,
   ConsentStateOut,
@@ -48,6 +49,7 @@ import type {
   CrmLead,
   CrmTag,
   MeExportOut,
+  MeOAuthOut,
   NotificationOut,
   PasswordChangeIn,
   PrivacyDeleteOut,
@@ -157,6 +159,29 @@ export async function fetchCurrentUser(): Promise<MeOut> {
   const me = await apiRequest<MeOut>("/me", { method: "GET" });
   setCsrfToken(me.csrf_token);
   return me;
+}
+
+export async function getAuthProviders(): Promise<AuthProvidersOut> {
+  return apiRequest<AuthProvidersOut>("/auth/providers", { method: "GET" });
+}
+
+export async function getMyOAuthLinks(): Promise<MeOAuthOut> {
+  return apiRequest<MeOAuthOut>("/me/oauth", { method: "GET" });
+}
+
+export function buildGitHubOAuthStartUrl(options?: {
+  next?: string;
+  mode?: "login" | "link";
+}): string {
+  const params = new URLSearchParams();
+  if (options?.next) {
+    params.set("next", options.next);
+  }
+  if (options?.mode) {
+    params.set("mode", options.mode);
+  }
+  const qs = params.toString();
+  return qs ? `/api/v1/auth/github/start?${qs}` : "/api/v1/auth/github/start";
 }
 
 export async function switchActiveOrg(orgId: string): Promise<SessionOut> {

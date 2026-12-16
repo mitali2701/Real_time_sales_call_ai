@@ -191,6 +191,35 @@ export function DashboardPage() {
         <Alert error={orgsQuery.error} onRetry={() => void orgsQuery.refetch()} />
       ) : null}
 
+      {!activeOrg && !orgsQuery.isLoading ? (
+        <section className="rounded-2xl border border-[#d9c7ff] bg-[#fffdf9] p-6 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="max-w-2xl">
+              <h2 className="text-lg font-bold text-[#1c1726]">Create your organization workspace</h2>
+              <p className="mt-1 text-sm leading-relaxed text-[#554c66]">
+                Your account identity is verified, and you do not belong to an organization yet.
+                Create your workspace (free beta quota: up to 3 owned organizations) or explore the
+                read-only interactive demo first.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Link
+                to="/orgs/new"
+                className="inline-flex items-center gap-2 rounded-xl bg-[#6d28d9] px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-[#5b21b6]"
+              >
+                Create Organization <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </Link>
+              <Link
+                to="/demo"
+                className="inline-flex items-center gap-2 rounded-xl border border-[#d4cab9] bg-[#faf8f5] px-4 py-2.5 text-sm font-semibold text-[#1c1726] transition hover:bg-[#f3efe8]"
+              >
+                Explore Demo
+              </Link>
+            </div>
+          </div>
+        </section>
+      ) : null}
+
       {canViewAnalytics ? <OverviewPage /> : null}
     </div>
   );

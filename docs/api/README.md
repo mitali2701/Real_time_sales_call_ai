@@ -23,7 +23,11 @@ Interactive OpenAPI schema documentation for implemented endpoints is served at 
 | `POST` | `/api/v1/auth/password-reset/confirm` (`/api/v1/auth/reset-password`) | Public + `auth_reset_confirm_ip` & `auth_reset_confirm_token` | `204` | Atomically consumes token, sets Argon2id hash, revokes **all** user sessions, clears cookie (`B-06`). |
 | `POST` | `/api/v1/auth/logout` | Cookie session + CSRF/Origin | `204` | Immediately revokes current session (`B-05`) and clears cookie. |
 | `POST` | `/api/v1/auth/logout-all` | Cookie session + CSRF/Origin | `204` | Revokes all active sessions for caller's `user_id` (`auth.logout_all`) and clears cookie. |
+| `GET` | `/api/v1/auth/providers` | Public | `200 AuthProvidersOut` | Non-secret auth capabilities (`github_oauth_enabled`, `max_orgs_per_user`, `invite_links_enabled`). |
+| `GET` | `/api/v1/auth/github/start` | Public (or Cookie session for `mode=link`) + `auth_oauth_start` limit | `302` | Starts GitHub OAuth 2.0 + PKCE `S256` flow with AES-GCM encrypted `HttpOnly` state cookie. |
+| `GET` | `/api/v1/auth/github/callback` | Public + `auth_oauth_callback` limit | `302` | Verifies state/PKCE, GitHub primary verified email, prevents silent password-account takeover, enforces MFA, sets session cookie. |
 | `GET` | `/api/v1/me` | Cookie session | `200 MeOut` | Returns user, active org, role, CSRF token (`B-07`). |
+| `GET` | `/api/v1/me/oauth` | Cookie session | `200 MeOAuthOut` | Lists linked external OAuth identities and `has_password` flag without exposing OAuth tokens. |
 | `POST` | `/api/v1/me/password` | Cookie session + CSRF | `200 MessageOut` | Verifies current password, enforces policy, updates Argon2id hash, and revokes all user sessions. |
 | `GET` | `/api/v1/me/export` | Cookie session | `200 MeExportOut` | Exports authenticated user profile & org memberships without hashes, tokens, or MFA secrets. |
 
