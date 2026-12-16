@@ -72,8 +72,10 @@ export function TermsPage() {
             Transcripts, call summaries, Sales Copilot drafts, and Assistant replies are advisory
             aids grounded in the documents and catalog details you provide. AI outputs may contain
             errors or be temporarily unavailable when free-tier upstream provider limits are
-            reached. Human staff must review and approve all customer replies, quotes, leads, and
-            escalations before acting.
+            reached. Because free-tier upstream providers such as the Google Gemini API Free Tier
+            may use submitted inputs and outputs for product improvement, do not submit confidential
+            or regulated customer data during the Free Public Beta. Human staff must review and
+            approve all customer replies, quotes, leads, and escalations before acting.
           </p>
         </section>
 

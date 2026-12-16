@@ -128,16 +128,22 @@ export function PrivacyPage() {
               <strong>AI &amp; Speech Processing (Gemini / Optional Cloud Providers):</strong>{" "}
               When cloud AI inference is enabled, draft replies and call analysis are processed via
               configured providers (such as Google Gemini Developer API free-tier models or an
-              optional private/tunneled Ollama host). Speech transcription uses configured Whisper
-              or stub backends. When all live AI providers are unavailable or quota-limited,
-              CONVORA AI returns an honest unavailable notice rather than fabricating synthetic AI
-              answers.
+              optional private/tunneled Ollama host). Under Google&apos;s published Gemini API Free
+              Tier terms, prompts and outputs submitted on the Free Tier may be used by Google to
+              improve its products (including possible human review), so{" "}
+              <strong>do not submit confidential, regulated, or sensitive personal customer data</strong>{" "}
+              while evaluating the Free Public Beta. Speech transcription runs in placeholder{" "}
+              <code>stub</code> mode on starter hosting unless an external OpenAI-compatible HTTPS
+              Whisper endpoint (such as Groq Whisper free tier, subject to its data-retention and
+              Zero Data Retention settings) is explicitly enabled. When all live AI providers are
+              unavailable or quota-limited, CONVORA AI returns an honest unavailable notice rather
+              than fabricating synthetic AI answers.
             </li>
             <li>
               <strong>Beta Verification Emails (Resend):</strong> Dispatches outbound signup and
               account recovery emails in sandbox test mode (via <code>onboarding@resend.dev</code>),
               which restricts delivery to approved beta test addresses until a custom verified domain
-              is configured.
+              is configured (whether using Resend or optional free-tier Brevo HTTPS delivery).
             </li>
           </ul>
         </section>
