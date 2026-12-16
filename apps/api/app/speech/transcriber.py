@@ -256,6 +256,7 @@ class SttHealthStatus:
     model: str
     detail: str
     ffmpeg_available: bool = True
+    max_cloud_audio_bytes: int | None = None
 
 
 def _is_non_canonical_numeric_host(host: str) -> bool:
@@ -338,7 +339,8 @@ def validate_stt_https_url(raw_url: str, *, resolve_dns: bool = True) -> str:
     return cleaned
 
 
-_MAX_CLOUD_AUDIO_BYTES = 25 * 1024 * 1024
+MAX_CLOUD_AUDIO_BYTES = 25 * 1024 * 1024
+_MAX_CLOUD_AUDIO_BYTES = MAX_CLOUD_AUDIO_BYTES
 
 
 def _safe_float(value: Any, default: float) -> float:
@@ -552,6 +554,7 @@ def inspect_stt_health(settings: Settings) -> SttHealthStatus:
                 model=settings.stt_api_model,
                 detail="Cloud STT inference is disabled (ALLOW_CLOUD_INFERENCE=false).",
                 ffmpeg_available=ffmpeg_ok,
+                max_cloud_audio_bytes=MAX_CLOUD_AUDIO_BYTES,
             )
         has_key = bool(settings.stt_api_key and settings.stt_api_key.get_secret_value().strip())
         if not settings.stt_api_url.strip() or not has_key:
@@ -562,6 +565,7 @@ def inspect_stt_health(settings: Settings) -> SttHealthStatus:
                 model=settings.stt_api_model,
                 detail="STT_API_URL and STT_API_KEY must be configured for http_whisper.",
                 ffmpeg_available=ffmpeg_ok,
+                max_cloud_audio_bytes=MAX_CLOUD_AUDIO_BYTES,
             )
         try:
             validate_stt_https_url(settings.stt_api_url, resolve_dns=False)
@@ -573,14 +577,19 @@ def inspect_stt_health(settings: Settings) -> SttHealthStatus:
                 model=settings.stt_api_model,
                 detail=str(exc),
                 ffmpeg_available=ffmpeg_ok,
+                max_cloud_audio_bytes=MAX_CLOUD_AUDIO_BYTES,
             )
         return SttHealthStatus(
             backend="http_whisper",
             is_stub=False,
             ready=True,
             model=settings.stt_api_model,
-            detail="Configured for OpenAI-compatible HTTPS Whisper transcription.",
+            detail=(
+                "Configured for OpenAI-compatible HTTPS Whisper transcription "
+                "(max 25 MB normalized 16 kHz mono WAV per clip/chunk, ~13 min)."
+            ),
             ffmpeg_available=ffmpeg_ok,
+            max_cloud_audio_bytes=MAX_CLOUD_AUDIO_BYTES,
         )
 
     if mode == "faster_whisper" or (mode == "auto" and not settings.is_local_or_test):
