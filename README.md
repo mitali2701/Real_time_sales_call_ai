@@ -163,7 +163,7 @@ Classification strictly reflects code and verification currently committed on `d
 
 - **Architecture Overview:** [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) & Blueprint [`docs/blueprint/CONVORA_AI_Blueprint.md`](docs/blueprint/CONVORA_AI_Blueprint.md)
 - **Development Setup:** [`docs/DEVELOPMENT_SETUP.md`](docs/DEVELOPMENT_SETUP.md)
-- **API Route Reference:** [`docs/api/README.md`](docs/api/README.md) (`91` OpenAPI route paths: `89` `/api/v1/*` + `/health` + `/ready`)
+- **API Route Reference:** [`docs/api/README.md`](docs/api/README.md) (`92` OpenAPI route paths: `90` `/api/v1/*` + `/health` + `/ready`)
 - **Security Controls & ASVS Notes:** [`docs/security/asvs.md`](docs/security/asvs.md), [`docs/security/ci-gates.md`](docs/security/ci-gates.md)
 - **Operational Runbooks:** [`docs/runbooks/rollback.md`](docs/runbooks/rollback.md), [`docs/runbooks/README.md`](docs/runbooks/README.md)
 - **Live GitHub Status Tracker:** [`docs/PROJECT_STATUS.md`](docs/PROJECT_STATUS.md)
