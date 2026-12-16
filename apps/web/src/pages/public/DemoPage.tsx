@@ -52,6 +52,7 @@ export function DemoPage() {
   const [leadPreviewConfirmed, setLeadPreviewConfirmed] = useState(false);
   const [stageFilter, setStageFilter] = useState<string>("all");
   const [assistantInput, setAssistantInput] = useState("");
+  const [assistantHint, setAssistantHint] = useState<string | null>(null);
   const [assistantTurns, setAssistantTurns] = useState(
     SYNTHETIC_ASSISTANT_PRESETS.slice(0, 2).map((q) => ({
       id: q.id,
@@ -92,8 +93,10 @@ export function DemoPage() {
     e.preventDefault();
     const cleaned = assistantInput.trim();
     if (cleaned.length < 2) {
+      setAssistantHint("Enter at least 2 characters to search the sample knowledge base.");
       return;
     }
+    setAssistantHint(null);
     const lower = cleaned.toLowerCase();
     const match = SYNTHETIC_KB_DOCS.find((doc) =>
       doc.keywords.some((kw) => lower.includes(kw)),
@@ -616,7 +619,10 @@ export function DemoPage() {
                   id="demo-assistant-input"
                   type="text"
                   value={assistantInput}
-                  onChange={(e) => setAssistantInput(e.target.value)}
+                  onChange={(e) => {
+                    setAssistantInput(e.target.value);
+                    if (assistantHint) setAssistantHint(null);
+                  }}
                   placeholder="Try a sample question (e.g. battery warranty or custom discount)..."
                   className="flex-1 rounded-xl border border-[#d4cab9] bg-[#faf8f5] px-3.5 py-2 text-sm text-[#1c1726] placeholder:text-[#716784] focus:border-[#6d28d9] focus:bg-[#fffdf9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6d28d9]"
                 />
@@ -627,6 +633,11 @@ export function DemoPage() {
                   Run Sample Query
                 </button>
               </form>
+              {assistantHint ? (
+                <p role="alert" className="mt-2 text-xs font-medium text-[#b42318]">
+                  {assistantHint}
+                </p>
+              ) : null}
             </div>
 
             <div className="space-y-3">

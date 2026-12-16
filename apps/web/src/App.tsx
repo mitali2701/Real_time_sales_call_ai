@@ -1,41 +1,78 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useState } from "react";
+import { Suspense, lazy, useState } from "react";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { PublicOnlyRoute, RequireAuth, RequirePermission } from "./components/guards/RouteGuards";
 import { AppShell } from "./components/layout/AppShell";
 import { DemoStatusBanner } from "./components/layout/DemoStatusBanner";
+import { LoadingState } from "./components/ui/LoadingState";
 import { AuthProvider } from "./features/auth/AuthProvider";
 import { AcceptInvitePage } from "./pages/AcceptInvitePage";
-import { AnalyticsPage } from "./pages/analytics/AnalyticsPage";
-import { AssistantPage } from "./pages/assistant/AssistantPage";
-import { AuditLogsPage } from "./pages/AuditLogsPage";
-import { ConversationDetailPage } from "./pages/conversations/ConversationDetailPage";
-import { ConversationsPage } from "./pages/conversations/ConversationsPage";
 import { CreateOrgPage } from "./pages/CreateOrgPage";
-import { CrmPage } from "./pages/crm/CrmPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { ForgotPasswordPage } from "./pages/ForgotPasswordPage";
-import { KnowledgePage } from "./pages/knowledge/KnowledgePage";
 import { LoginPage } from "./pages/LoginPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
-import { OnboardingWizardPage } from "./pages/onboarding/OnboardingWizardPage";
-import { OrgSettingsPage } from "./pages/OrgSettingsPage";
-import { ProductsPage } from "./pages/products/ProductsPage";
 import { RegisterPage } from "./pages/RegisterPage";
 import { ResetPasswordPage } from "./pages/ResetPasswordPage";
-import { SecurityPage } from "./pages/SecurityPage";
-import { TeamSettingsPage } from "./pages/TeamSettingsPage";
-import { TicketsPage } from "./pages/tickets/TicketsPage";
 import { VerifyEmailPage } from "./pages/VerifyEmailPage";
-import { WorkflowsPage } from "./pages/workflows/WorkflowsPage";
-import { DemoPage } from "./pages/public/DemoPage";
 import { LandingPage } from "./pages/public/LandingPage";
 import { PrivacyPage } from "./pages/public/PrivacyPage";
 import { TermsPage } from "./pages/public/TermsPage";
 
+const DemoPage = lazy(() =>
+  import("./pages/public/DemoPage").then((m) => ({ default: m.DemoPage })),
+);
+const AnalyticsPage = lazy(() =>
+  import("./pages/analytics/AnalyticsPage").then((m) => ({ default: m.AnalyticsPage })),
+);
+const AssistantPage = lazy(() =>
+  import("./pages/assistant/AssistantPage").then((m) => ({ default: m.AssistantPage })),
+);
+const AuditLogsPage = lazy(() =>
+  import("./pages/AuditLogsPage").then((m) => ({ default: m.AuditLogsPage })),
+);
+const ConversationDetailPage = lazy(() =>
+  import("./pages/conversations/ConversationDetailPage").then((m) => ({
+    default: m.ConversationDetailPage,
+  })),
+);
+const ConversationsPage = lazy(() =>
+  import("./pages/conversations/ConversationsPage").then((m) => ({ default: m.ConversationsPage })),
+);
+const CrmPage = lazy(() =>
+  import("./pages/crm/CrmPage").then((m) => ({ default: m.CrmPage })),
+);
+const KnowledgePage = lazy(() =>
+  import("./pages/knowledge/KnowledgePage").then((m) => ({ default: m.KnowledgePage })),
+);
+const OnboardingWizardPage = lazy(() =>
+  import("./pages/onboarding/OnboardingWizardPage").then((m) => ({
+    default: m.OnboardingWizardPage,
+  })),
+);
+const OrgSettingsPage = lazy(() =>
+  import("./pages/OrgSettingsPage").then((m) => ({ default: m.OrgSettingsPage })),
+);
+const ProductsPage = lazy(() =>
+  import("./pages/products/ProductsPage").then((m) => ({ default: m.ProductsPage })),
+);
+const SecurityPage = lazy(() =>
+  import("./pages/SecurityPage").then((m) => ({ default: m.SecurityPage })),
+);
+const TeamSettingsPage = lazy(() =>
+  import("./pages/TeamSettingsPage").then((m) => ({ default: m.TeamSettingsPage })),
+);
+const TicketsPage = lazy(() =>
+  import("./pages/tickets/TicketsPage").then((m) => ({ default: m.TicketsPage })),
+);
+const WorkflowsPage = lazy(() =>
+  import("./pages/workflows/WorkflowsPage").then((m) => ({ default: m.WorkflowsPage })),
+);
+
 export function AppRoutes() {
   return (
-    <Routes>
+    <Suspense fallback={<LoadingState label="Loading view..." />}>
+      <Routes>
       <Route path="/" element={<LandingPage />} />
       <Route path="/demo" element={<DemoPage />} />
       <Route path="/privacy" element={<PrivacyPage />} />
@@ -96,6 +133,7 @@ export function AppRoutes() {
 
       <Route path="*" element={<NotFoundPage />} />
     </Routes>
+    </Suspense>
   );
 }
 

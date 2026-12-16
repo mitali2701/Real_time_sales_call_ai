@@ -102,6 +102,7 @@ export function SalesCopilotPanel({
         });
         targetCustomerId = createdCustomer.id;
         setSelectedCustomerId(targetCustomerId);
+        void queryClient.invalidateQueries({ queryKey: ["crm", orgId, "customers"] });
       }
       const key = idempotencyKey || crypto.randomUUID();
       if (!idempotencyKey) {

@@ -16,6 +16,7 @@ import type { SystemRole } from "../api/types";
 import { Alert } from "../components/ui/Alert";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
+import { ConfirmDialog } from "../components/ui/ConfirmDialog";
 import { Input } from "../components/ui/Input";
 import { EmptyState, LoadingState } from "../components/ui/LoadingState";
 import { PageHeader } from "../components/ui/PageHeader";
@@ -50,6 +51,14 @@ export function TeamSettingsPage() {
 
   const [actionError, setActionError] = useState<unknown>(null);
   const [inviteSuccessMessage, setInviteSuccessMessage] = useState<string | null>(null);
+  const [confirmRemoveMember, setConfirmRemoveMember] = useState<{
+    id: string;
+    email: string;
+  } | null>(null);
+  const [confirmRevokeInvite, setConfirmRevokeInvite] = useState<{
+    id: string;
+    email: string;
+  } | null>(null);
 
   const {
     register,
@@ -239,7 +248,7 @@ export function TeamSettingsPage() {
                           role: e.target.value as SystemRole,
                         })
                       }
-                      className="rounded-lg border border-[#d4cab9] bg-[#fffdf9] px-2.5 py-1.5 text-xs font-medium text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9] disabled:bg-[#f3efe8] disabled:text-[#716784]"
+                      className="rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-2.5 py-1.5 text-xs font-medium text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9] disabled:bg-[#f3efe8] disabled:text-[#716784]"
                     >
                       {assignableRoles.map((r) => (
                         <option key={r} value={r}>
@@ -249,8 +258,8 @@ export function TeamSettingsPage() {
                     </select>
                     <Button
                       variant="secondary"
-                      disabled={isSoleActiveOwner}
-                      onClick={() => removeMemberMutation.mutate(member.id)}
+                      disabled={isSoleActiveOwner || removeMemberMutation.isPending}
+                      onClick={() => setConfirmRemoveMember({ id: member.id, email: member.email })}
                       className="border-[#f5c2ba] px-3 py-1.5 text-xs text-[#b93829] hover:bg-[#fff0ed]"
                     >
                       Remove
@@ -293,7 +302,8 @@ export function TeamSettingsPage() {
                   {inv.status === "pending" ? (
                     <Button
                       variant="secondary"
-                      onClick={() => revokeMutation.mutate(inv.id)}
+                      disabled={revokeMutation.isPending}
+                      onClick={() => setConfirmRevokeInvite({ id: inv.id, email: inv.email })}
                       className="px-3 py-1.5 text-xs"
                     >
                       Revoke
@@ -305,6 +315,48 @@ export function TeamSettingsPage() {
           )}
         </section>
       ) : null}
+
+      <ConfirmDialog
+        open={confirmRemoveMember !== null}
+        title="Remove Team Member?"
+        description={
+          confirmRemoveMember
+            ? `Remove ${confirmRemoveMember.email} from this workspace and revoke their active organization sessions?`
+            : ""
+        }
+        confirmLabel="Remove member"
+        variant="danger"
+        isBusy={removeMemberMutation.isPending}
+        onCancel={() => setConfirmRemoveMember(null)}
+        onConfirm={() => {
+          if (confirmRemoveMember) {
+            removeMemberMutation.mutate(confirmRemoveMember.id, {
+              onSettled: () => setConfirmRemoveMember(null),
+            });
+          }
+        }}
+      />
+
+      <ConfirmDialog
+        open={confirmRevokeInvite !== null}
+        title="Revoke Pending Invitation?"
+        description={
+          confirmRevokeInvite
+            ? `Revoke the pending workspace invitation for ${confirmRevokeInvite.email}? The invite link will no longer work.`
+            : ""
+        }
+        confirmLabel="Revoke invitation"
+        variant="danger"
+        isBusy={revokeMutation.isPending}
+        onCancel={() => setConfirmRevokeInvite(null)}
+        onConfirm={() => {
+          if (confirmRevokeInvite) {
+            revokeMutation.mutate(confirmRevokeInvite.id, {
+              onSettled: () => setConfirmRevokeInvite(null),
+            });
+          }
+        }}
+      />
     </div>
   );
 }

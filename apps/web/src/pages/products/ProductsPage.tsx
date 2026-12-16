@@ -14,6 +14,7 @@ import {
 } from "../../api/endpoints";
 import type {
   DiscountType,
+  OfferOut,
   ProductKind,
   ProductOut,
   ProductPropertySchemaSpec,
@@ -23,6 +24,7 @@ import type {
 import { Alert } from "../../components/ui/Alert";
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
+import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { Input } from "../../components/ui/Input";
 import { LoadingState } from "../../components/ui/LoadingState";
 import { PageHeader } from "../../components/ui/PageHeader";
@@ -98,6 +100,8 @@ export function ProductsPage() {
   );
   const [activeOnlyOffers, setActiveOnlyOffers] = useState(false);
   const [confirmDeleteProd, setConfirmDeleteProd] = useState<ProductOut | null>(null);
+  const [confirmDeleteOffer, setConfirmDeleteOffer] = useState<OfferOut | null>(null);
+  const [pendingOfferActionId, setPendingOfferActionId] = useState<string | null>(null);
   const [offerFormError, setOfferFormError] = useState<string | null>(null);
 
   const activeOrgRef = useRef(orgId);
@@ -289,22 +293,28 @@ export function ProductsPage() {
   });
 
   const toggleOfferMutation = useMutation({
-    mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) =>
-      updateOffer(id, { is_active: isActive }),
+    mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) => {
+      setPendingOfferActionId(id);
+      return updateOffer(id, { is_active: isActive });
+    },
     onSuccess: async (updated) => {
       await queryClient.invalidateQueries({ queryKey: ["org", updated.org_id, "offers"] });
     },
+    onSettled: () => setPendingOfferActionId(null),
   });
 
   const deleteOfferMutation = useMutation({
     mutationFn: async (offerId: string) => {
+      setPendingOfferActionId(offerId);
       const requestOrgId = orgId;
       await deleteOffer(offerId);
       return requestOrgId;
     },
     onSuccess: async (requestOrgId) => {
+      setConfirmDeleteOffer(null);
       await queryClient.invalidateQueries({ queryKey: ["org", requestOrgId, "offers"] });
     },
+    onSettled: () => setPendingOfferActionId(null),
   });
 
   const { reset: resetSaveProduct } = saveProductMutation;
@@ -339,6 +349,8 @@ export function ProductsPage() {
     setOfferValue("10");
     setActiveOnlyOffers(false);
     setConfirmDeleteProd(null);
+    setConfirmDeleteOffer(null);
+    setPendingOfferActionId(null);
     setOfferFormError(null);
     resetSaveProduct();
     resetDeleteProduct();
@@ -753,7 +765,8 @@ export function ProductsPage() {
                   <div className="inline-flex flex-wrap gap-2">
                     <Button
                       variant="secondary"
-                      isLoading={toggleOfferMutation.isPending}
+                      disabled={toggleOfferMutation.isPending || deleteOfferMutation.isPending}
+                      isLoading={toggleOfferMutation.isPending && pendingOfferActionId === offer.id}
                       onClick={() =>
                         toggleOfferMutation.mutate({
                           id: offer.id,
@@ -765,8 +778,12 @@ export function ProductsPage() {
                     </Button>
                     <Button
                       variant="danger"
-                      isLoading={deleteOfferMutation.isPending}
-                      onClick={() => deleteOfferMutation.mutate(offer.id)}
+                      disabled={deleteOfferMutation.isPending || toggleOfferMutation.isPending}
+                      isLoading={deleteOfferMutation.isPending && pendingOfferActionId === offer.id}
+                      onClick={() => {
+                        resetDeleteOffer();
+                        setConfirmDeleteOffer(offer);
+                      }}
                     >
                       Remove offer
                     </Button>
@@ -880,12 +897,16 @@ export function ProductsPage() {
               Delete <strong>{confirmDeleteProd.name}</strong> ({confirmDeleteProd.sku}) and its
               linked product offers? This action cannot be undone.
             </p>
+            {deleteProductMutation.error ? <Alert error={deleteProductMutation.error} /> : null}
             <div className="flex justify-end gap-2">
               <Button
                 type="button"
                 variant="secondary"
                 disabled={deleteProductMutation.isPending}
-                onClick={() => setConfirmDeleteProd(null)}
+                onClick={() => {
+                  resetDeleteProduct();
+                  setConfirmDeleteProd(null);
+                }}
               >
                 Cancel
               </Button>
@@ -901,6 +922,28 @@ export function ProductsPage() {
           </div>
         </div>
       ) : null}
+
+      <ConfirmDialog
+        open={confirmDeleteOffer !== null}
+        title="Remove Promotional Offer?"
+        description={
+          confirmDeleteOffer
+            ? `Remove "${confirmDeleteOffer.title}" from active customer promotions?`
+            : ""
+        }
+        confirmLabel="Remove offer"
+        variant="danger"
+        isBusy={deleteOfferMutation.isPending}
+        onCancel={() => {
+          resetDeleteOffer();
+          setConfirmDeleteOffer(null);
+        }}
+        onConfirm={() => {
+          if (confirmDeleteOffer) {
+            deleteOfferMutation.mutate(confirmDeleteOffer.id);
+          }
+        }}
+      />
     </div>
   );
 }

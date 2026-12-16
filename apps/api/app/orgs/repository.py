@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 
+from fastapi import Depends
 from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,6 +22,7 @@ from app.core.models import (
     User,
 )
 from app.core.tenancy import TenantScopedRepository
+from app.deps import get_db_session
 
 
 @dataclass(frozen=True, slots=True)
@@ -801,3 +803,10 @@ class SqlOrgRepository:
 
     async def commit(self) -> None:
         await self._session.commit()
+
+
+def get_org_repository(
+    session: AsyncSession = Depends(get_db_session),
+) -> OrgRepository:
+    """Provide SQL-backed OrgRepository scoped to the active DB session."""
+    return SqlOrgRepository(session)

@@ -71,9 +71,9 @@ export function TermsPage() {
           <p className="text-sm leading-relaxed text-[#4e465c]">
             Transcripts, call summaries, Sales Copilot drafts, and Assistant replies are advisory
             aids grounded in the documents and catalog details you provide. AI outputs may contain
-            errors or fall back to rule-based summaries when upstream capacity is limited. Human
-            staff must review and approve all customer replies, quotes, leads, and escalations
-            before acting.
+            errors or be temporarily unavailable when free-tier upstream provider limits are
+            reached. Human staff must review and approve all customer replies, quotes, leads, and
+            escalations before acting.
           </p>
         </section>
 

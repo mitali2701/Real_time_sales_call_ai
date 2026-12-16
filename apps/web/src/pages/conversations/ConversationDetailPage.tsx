@@ -55,7 +55,7 @@ function extensionForAudioMime(mime: string | undefined): string {
   return ".webm";
 }
 
-function validateClientAudioFile(file: File): string | null {
+function validateClientAudioFile(file: File, maxAudioBytes = MAX_AUDIO_BYTES): string | null {
   const lower = file.name.trim().toLowerCase();
   if (!ALLOWED_AUDIO_EXTENSIONS.some((ext) => lower.endsWith(ext))) {
     return `Unsupported audio format for "${file.name}". Allowed: WAV, MP3, M4A, WebM.`;
@@ -63,8 +63,9 @@ function validateClientAudioFile(file: File): string | null {
   if (file.size <= 0) {
     return `"${file.name}" is empty (0 bytes).`;
   }
-  if (file.size > MAX_AUDIO_BYTES) {
-    return `"${file.name}" exceeds the 50 MB upload limit.`;
+  if (file.size > maxAudioBytes) {
+    const mb = Math.max(1, Math.round(maxAudioBytes / (1024 * 1024)));
+    return `"${file.name}" exceeds the ${mb} MB upload limit.`;
   }
   return null;
 }
@@ -640,7 +641,7 @@ export function ConversationDetailPage() {
       setAudioValidationErr(null);
       return;
     }
-    const err = validateClientAudioFile(file);
+    const err = validateClientAudioFile(file, sttHealthQuery.data?.max_audio_bytes ?? MAX_AUDIO_BYTES);
     setAudioValidationErr(err);
     setPickedAudio(err ? null : file);
   }
@@ -714,6 +715,11 @@ export function ConversationDetailPage() {
               Language: {conversation.language}
             </span>
           </div>
+          {conversation.handoff_required && conversation.handoff_reason ? (
+            <p className="mt-2 rounded-xl border border-[#fbc6be] bg-[#fff0ed] px-3 py-1.5 text-xs font-medium text-[#9f2b1c]">
+              Handoff reason: {conversation.handoff_reason}
+            </p>
+          ) : null}
         </div>
         {canWrite ? (
           <Button
@@ -736,6 +742,12 @@ export function ConversationDetailPage() {
       ) : sttHealthQuery.data && !sttHealthQuery.data.ready ? (
         <Alert variant="warning" title="Speech-to-Text Unavailable">
           {sttHealthQuery.data.detail}
+        </Alert>
+      ) : null}
+
+      {sttHealthQuery.data && sttHealthQuery.data.ffmpeg_available === false ? (
+        <Alert variant="warning" title="WAV Upload Recommended (FFmpeg unavailable)">
+          This runtime does not have FFmpeg installed; compressed formats (MP3, M4A, WebM) may fail normalization, while uncompressed 16 kHz mono WAV works directly.
         </Alert>
       ) : null}
 
@@ -888,7 +900,14 @@ export function ConversationDetailPage() {
             {activeJobError ? <Alert variant="error" title={activeJobError} /> : null}
             <Button
               type="submit"
-              disabled={!canWrite || !hasRequiredConsent || !pickedAudio || Boolean(audioValidationErr)}
+              disabled={
+                !canWrite ||
+                !hasRequiredConsent ||
+                !pickedAudio ||
+                Boolean(audioValidationErr) ||
+                activeJobState === "queued" ||
+                activeJobState === "running"
+              }
               isLoading={uploadAudioMutation.isPending}
             >
               <UploadCloud className="h-4 w-4" />
@@ -1026,8 +1045,8 @@ export function ConversationDetailPage() {
                       Next Questions
                     </p>
                     <ul className="mt-1.5 list-disc space-y-1 pl-4 text-xs text-[#3c344a]">
-                      {analysis.next_questions.map((q) => (
-                        <li key={q}>{q}</li>
+                      {analysis.next_questions.map((q, idx) => (
+                        <li key={`${idx}-${q}`}>{q}</li>
                       ))}
                     </ul>
                   </div>

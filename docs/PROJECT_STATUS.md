@@ -9,7 +9,7 @@
 |---|---|
 | **Current Project Phase** | M6 Release 0.1.0 — Active Delivery |
 | **Current Milestone** | M6 Release 0.1.0 |
-| **Git Branch / Latest Commit** | `docs/release-readiness-and-runbooks-sync` (`876e0a5`) |
+| **Git Branch / Latest Commit** | `chore/master-completion-fixes-and-audit` (`439ff10`) |
 | **Total Planned Tasks** | 48 |
 | **Completed Tasks** | 47 |
 | **In-Progress Tasks** | 0 |
@@ -19,7 +19,7 @@
 | **Latest Completed Task** | #88 — [CNV-048] Backup and restore rehearsal, key rotation drill |
 | **Current Blocker** | None labelled `status:blocked` (live cloud deployment & `main` release merge await external operator secrets/approval). |
 | **Next Recommended Task** | #85 — [CNV-047] Release checklist and v0.1.0 tag |
-| **Last Updated** | 2026-12-14 05:58 UTC |
+| **Last Updated** | 2026-12-16 08:30 UTC |
 
 ---
 
@@ -46,8 +46,7 @@
 
 ## Open Pull Requests
 
-- #187 — fix(speech,security): harden HTTP Whisper pipeline, SSRF/PDF/DB_ECHO guards, and STT UI status (https://github.com/mitali2701/Real_time_sales_call_ai/pull/187)
-- #186 — fix(ai): enforce provider model precedence, wire cloud adapter, and harden Groq JSON schema (https://github.com/mitali2701/Real_time_sales_call_ai/pull/186)
+- #198 — chore(release): promote verified dev (439ff10) to main [DO NOT MERGE WITHOUT APPROVAL] (https://github.com/mitali2701/Real_time_sales_call_ai/pull/198)
 
 ---
 

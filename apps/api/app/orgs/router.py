@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Request, Response
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.csrf import verify_csrf_and_origin
 from app.auth.email import EmailSender
@@ -18,7 +18,7 @@ from app.auth.router import (
     get_auth_service,
     get_current_session,
 )
-from app.auth.schemas import SessionOut
+from app.auth.schemas import MeExportMembershipOut, MeExportOut, SessionOut
 from app.auth.security import PasswordService, hash_token
 from app.auth.service import AuthenticatedSession, AuthService
 from app.config import Settings
@@ -30,13 +30,13 @@ from app.core.rate_limit import (
 )
 from app.deps import (
     get_app_settings,
-    get_db_session,
     get_email_sender,
     get_password_service,
     get_request_id,
 )
 from app.errors import ProblemError
-from app.orgs.repository import OrgRepository, SqlOrgRepository
+from app.orgs.repository import OrgRepository
+from app.orgs.repository import get_org_repository as get_org_repository
 from app.orgs.schemas import (
     InvitationAcceptIn,
     InvitationCreateIn,
@@ -56,13 +56,44 @@ orgs_router = APIRouter(prefix="/orgs", tags=["organizations"])
 org_router = APIRouter(prefix="/org", tags=["organizations"])
 invitations_router = APIRouter(prefix="/invitations", tags=["invitations"])
 org_auth_router = APIRouter(prefix="/auth", tags=["auth"])
+me_export_router = APIRouter(tags=["auth"])
 
 
-def get_org_repository(
-    session: AsyncSession = Depends(get_db_session),
-) -> OrgRepository:
-    """Provide SQL-backed OrgRepository scoped to the active DB session."""
-    return SqlOrgRepository(session)
+@me_export_router.get(
+    "/me/export",
+    response_model=MeExportOut,
+    responses={401: {"description": "Authentication required"}},
+)
+async def export_my_data(
+    auth: AuthenticatedSession = Depends(get_current_session),
+    repo: AuthRepository = Depends(get_auth_repository),
+    org_repo: OrgRepository = Depends(get_org_repository),
+) -> MeExportOut:
+    """Export authenticated user's profile and org memberships without credentials or secrets."""
+    mfa_enabled = await repo.has_enabled_mfa(auth.user.id)
+    memberships = await org_repo.list_user_organizations(auth.user.id)
+    return MeExportOut(
+        exported_at=datetime.now(UTC),
+        user_id=auth.user.id,
+        email=auth.user.email,
+        email_verified_at=auth.user.email_verified_at,
+        mfa_enabled=mfa_enabled,
+        active_org_id=auth.active_org_id,
+        active_role=auth.role,
+        memberships=[
+            MeExportMembershipOut(
+                org_id=m.org_id,
+                organization_name=m.name,
+                industry=m.industry,
+                role=m.role,
+                membership_status=m.membership_status,
+            )
+            for m in memberships
+        ],
+    )
+
+
+# get_org_repository is imported from app.orgs.repository and re-exported here.
 
 
 def get_org_service(

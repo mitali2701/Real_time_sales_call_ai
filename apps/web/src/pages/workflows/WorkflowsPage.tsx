@@ -36,6 +36,9 @@ export function WorkflowsPage() {
   const [targetStage, setTargetStage] = useState("won");
   const [actionError, setActionError] = useState<string | null>(null);
   const [decisionReason, setDecisionReason] = useState("");
+  const [approvalStatusFilter, setApprovalStatusFilter] = useState<
+    "all" | "pending" | "approved" | "rejected"
+  >("all");
 
   const [prevOrgId, setPrevOrgId] = useState(orgId);
   if (prevOrgId !== orgId) {
@@ -45,6 +48,7 @@ export function WorkflowsPage() {
     setTargetStage("won");
     setActionError(null);
     setDecisionReason("");
+    setApprovalStatusFilter("all");
   }
 
   const stagesQuery = useQuery({
@@ -75,8 +79,9 @@ export function WorkflowsPage() {
   });
 
   const approvalsQuery = useQuery({
-    queryKey: ["approvals", orgId],
-    queryFn: () => listApprovals(),
+    queryKey: ["approvals", orgId, approvalStatusFilter],
+    queryFn: () =>
+      listApprovals(approvalStatusFilter === "all" ? undefined : approvalStatusFilter),
     enabled: Boolean(orgId && canApprove),
   });
 
@@ -334,9 +339,28 @@ export function WorkflowsPage() {
         </section>
 
         <section className="rounded-2xl border border-[#f7dca2] bg-[#fffdf9] p-5 shadow-2xs sm:p-6">
-          <div className="flex items-center gap-2">
-            <ShieldAlert className="h-4 w-4 text-[#d97706]" />
-            <h2 className="text-base font-bold text-[#1c1726]">Approvals Inbox</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <ShieldAlert className="h-4 w-4 text-[#d97706]" />
+              <h2 className="text-base font-bold text-[#1c1726]">Approvals Inbox</h2>
+            </div>
+            {canApprove ? (
+              <select
+                aria-label="Filter approvals by status"
+                value={approvalStatusFilter}
+                onChange={(e) =>
+                  setApprovalStatusFilter(
+                    e.target.value as "all" | "pending" | "approved" | "rejected",
+                  )
+                }
+                className="rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3 py-1.5 text-xs font-medium text-[#1c1726]"
+              >
+                <option value="all">All statuses</option>
+                <option value="pending">Pending</option>
+                <option value="approved">Approved</option>
+                <option value="rejected">Rejected</option>
+              </select>
+            ) : null}
           </div>
           {!canApprove ? (
             <p className="mt-3 text-sm text-[#716784]">
@@ -394,6 +418,11 @@ export function WorkflowsPage() {
                     <p className="mt-1 text-xs text-[#554c66]">
                       Target: {app.target_type} | Requested by: {app.requested_by}
                     </p>
+                    {Object.keys(app.payload_json ?? {}).length > 0 ? (
+                      <p className="mt-1 rounded-lg bg-[#fffdf9] px-2.5 py-1 font-mono text-[11px] break-all text-[#4e465c]">
+                        {JSON.stringify(app.payload_json)}
+                      </p>
+                    ) : null}
                     {app.status === "pending" && (
                       <div className="mt-3 flex flex-wrap gap-2">
                         <Button

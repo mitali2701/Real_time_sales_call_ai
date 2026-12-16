@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { FileClock } from "lucide-react";
 import { useState } from "react";
 import { listAuditLogs } from "../api/endpoints";
+import type { AuditResult } from "../api/types";
 import { Alert } from "../components/ui/Alert";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
@@ -14,13 +15,25 @@ export function AuditLogsPage() {
   const { user } = useAuth();
   const orgId = user?.active_org_id ?? "";
   const [actionFilter, setActionFilter] = useState("");
+  const [resultFilter, setResultFilter] = useState<"" | AuditResult>("");
   const [beforeId, setBeforeId] = useState<number | undefined>(undefined);
+  const [cursorHistory, setCursorHistory] = useState<Array<number | undefined>>([]);
+
+  const [prevOrgId, setPrevOrgId] = useState(orgId);
+  if (prevOrgId !== orgId) {
+    setPrevOrgId(orgId);
+    setActionFilter("");
+    setResultFilter("");
+    setBeforeId(undefined);
+    setCursorHistory([]);
+  }
 
   const auditQuery = useQuery({
-    queryKey: ["org", orgId, "audit-logs", actionFilter, beforeId],
+    queryKey: ["org", orgId, "audit-logs", actionFilter, resultFilter, beforeId],
     queryFn: () =>
       listAuditLogs({
         action: actionFilter.trim() || undefined,
+        result: resultFilter || undefined,
         before_id: beforeId,
         limit: 25,
       }),
@@ -37,16 +50,37 @@ export function AuditLogsPage() {
         tone="amber"
         breadcrumbs={[{ label: "Workspace", to: "/dashboard" }, { label: "Audit Logs" }]}
         actions={
-          <div className="w-full sm:w-64">
-            <Input
-              label="Filter exact action"
-              placeholder="e.g. auth.login"
-              value={actionFilter}
-              onChange={(e) => {
-                setBeforeId(undefined);
-                setActionFilter(e.target.value);
-              }}
-            />
+          <div className="flex w-full flex-wrap items-end gap-2 sm:w-auto">
+            <div className="w-full sm:w-56">
+              <Input
+                label="Filter exact action"
+                placeholder="e.g. auth.login"
+                value={actionFilter}
+                onChange={(e) => {
+                  setBeforeId(undefined);
+                  setCursorHistory([]);
+                  setActionFilter(e.target.value);
+                }}
+              />
+            </div>
+            <label className="block text-xs font-semibold text-[#221933]">
+              Result
+              <select
+                aria-label="Filter by result"
+                value={resultFilter}
+                onChange={(e) => {
+                  setBeforeId(undefined);
+                  setCursorHistory([]);
+                  setResultFilter(e.target.value as "" | AuditResult);
+                }}
+                className="mt-1.5 block rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3 py-2 text-xs font-medium text-[#1c1726]"
+              >
+                <option value="">All</option>
+                <option value="success">Success</option>
+                <option value="denied">Denied</option>
+                <option value="failure">Failure</option>
+              </select>
+            </label>
           </div>
         }
       />
@@ -77,6 +111,7 @@ export function AuditLogsPage() {
                 <th className="px-4 py-3.5">Action</th>
                 <th className="px-4 py-3.5">Result</th>
                 <th className="px-4 py-3.5">Target</th>
+                <th className="px-4 py-3.5">Details</th>
                 <th className="px-4 py-3.5">Request ID</th>
                 <th className="px-4 py-3.5">Timestamp</th>
               </tr>
@@ -104,6 +139,11 @@ export function AuditLogsPage() {
                     {item.target_type}
                     {item.target_id ? ` (${item.target_id.slice(0, 8)}...)` : ""}
                   </td>
+                  <td className="max-w-xs truncate px-4 py-3 font-mono text-[11px] text-[#554c66]">
+                    {Object.keys(item.diff_summary ?? {}).length > 0
+                      ? JSON.stringify(item.diff_summary)
+                      : "—"}
+                  </td>
                   <td className="px-4 py-3 font-mono text-xs text-[#554c66]">{item.request_id}</td>
                   <td className="px-4 py-3 text-xs text-[#716784]">
                     {new Date(item.created_at).toLocaleString()}
@@ -113,19 +153,47 @@ export function AuditLogsPage() {
             </tbody>
           </table>
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#e5ded1] bg-[#f3efe8] px-4 py-3">
-            {beforeId ? (
-              <Button variant="secondary" onClick={() => setBeforeId(undefined)} className="text-xs">
-                Latest events
-              </Button>
-            ) : (
-              <span className="text-xs font-medium text-[#554c66]">
-                Showing newest organization events
-              </span>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {beforeId !== undefined ? (
+                <>
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      setBeforeId(undefined);
+                      setCursorHistory([]);
+                    }}
+                    className="text-xs"
+                  >
+                    Latest events
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      const prev = cursorHistory[cursorHistory.length - 1];
+                      setCursorHistory((h) => h.slice(0, -1));
+                      setBeforeId(prev);
+                    }}
+                    className="text-xs"
+                  >
+                    Newer page
+                  </Button>
+                </>
+              ) : (
+                <span className="text-xs font-medium text-[#554c66]">
+                  Showing newest organization events
+                </span>
+              )}
+            </div>
             {auditQuery.data?.next_cursor ? (
               <Button
                 variant="secondary"
-                onClick={() => setBeforeId(auditQuery.data?.next_cursor ?? undefined)}
+                onClick={() => {
+                  const nextCursor = auditQuery.data?.next_cursor ?? undefined;
+                  if (nextCursor !== undefined) {
+                    setCursorHistory((h) => [...h, beforeId]);
+                    setBeforeId(nextCursor);
+                  }
+                }}
                 className="text-xs"
               >
                 Load older

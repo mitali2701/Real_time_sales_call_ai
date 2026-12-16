@@ -8,6 +8,7 @@ import io
 import ipaddress
 import math
 import re
+import shutil
 import socket
 import tempfile
 import wave
@@ -254,6 +255,7 @@ class SttHealthStatus:
     ready: bool
     model: str
     detail: str
+    ffmpeg_available: bool = True
 
 
 def _is_non_canonical_numeric_host(host: str) -> bool:
@@ -540,6 +542,7 @@ class HttpWhisperTranscriber:
 def inspect_stt_health(settings: Settings) -> SttHealthStatus:
     """Return honest STT backend status without importing or loading Whisper model weights."""
     mode = settings.stt_backend.strip().lower()
+    ffmpeg_ok = shutil.which("ffmpeg") is not None
     if mode == "http_whisper":
         if not settings.allow_cloud_inference:
             return SttHealthStatus(
@@ -548,6 +551,7 @@ def inspect_stt_health(settings: Settings) -> SttHealthStatus:
                 ready=False,
                 model=settings.stt_api_model,
                 detail="Cloud STT inference is disabled (ALLOW_CLOUD_INFERENCE=false).",
+                ffmpeg_available=ffmpeg_ok,
             )
         has_key = bool(settings.stt_api_key and settings.stt_api_key.get_secret_value().strip())
         if not settings.stt_api_url.strip() or not has_key:
@@ -557,6 +561,7 @@ def inspect_stt_health(settings: Settings) -> SttHealthStatus:
                 ready=False,
                 model=settings.stt_api_model,
                 detail="STT_API_URL and STT_API_KEY must be configured for http_whisper.",
+                ffmpeg_available=ffmpeg_ok,
             )
         try:
             validate_stt_https_url(settings.stt_api_url, resolve_dns=False)
@@ -567,6 +572,7 @@ def inspect_stt_health(settings: Settings) -> SttHealthStatus:
                 ready=False,
                 model=settings.stt_api_model,
                 detail=str(exc),
+                ffmpeg_available=ffmpeg_ok,
             )
         return SttHealthStatus(
             backend="http_whisper",
@@ -574,6 +580,7 @@ def inspect_stt_health(settings: Settings) -> SttHealthStatus:
             ready=True,
             model=settings.stt_api_model,
             detail="Configured for OpenAI-compatible HTTPS Whisper transcription.",
+            ffmpeg_available=ffmpeg_ok,
         )
 
     if mode == "faster_whisper" or (mode == "auto" and not settings.is_local_or_test):
@@ -591,6 +598,7 @@ def inspect_stt_health(settings: Settings) -> SttHealthStatus:
                 if installed
                 else "faster-whisper package is not installed in this runtime environment."
             ),
+            ffmpeg_available=ffmpeg_ok,
         )
 
     return SttHealthStatus(
@@ -602,6 +610,7 @@ def inspect_stt_health(settings: Settings) -> SttHealthStatus:
             "Stub transcription active (free-tier hosting): audio validation, consent gates, "
             "and PII masking run live, while transcript text is deterministic placeholder output."
         ),
+        ffmpeg_available=ffmpeg_ok,
     )
 
 
