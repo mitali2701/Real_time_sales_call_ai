@@ -190,6 +190,10 @@ describe("Public SaaS Landing, Interactive Demo & Legal Pages", () => {
         screen.getByText(/AI & Speech Processing \(Gemini \/ Optional Cloud Providers\)/i),
       ).toBeInTheDocument();
       expect(screen.getByText(/honest unavailable notice rather than fabricating/i)).toBeInTheDocument();
+      expect(screen.getByText(/improve its products/i)).toBeInTheDocument();
+      expect(
+        screen.getByText(/do not submit confidential, regulated, or sensitive personal/i),
+      ).toBeInTheDocument();
       expect(screen.getByText(/Beta Verification Emails \(Resend\)/i)).toBeInTheDocument();
       expect(screen.getByText(/onboarding@resend\.dev/i)).toBeInTheDocument();
       expect(screen.getByText(/SOC 2, ISO 27001, or HIPAA certification/i)).toBeInTheDocument();
@@ -204,6 +208,7 @@ describe("Public SaaS Landing, Interactive Demo & Legal Pages", () => {
       expect(
         screen.getByText(/Beta Service Terms — Legal Review Recommended/i),
       ).toBeInTheDocument();
+      expect(screen.getByText(/Google Gemini API Free Tier/i)).toBeInTheDocument();
       expect(screen.getByText(/Human staff must review and approve/i)).toBeInTheDocument();
     } finally {
       Element.prototype.scrollIntoView = originalScrollIntoView;
