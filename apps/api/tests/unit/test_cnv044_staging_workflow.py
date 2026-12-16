@@ -147,3 +147,23 @@ def test_security_headers_and_codeql_lockstep_pins() -> None:
         re.findall(r"github/codeql-action/(?:init|autobuild|analyze)@([0-9a-f]{40})", sec_yml)
     )
     assert len(codeql_shas) == 1, f"CodeQL sub-actions must share one SHA, got: {codeql_shas}"
+
+
+def test_deploy_production_workflow_security_invariants() -> None:
+    """Validate deploy-production.yml is manual-only, SHA-pinned, and expand-before-deploy."""
+    prod_wf = (REPO_ROOT / ".github" / "workflows" / "deploy-production.yml").read_text(
+        encoding="utf-8"
+    )
+    assert "workflow_dispatch:" in prod_wf
+    assert "push:" not in prod_wf
+    assert "permissions: {}" in prod_wf
+    assert "environment: production" in prod_wf
+    assert "alembic upgrade head" in prod_wf
+    assert "infra/scripts/smoke_check.py" in prod_wf
+    assert "--branch=main" in prod_wf
+    for line in prod_wf.splitlines():
+        m = re.search(r"^\s*-?\s*uses:\s*([^\s#]+)", line)
+        if m:
+            assert SHA_PIN_RE.match(m.group(1)), (
+                f"Production workflow action not SHA-pinned: {m.group(1)}"
+            )
