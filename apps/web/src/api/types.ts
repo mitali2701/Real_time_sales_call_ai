@@ -1156,6 +1156,7 @@ export interface SttHealthOut {
   max_audio_bytes: number;
   max_audio_minutes: number;
   ffmpeg_available?: boolean;
+  max_cloud_audio_bytes?: number | null;
   detail: string;
 }
 

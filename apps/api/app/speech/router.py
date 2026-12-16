@@ -78,6 +78,7 @@ class SttHealthOut(_StrictModel):
     max_audio_bytes: int
     max_audio_minutes: int
     ffmpeg_available: bool = True
+    max_cloud_audio_bytes: int | None = None
     detail: str
 
 
@@ -217,5 +218,6 @@ async def speech_health(
         max_audio_bytes=settings.max_audio_bytes,
         max_audio_minutes=settings.max_audio_minutes,
         ffmpeg_available=st.ffmpeg_available,
+        max_cloud_audio_bytes=st.max_cloud_audio_bytes,
         detail=st.detail,
     )

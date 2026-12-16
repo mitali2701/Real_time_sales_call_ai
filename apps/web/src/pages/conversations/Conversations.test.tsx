@@ -548,4 +548,109 @@ describe("Conversations API & UI (CNV-031)", () => {
     expect(screen.queryByRole("button", { name: /Flag for Handoff/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Run Analysis/i })).not.toBeInTheDocument();
   });
+
+  it("surfaces honest error and never false success when cloud Whisper upload fails or exceeds 25 MB", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+      if (url.endsWith("/api/v1/conversations/conv-cloud") && method === "GET") {
+        return jsonResponse({
+          conversation: {
+            id: "conv-cloud",
+            org_id: "org-1",
+            customer_id: null,
+            branch_id: null,
+            owner_user_id: "u-1",
+            channel: "upload",
+            title: "Cloud Limit Call",
+            language: "en",
+            duration_seconds: null,
+            status: "created",
+            handoff_required: false,
+            handoff_reason: "",
+            started_at: "2026-12-16T10:00:00Z",
+            expires_at: null,
+            created_at: "2026-12-16T10:00:00Z",
+            updated_at: "2026-12-16T10:00:00Z",
+          },
+          segments: [],
+          analysis: null,
+        });
+      }
+      if (url.endsWith("/consent")) {
+        return jsonResponse({
+          conversation_id: "conv-cloud",
+          effective: { recording: true, transcription: true },
+          history: [],
+        });
+      }
+      if (url.endsWith("/speakers")) {
+        return jsonResponse({ conversation_id: "conv-cloud", participants: [] });
+      }
+      if (url.endsWith("/api/v1/speech/health")) {
+        return jsonResponse({
+          backend: "http_whisper",
+          is_stub: false,
+          ready: true,
+          model: "whisper-large-v3-turbo",
+          max_audio_bytes: 52428800,
+          max_audio_minutes: 45,
+          ffmpeg_available: true,
+          max_cloud_audio_bytes: 26214400,
+          detail: "Configured for OpenAI-compatible HTTPS Whisper transcription.",
+        });
+      }
+      if (url.endsWith("/audio") && method === "POST") {
+        return jsonResponse(
+          {
+            conversation_id: "conv-cloud",
+            job: {
+              id: "job-fail-25mb",
+              org_id: "org-1",
+              job_type: "speech.transcribe",
+              resource_type: "conversation",
+              resource_id: "conv-cloud",
+              state: "failed",
+              attempts: 1,
+              max_attempts: 2,
+              last_error:
+                "Normalized audio exceeds 25 MB cloud Whisper upload limit; upload a shorter clip or split into chunks.",
+              created_at: "2026-12-16T10:01:00Z",
+              updated_at: "2026-12-16T10:01:01Z",
+              finished_at: "2026-12-16T10:01:01Z",
+            },
+            segments: [],
+          },
+          202,
+        );
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderWithProviders(
+      <Routes>
+        <Route path="/conversations/:conversationId" element={<ConversationDetailPage />} />
+      </Routes>,
+      "/conversations/conv-cloud",
+    );
+
+    expect(await screen.findByText(/Cloud Whisper accepts up to 25 MB normalized WAV/i)).toBeInTheDocument();
+
+    const oversizedWav = new File(["tiny-header"], "oversized-call.wav", { type: "audio/wav" });
+    Object.defineProperty(oversizedWav, "size", { value: 25 * 1024 * 1024 + 10 });
+    const fileInput = screen.getByLabelText("Audio file");
+    await user.upload(fileInput, oversizedWav);
+    expect(
+      await screen.findByText(/WAV file .*exceeds the 25 MB \(~13 min\) cloud Whisper upload limit/i),
+    ).toBeInTheDocument();
+
+    const mp3Clip = new File(["ID3demo"], "long-compressed.mp3", { type: "audio/mpeg" });
+    await user.upload(fileInput, mp3Clip);
+    await user.click(screen.getByRole("button", { name: /Upload Audio/i }));
+    expect(
+      (await screen.findAllByText(/Normalized audio exceeds 25 MB cloud Whisper upload limit/i)).length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByText(/Audio uploaded and processed/i)).not.toBeInTheDocument();
+  });
 });
