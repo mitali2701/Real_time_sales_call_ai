@@ -20,7 +20,7 @@ from app.ai.guards.security import (
     verify_grounded_answer,
 )
 from app.ai.prompts.templates import build_sales_copilot_prompt
-from app.ai.router import ModelRouter
+from app.ai.router import AIProviderUnavailableError, ModelRouter
 from app.ai.schemas.tasks import (
     ProductRecommendationOut,
     ProvenanceOut,
@@ -68,14 +68,6 @@ _BUDGET_NUM_RE = re.compile(
 )
 _WORD_RE = re.compile(r"[a-z0-9]+")
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.?!])\s+|\n+")
-
-_FALLBACK_QUESTION_POOL: tuple[str, ...] = (
-    "What is your target budget range for this purchase?",
-    "When are you planning to finalize your decision or delivery timeline?",
-    "Which specific features or specifications are most important to you?",
-    "Would you like a side-by-side comparison of our matching options?",
-    "Are there any warranty, financing, or service requirements we should confirm?",
-)
 
 
 class _StrictModel(BaseModel):
@@ -459,61 +451,6 @@ class SalesCopilotService:
             )
             return cleaned.model_dump(mode="json")
 
-        def _fallback_suggestions() -> dict[str, Any]:
-            recs: list[ProductRecommendationOut] = []
-            for prod, prod_offers in filtered[:3]:
-                src_list = [f"product:{prod.id}"]
-                offer_note = ""
-                if prod_offers:
-                    offer_note = f" Active offer: {prod_offers[0].title}."
-                    src_list.append(f"offer:{prod_offers[0].id}")
-                recs.append(
-                    ProductRecommendationOut(
-                        product_id=prod.id,
-                        sku=prod.sku,
-                        name=prod.name,
-                        verified_price=_format_db_price(prod),
-                        reason=f"Matches active catalogue criteria ({prod.sku}).{offer_note}",
-                        sources=src_list,
-                    )
-                )
-
-            if kb_hits_pairs:
-                top_kb_id, top_kb_text = kb_hits_pairs[0]
-                snippet = sanitize_model_output_text(top_kb_text[:240])
-                objection_text = f"Reference [{top_kb_id}]: {snippet}"
-            else:
-                objection_text = (
-                    "Confirm policy details with your team before making commitments outside "
-                    "the verified knowledge base."
-                )
-
-            if recs:
-                ai_reply = (
-                    f"Based on your requirements, we can share {recs[0].name} "
-                    f"at {recs[0].verified_price}."
-                )
-            else:
-                ai_reply = (
-                    "Thank you for sharing your requirements. Let me confirm verified options "
-                    "matching your criteria."
-                )
-
-            next_qs = _deduplicate_questions(
-                list(_FALLBACK_QUESTION_POOL), prior_questions, limit=3
-            )
-            return SuggestionsOut(
-                ai_reply=ai_reply,
-                next_questions=next_qs,
-                objection_handling=objection_text,
-                product_recommendation=recs,
-                escalation_note=(
-                    "No matching active products within stated budget."
-                    if budget_cap is not None and not recs
-                    else ""
-                ),
-            ).model_dump(mode="json")
-
         routed = await self._model_router.execute(
             org_id=org_id,
             actor_user_id=actor_user_id,
@@ -523,13 +460,12 @@ class SalesCopilotService:
             request_id=request_id,
             response_schema=SuggestionsOut.model_json_schema(),
             validator=_validate_suggestions,
-            fallback_fn=_fallback_suggestions,
         )
         await self._model_router.commit_usage()
 
-        suggestions_dict = (
-            dict(routed.payload) if isinstance(routed.payload, dict) else _fallback_suggestions()
-        )
+        if not isinstance(routed.payload, dict):
+            raise AIProviderUnavailableError()
+        suggestions_dict = dict(routed.payload)
         suggestions = SuggestionsOut.model_validate(suggestions_dict)
 
         all_sources: list[str] = []
@@ -560,6 +496,7 @@ class SalesCopilotService:
                 digest=routed.model_digest,
                 tier=routed.tier,
                 latency_ms=routed.latency_ms,
+                provider=routed.provider,
             ),
             sources=all_sources,
             lead_draft=lead_draft,

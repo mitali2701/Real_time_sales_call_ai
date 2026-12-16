@@ -128,7 +128,8 @@ def test_deploy_runbook_documents_staging_resend_ai_and_stt_prerequisites() -> N
         "onboarding@resend.dev",
         "EMAIL_FROM",
         "ALLOW_CLOUD_INFERENCE=false",
-        "deterministic_fallback",
+        "gemini_primary",
+        "ollama_fallback",
         "STT_BACKEND=stub",
         "faster_whisper",
     ):

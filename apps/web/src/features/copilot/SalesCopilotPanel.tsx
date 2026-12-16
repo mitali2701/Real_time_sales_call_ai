@@ -173,7 +173,11 @@ export function SalesCopilotPanel({
   }
 
   const { suggestions, lead_draft: draft, provenance } = data;
-  const provenanceInfo = describeProvenanceTier(provenance.tier, provenance.model);
+  const provenanceInfo = describeProvenanceTier(
+    provenance.tier,
+    provenance.model,
+    provenance.provider,
+  );
   const hasAnySuggestion =
     Boolean(suggestions.ai_reply.trim()) ||
     suggestions.next_questions.length > 0 ||
@@ -197,7 +201,9 @@ export function SalesCopilotPanel({
                 {provenanceInfo.label} · {provenance.tier}
               </Badge>
             </div>
-            <p className="text-xs text-[#716784]">Model: {provenance.model}</p>
+            <p className="text-xs text-[#716784]">
+              {provenance.provider ? `${provenance.provider} · ` : ""}Model: {provenance.model}
+            </p>
           </div>
         </div>
         {canCreateLead && !createdLead && (

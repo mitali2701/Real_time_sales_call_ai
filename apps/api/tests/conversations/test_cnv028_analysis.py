@@ -182,10 +182,10 @@ def test_r08_to_r12_analysis_primary_template_enum_pii_masking_and_detail(
     assert d["analysis"]["provenance"]["tier"] == "primary"
 
 
-def test_a01_deterministic_fallback_missing_transcript_and_cross_tenant_isolation(
+def test_a01_unavailable_providers_return_503_and_cross_tenant_isolation(
     auth_harness: AuthTestHarness,
 ) -> None:
-    """A-01: Offline model falls back to deterministic v1 rules; cross-tenant access gets 404."""
+    """A-01: Offline models fail closed with 503 (never fake analysis); cross-tenant gets 404."""
     client_a, csrf_a, _uid_a, org_a = _register_and_login(
         auth_harness,
         email="org-a-cnv028@example.com",
@@ -204,7 +204,7 @@ def test_a01_deterministic_fallback_missing_transcript_and_cross_tenant_isolatio
     err = client_a.post(f"/api/v1/conversations/{empty_id}/analyze", headers=headers_a)
     assert err.status_code == 422
 
-    # Conversation with segments runs deterministic fallback (default offline adapter in harness)
+    # Conversation with segments fails closed with 503 when all AI providers are offline
     conv_a = _seed_conversation_with_segments(
         auth_harness,
         client=client_a,
@@ -215,14 +215,12 @@ def test_a01_deterministic_fallback_missing_transcript_and_cross_tenant_isolatio
         ],
     )
     fb_res = client_a.post(f"/api/v1/conversations/{conv_a}/analyze", headers=headers_a)
-    assert fb_res.status_code == 200, fb_res.text
+    assert fb_res.status_code == 503, fb_res.text
     fb = fb_res.json()
-    assert fb["schema_version"] == "1"
-    assert fb["provenance"]["tier"] == "fallback"
-    assert fb["provenance"]["model"] == "deterministic_rules"
-    assert "price_too_high" in fb["objections"]
-    assert "warranty_concern" in fb["objections"]
-    assert fb["sentiment"]["label"] in {"positive", "neutral", "negative"}
+    assert "ai/provider-unavailable" in fb["type"]
+    detail_a = client_a.get(f"/api/v1/conversations/{conv_a}")
+    assert detail_a.status_code == 200
+    assert detail_a.json()["analysis"] is None
 
     # Tenant B cannot read or analyze Tenant A's conversation
     client_b, csrf_b, _uid_b, _org_b = _register_and_login(

@@ -70,7 +70,7 @@ describe("SaaS UI/UX Upgrade, Resilience & Disclosures", () => {
     vi.restoreAllMocks();
   });
 
-  it("formats Groq 429 rate limits, daily quotas, 504 timeouts, and network errors safely without leaking credentials", () => {
+  it("formats upstream AI 429 rate limits, daily quotas, 503 provider unavailable, and 504 timeouts safely", () => {
     const rateLimit = formatFriendlyError(
       new ApiError(
         {
@@ -84,7 +84,7 @@ describe("SaaS UI/UX Upgrade, Resilience & Disclosures", () => {
       ),
     );
     expect(rateLimit.category).toBe("rate_limit");
-    expect(rateLimit.guidance).toMatch(/Groq free-tier request limits/i);
+    expect(rateLimit.guidance).toMatch(/Upstream AI free-tier request limits/i);
 
     const quotaErr = formatFriendlyError(
       new ApiError({
@@ -98,6 +98,18 @@ describe("SaaS UI/UX Upgrade, Resilience & Disclosures", () => {
     expect(quotaErr.category).toBe("quota_exceeded");
     expect(quotaErr.guidance).toMatch(/daily AI request quota/i);
 
+    const providerDown = formatFriendlyError(
+      new ApiError({
+        type: "https://api.convora.example/problems/ai/provider-unavailable",
+        title: "AI service unavailable",
+        status: 503,
+        detail: "All configured AI providers are temporarily unavailable.",
+        request_id: "req-503-unavail",
+      }),
+    );
+    expect(providerDown.category).toBe("provider_unavailable");
+    expect(providerDown.guidance).toMatch(/No synthetic AI response was substituted/i);
+
     const timeoutErr = formatFriendlyError(
       new ApiError({
         type: "about:blank",
@@ -109,12 +121,12 @@ describe("SaaS UI/UX Upgrade, Resilience & Disclosures", () => {
     expect(timeoutErr.category).toBe("timeout");
     expect(timeoutErr.guidance).toMatch(/waking from sleep/i);
 
-    const primary = describeProvenanceTier("primary", "openai/gpt-oss-120b");
-    expect(primary.label).toBe("Live AI Model");
+    const primary = describeProvenanceTier("primary", "gemini-3.8-flash", "gemini");
+    expect(primary.label).toBe("Gemini Primary");
     expect(primary.tone).toBe("success");
 
-    const fallback = describeProvenanceTier("fallback", "deterministic");
-    expect(fallback.label).toBe("Deterministic Fallback");
+    const fallback = describeProvenanceTier("fallback", "qwen3:8b", "ollama");
+    expect(fallback.label).toBe("Secondary Tier");
     expect(fallback.tone).toBe("warning");
   });
 
@@ -139,7 +151,7 @@ describe("SaaS UI/UX Upgrade, Resilience & Disclosures", () => {
       />,
     );
 
-    expect(screen.getByRole("alert")).toHaveTextContent(/Groq free-tier request limits/i);
+    expect(screen.getByRole("alert")).toHaveTextContent(/Upstream AI free-tier request limits/i);
     expect(screen.getByRole("alert")).toHaveTextContent("Please wait 20 seconds before retrying.");
     expect(screen.getByRole("alert")).toHaveTextContent("Request ID: req-retry-1");
 
@@ -219,7 +231,7 @@ describe("SaaS UI/UX Upgrade, Resilience & Disclosures", () => {
         initialStatus={{
           status: "ready",
           database: "ok",
-          model_adapter: "deterministic_fallback",
+          model_adapter: "unavailable",
         }}
       />,
     );
@@ -259,7 +271,7 @@ describe("SaaS UI/UX Upgrade, Resilience & Disclosures", () => {
     await user.click(starterBtn);
     await user.click(screen.getByRole("button", { name: /Ask Assistant/i }));
 
-    expect(await screen.findByText(/Groq free-tier request limits/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Upstream AI free-tier request limits/i)).toBeInTheDocument();
     expect(screen.getByText(/Please wait 12 seconds before retrying/i)).toBeInTheDocument();
   });
 
@@ -296,14 +308,14 @@ describe("SaaS UI/UX Upgrade, Resilience & Disclosures", () => {
     expect(screen.getByText(/Request ID: req-503-cp/i)).toBeInTheDocument();
   });
 
-  it("SalesCopilotPanel renders Deterministic Fallback provenance badge cleanly", async () => {
+  it("SalesCopilotPanel renders Gemini Primary provenance badge and provider cleanly", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       jsonResponse({
         conversation_id: "conv-1",
         provenance: {
-          tier: "fallback",
-          model: "deterministic-rules",
-          used_fallback: true,
+          tier: "primary",
+          model: "gemini-3.8-flash",
+          provider: "gemini",
         },
         suggestions: {
           ai_reply: "Thank you for contacting us.",
@@ -332,7 +344,8 @@ describe("SaaS UI/UX Upgrade, Resilience & Disclosures", () => {
       </QueryClientProvider>,
     );
 
-    expect(await screen.findByText(/Deterministic Fallback · fallback/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Gemini Primary · primary/i)).toBeInTheDocument();
+    expect(screen.getByText(/gemini · Model: gemini-3\.8-flash/i)).toBeInTheDocument();
   });
 
   it("AppShell preserves exact nav labels, footer legal links, and Dashboard quick-launch cards", async () => {

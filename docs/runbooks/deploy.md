@@ -93,15 +93,40 @@ To enable registration verification, password reset, and teammate invitations fo
 
 ## Real AI Inference & Speech-to-Text Capabilities
 
-### AI Inference (`apps/api/app/ai/adapters/`)
+### AI Provider Chain (`apps/api/app/ai/adapters/` & `apps/api/app/ai/router.py`)
 
-- **Current Render Free Deployment:** `ALLOW_CLOUD_INFERENCE=false`, `OLLAMA_BASE_URL=http://127.0.0.1:11434`. Because Render Free provides 512 MB RAM and no co-located Ollama daemon, `/ready` reports `model_adapter: "deterministic_fallback"` and `/api/v1/ai/health` reports `status: "fallback"`.
-- **Architecture:** `OllamaHttpLLMAdapter` enforces SSRF protection (`validate_private_ollama_url` allows loopback and explicit `OLLAMA_ALLOWED_PRIVATE_HOSTS` only), streaming connect/first-token/total timeouts (`LLM_CONNECT_TIMEOUT_SECONDS=3`, `LLM_FIRST_TOKEN_TIMEOUT_SECONDS=20`, `LLM_TOTAL_TIMEOUT_SECONDS=60`), circuit-breaker protection, and primary -> secondary -> deterministic fallback (`qwen3:8b` -> `gemma4:e4b` -> `phi3:mini`).
-- **Enabling Live Local/Private AI Inference:** Host Ollama on a private network node with >= 8–16 GB RAM (or GPU), pull the configured models, and set `OLLAMA_BASE_URL` + `OLLAMA_ALLOWED_PRIVATE_HOSTS` in the API environment.
-- **Enabling OpenAI-Compatible HTTPS Inference (Explicit Opt-In):** `OpenAICompatibleLLMAdapter` (`apps/api/app/ai/adapters/openai_compat.py`) supports any OpenAI-compatible `/v1/chat/completions` & `/v1/models` gateway (e.g. Groq, OpenRouter, Mistral, Together, or HTTPS vLLM/LiteLLM) strictly behind `ALLOW_CLOUD_INFERENCE=true`, `LLM_PROVIDER=openai_compatible`, HTTPS-only SSRF-checked `LLM_API_BASE_URL`, `LLM_API_KEY` stored only in environment secrets, and an explicit non-Ollama `LLM_PRIMARY_MODEL` (plus optional `LLM_SECONDARY_MODEL` / `LLM_FALLBACK_MODEL`). When `LLM_PROVIDER=openai_compatible`, environment model identifiers take explicit precedence over Ollama-seeded `model_configs` rows while preserving per-task database timeouts and `num_ctx`. Cloud inference remains disabled by default (`ALLOW_CLOUD_INFERENCE=false`) until explicitly authorized.
+- **Fail-Closed Policy (No Fabricated AI Output):** Live AI endpoints (`/api/v1/assistant/ask`, `/api/v1/copilot/suggestions`, `/api/v1/conversations/{id}/analyze`) never substitute canned or rule-based templates as AI answers. If every configured real AI provider is unavailable or quota-exhausted, the API returns HTTP `503` (`problem_type="ai/provider-unavailable"`). Public `/demo` remains explicitly labeled synthetic read-only data.
+- **Blueprint D.6 Architecture Alignment Note:** While the original Blueprint Section D.6 envisioned local Ollama co-located with the API, Render Free's 512 MB RAM ceiling cannot host local LLM weights (`~5–10 GB`). With owner direction, production/staging use a configurable real-provider chain (`LLM_PROVIDER=gemini` with `ALLOW_CLOUD_INFERENCE=true`):
+  1. **Gemini Primary** (`GEMINI_PRIMARY_MODEL=gemini-3.8-flash`, free tier, `/v1/interactions`)
+  2. **Gemini Secondary** (`GEMINI_SECONDARY_MODEL=gemini-3.5-flash-lite`, free tier, automatic failover on HTTP `429` quota exhaustion or transient `503`/timeout after a bounded retry)
+  3. **Ollama Final Fallback** (optional, requires `OLLAMA_ENABLED=true`, non-empty `OLLAMA_MODEL`, and a reachable private/tunneled `OLLAMA_BASE_URL` on a host with >= 8–16 GB RAM; authentication failure on Gemini skips the secondary Gemini model cleanly and still attempts Ollama if enabled).
+  4. **Fail-Closed 503** if all configured real providers fail. (`/ready` reports `"gemini_primary"`, `"gemini_secondary"`, `"ollama_fallback"`, `"ollama_primary"`, `"ollama_secondary"`, `"openai_compatible_*"`, or `"unavailable"`.)
+- **Legacy OpenAI-Compatible Adapter (`LLM_PROVIDER=openai_compatible`):** Retained as an optional alternative behind `ALLOW_CLOUD_INFERENCE=true`, HTTPS SSRF-checked `LLM_API_BASE_URL`, `LLM_API_KEY`, and explicit model IDs (`LLM_PRIMARY_MODEL`, `LLM_SECONDARY_MODEL`).
+
+### Render Production (`convora-api-u7vv`) AI Configuration Checklist
+
+`convora-api-u7vv` runs on Render Free (`plan: free`, 512 MB RAM, `autoDeploy: false`). Do not deploy or mutate secrets without explicit owner approval.
+
+- **Gemini Primary & Secondary (Required for Live Text AI on Render Free):**
+  - `ALLOW_CLOUD_INFERENCE=true`
+  - `LLM_PROVIDER=gemini`
+  - `GEMINI_API_BASE_URL=https://generativelanguage.googleapis.com`
+  - `GEMINI_PRIMARY_MODEL=gemini-3.8-flash`
+  - `GEMINI_SECONDARY_MODEL=gemini-3.5-flash-lite`
+  - `GEMINI_API_KEY=<secret stored only in Render Environment Secrets>`
+- **Ollama Last-Resort Provider (Keep Disabled Unless Hosting Separate Private Node):**
+  - `OLLAMA_ENABLED=false` (set `true` only when a private/tunneled Ollama instance with >= 8–16 GB RAM is reachable from Render; `127.0.0.1:11434` inside Render Free has no GPU/weights and cannot host `qwen3:8b` in 512 MB RAM)
+  - `OLLAMA_BASE_URL=<private HTTPS/tunneled or allowlisted host URL>`
+  - `OLLAMA_MODEL=<pulled model name, e.g. qwen3:8b>`
+  - `OLLAMA_ALLOWED_PRIVATE_HOSTS=<allowlisted internal/tunnel hostnames>`
+- **Deployment & Rollback Procedure (`autoDeploy: false`):**
+  1. Promote verified `dev` changes via the reviewed PR into `main` only after explicit owner approval.
+  2. In Render Dashboard (`convora-api-u7vv`), confirm env vars above, run **Manual Deploy -> Deploy latest commit** (`main`), and monitor logs (`request_id`, sanitized status only — never API keys or prompts).
+  3. Verify `/health` (`200`), `/ready` (`200`, `database: "ok"`, expected `model_adapter`), and `/api/v1/ai/health` (authenticated admin check showing `gemini_primary` / `gemini_secondary`).
+  4. **Rollback:** Trigger **Rollback** to the prior healthy Render deploy or disable `GEMINI_API_KEY` / revert the PR on `main`; never force-push or drop database tables.
 
 ### Speech-to-Text (`apps/api/app/speech/transcriber.py`)
 
-- **Current Render Free Deployment:** `STT_BACKEND=stub` (`DeterministicStubTranscriber`) because `faster-whisper` weights (`small` ~500 MB / `tiny` ~75 MB) exceed Render Free 512 MB RAM limits.
+- **Current Render Free Deployment:** `STT_BACKEND=stub` (`DeterministicStubTranscriber`) because `faster-whisper` weights (`small` ~500 MB / `tiny` ~75 MB) exceed Render Free 512 MB RAM limits, and Gemini text generation does not provide Whisper transcription.
 - **Audio & Privacy Controls:** `apps/api/app/speech/normalizer.py` normalizes uploads via `ffmpeg -protocol_whitelist file` to 16 kHz mono WAV (`MAX_AUDIO_BYTES=50 MB`, `MAX_AUDIO_MINUTES=45`, `FFMPEG_TIMEOUT_SECONDS=30`), offloaded via `asyncio.to_thread`. Consent (`recording` + `transcription`) is re-verified inside the worker, card/ID digits are masked in transcripts and word timestamps, and temporary audio is deleted immediately unless org retention is enabled.
-- **Enabling Real STT:** Deploy on a worker/container with >= 2 GB RAM, install `faster-whisper`, and set `STT_BACKEND=faster_whisper` (`WHISPER_MODEL_SIZE=small`, `WHISPER_FALLBACK_MODEL_SIZE=tiny`, `WHISPER_DEVICE=cpu`, `WHISPER_COMPUTE_TYPE=int8`). Alternatively, for low-RAM containers with explicit cloud authorization, `HttpWhisperTranscriber` (`apps/api/app/speech/transcriber.py`) supports an OpenAI-compatible HTTPS `/audio/transcriptions` gateway strictly behind `ALLOW_CLOUD_INFERENCE=true`, `STT_BACKEND=http_whisper`, SSRF-checked `STT_API_URL`, and `STT_API_KEY`. `GET /api/v1/speech/health` reports active STT mode honestly without loading weights. Do not represent `STT_BACKEND=stub` as live speech transcription.
+- **Enabling Real STT:** Deploy on a worker/container with >= 2 GB RAM, install `faster-whisper`, and set `STT_BACKEND=faster_whisper` (`WHISPER_MODEL_SIZE=small`, `WHISPER_FALLBACK_MODEL_SIZE=tiny`, `WHISPER_DEVICE=cpu`, `WHISPER_COMPUTE_TYPE=int8`). Alternatively, with explicit cloud authorization (`ALLOW_CLOUD_INFERENCE=true`), `HttpWhisperTranscriber` (`STT_BACKEND=http_whisper`) supports an OpenAI-compatible HTTPS `/audio/transcriptions` gateway (such as Groq Whisper free tier, subject to RPM/daily audio limits and zero-ZDR/account privacy review) via SSRF-checked `STT_API_URL`, `STT_API_KEY`, and `STT_API_MODEL` (e.g. `whisper-large-v3-turbo`). `GET /api/v1/speech/health` reports active STT mode (`is_stub`) honestly without loading weights. Do not represent `STT_BACKEND=stub` as live speech transcription.

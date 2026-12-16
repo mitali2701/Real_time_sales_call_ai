@@ -77,9 +77,10 @@ class SuggestionsOut(_StrictAiSchema):
 
 
 class ProvenanceOut(_StrictAiSchema):
-    """Model/rule provenance attached to every persisted AI analysis output."""
+    """Model provenance attached to every persisted AI analysis/assistant/copilot output."""
 
     model: str = Field(min_length=1, max_length=120)
+    provider: str = Field(default="", max_length=64)
     digest: str = Field(default="", max_length=128)
     tier: Literal["primary", "secondary", "fallback", "escalation"]
     latency_ms: int = Field(default=0, ge=0)

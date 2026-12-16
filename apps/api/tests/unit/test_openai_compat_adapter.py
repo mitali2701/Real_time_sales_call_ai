@@ -244,14 +244,14 @@ async def test_openai_compat_health_check_and_model_router_fallback() -> None:
         assert "not listed" in missing.detail
 
         router = ModelRouter(primary_adapter=adapter, settings=Settings())
-        outcome = await router.execute(
-            org_id=uuid.uuid4(),
-            actor_user_id=None,
-            task_type="assistant",
-            system_prompt="sys",
-            user_prompt="usr",
-            fallback_fn=lambda: {"answer": "deterministic-safe-fallback"},
-        )
-        assert outcome.status == "fallback"
-        assert outcome.tier == "fallback"
-        assert outcome.payload == {"answer": "deterministic-safe-fallback"}
+        from app.ai.router import AIProviderUnavailableError
+
+        with pytest.raises(AIProviderUnavailableError) as unavail:
+            await router.execute(
+                org_id=uuid.uuid4(),
+                actor_user_id=None,
+                task_type="assistant",
+                system_prompt="sys",
+                user_prompt="usr",
+            )
+        assert unavail.value.status == 503

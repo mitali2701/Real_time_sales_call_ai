@@ -16,12 +16,8 @@ from app.ai.adapters import (
     LLMTimeoutError,
     LLMUnavailableError,
 )
-from app.ai.fallback import (
-    FallbackUnavailableError,
-    build_template_fallback,
-    classify_sentiment_rules,
-)
 from app.ai.router import (
+    AIProviderUnavailableError,
     CircuitBreaker,
     InMemoryAiUsageRepository,
     ModelRouter,
@@ -75,7 +71,6 @@ async def test_a01_invalid_json_repair_retry_then_secondary_and_fallback() -> No
         user_prompt="Customer loved it!",
         request_id="req-a01-1",
         validator=_validate,
-        fallback_fn=lambda: classify_sentiment_rules("Customer loved it!"),
     )
     assert attempts == 2
     assert res.tier == "primary"
@@ -84,7 +79,7 @@ async def test_a01_invalid_json_repair_retry_then_secondary_and_fallback() -> No
     assert usage.logs[0].tier == "primary"
     assert usage.logs[0].status == "succeeded"
 
-    # Both primary and secondary always return broken JSON -> bounded repair + fallback
+    # Primary and secondary return invalid JSON -> honest 503 unavailable (never fabricated)
     always_bad = DeterministicStubLLMAdapter(
         handler=lambda r: LLMGenerateResult(text="not-json", model=r.model)
     )
@@ -94,21 +89,18 @@ async def test_a01_invalid_json_repair_retry_then_secondary_and_fallback() -> No
         secondary_adapter=always_bad,
         usage_repo=usage,
     )
-    res_fb = await router_fb.execute(
-        org_id=org_id,
-        actor_user_id=user_id,
-        task_type="sentiment",
-        system_prompt="Prompt never logged",
-        user_prompt="Customer complained it is too expensive and slow",
-        request_id="req-a01-2",
-        validator=_validate,
-        fallback_fn=lambda: classify_sentiment_rules(
-            "Customer complained it is too expensive and slow"
-        ),
-    )
-    assert res_fb.tier == "fallback"
-    assert res_fb.status == "fallback"
-    assert res_fb.payload is not None and res_fb.payload["label"] == "negative"
+    with pytest.raises(AIProviderUnavailableError) as unavail_exc:
+        await router_fb.execute(
+            org_id=org_id,
+            actor_user_id=user_id,
+            task_type="sentiment",
+            system_prompt="Prompt never logged",
+            user_prompt="Customer complained it is too expensive and slow",
+            request_id="req-a01-2",
+            validator=_validate,
+        )
+    assert unavail_exc.value.status == 503
+    assert usage.logs[-1].status == "failed"
 
 
 @pytest.mark.anyio
@@ -142,9 +134,6 @@ async def test_a02_a03_timeout_failover_circuit_breaker_and_escalation() -> None
             task_type="summary",
             system_prompt="s",
             user_prompt="Need help with my vehicle booking.",
-            fallback_fn=lambda: build_template_fallback(
-                "summary", text="Need help with my vehicle booking."
-            ),
         )
         assert out.tier == "secondary"
 
@@ -160,7 +149,7 @@ async def test_a02_a03_timeout_failover_circuit_breaker_and_escalation() -> None
     assert out4.tier == "secondary"
     assert len(primary_timeout.calls) == calls_before
 
-    # When both offline AND fallback refuses -> explicit escalation without crash
+    # When both offline -> honest 503 AIProviderUnavailableError without fabricated output
     offline = DeterministicStubLLMAdapter(
         handler=lambda _r: (_ for _ in ()).throw(LLMUnavailableError("Ollama stopped"))
     )
@@ -172,21 +161,16 @@ async def test_a02_a03_timeout_failover_circuit_breaker_and_escalation() -> None
         usage_repo=usage,
     )
 
-    def _no_fallback() -> dict[str, object] | None:
-        raise FallbackUnavailableError("Cannot answer safely without model.")
-
-    esc_out = await router_esc.execute(
-        org_id=org_id,
-        actor_user_id=None,
-        task_type="custom_unsafe_task",
-        system_prompt="s",
-        user_prompt="u",
-        fallback_fn=_no_fallback,
-    )
-    assert esc_out.tier == "escalation"
-    assert esc_out.status == "escalated"
-    assert esc_out.escalated is True
-    assert usage.logs[-1].status == "escalated"
+    with pytest.raises(AIProviderUnavailableError) as esc_err:
+        await router_esc.execute(
+            org_id=org_id,
+            actor_user_id=None,
+            task_type="custom_unsafe_task",
+            system_prompt="s",
+            user_prompt="u",
+        )
+    assert esc_err.value.status == 503
+    assert usage.logs[-1].status == "failed"
 
 
 @pytest.mark.anyio
@@ -216,7 +200,6 @@ async def test_a12_quota_enforced_before_model_call_and_metadata_only_logs() -> 
         task_type="intent",
         system_prompt="TOP_SECRET_PROMPT_MARKER",
         user_prompt="SECRET_TRANSCRIPT_MARKER",
-        fallback_fn=lambda: {"label": "general_inquiry", "confidence": 0.5},
     )
     assert len(stub.calls) == 1
 
