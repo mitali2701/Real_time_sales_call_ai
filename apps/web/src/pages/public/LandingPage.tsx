@@ -55,7 +55,7 @@ const FAQ_ITEMS: readonly { q: string; a: ReactNode }[] = [
   },
   {
     q: "What should I know about the Free Public Beta?",
-    a: "The public beta runs on free starter hosting, so the app may take 30–50 seconds to wake up after periods of inactivity. AI requests follow shared usage limits (with automatic fallback summaries if busy), and signup verification emails currently reach approved beta test addresses while custom email domain setup is pending.",
+    a: "The public beta runs on free starter hosting, so the app may take 30–50 seconds to wake up after periods of inactivity. Live AI features use free-tier provider quotas with automatic secondary model failover and display an honest unavailable notice when all providers are exhausted, while signup verification emails currently reach approved beta test addresses until a custom email domain is verified.",
   },
 ];
 

@@ -325,11 +325,19 @@ export function ConversationsPage() {
               This permanently removes &ldquo;{confirmDelete.title}&rdquo;, its transcript segments,
               analysis, and temporary audio blobs.
             </p>
+            {deleteMutation.error ? (
+              <div className="mt-3">
+                <Alert error={deleteMutation.error} />
+              </div>
+            ) : null}
             <div className="mt-5 flex flex-wrap justify-end gap-2">
               <Button
                 variant="secondary"
                 disabled={deleteMutation.isPending}
-                onClick={() => setConfirmDelete(null)}
+                onClick={() => {
+                  deleteMutation.reset();
+                  setConfirmDelete(null);
+                }}
               >
                 Cancel
               </Button>

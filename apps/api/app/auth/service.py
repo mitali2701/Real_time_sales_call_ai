@@ -709,3 +709,73 @@ class AuthService:
             )
         )
         await repo.commit()
+
+    async def change_password(
+        self,
+        *,
+        repo: AuthRepository,
+        auth: AuthenticatedSession,
+        current_password: str,
+        new_password: str,
+        request_id: str,
+        client_ip: str | None,
+    ) -> int:
+        """Verify current password, enforce policy, update Argon2id hash, and revoke sessions."""
+        ip_hash = hash_metadata(client_ip, self._settings.validated_secret_key)
+        now = datetime.now(UTC)
+        verified = await asyncio.to_thread(
+            self._password_service.verify_password,
+            auth.user.password_hash,
+            current_password,
+        )
+        if not verified:
+            await self._record_audit(
+                repo,
+                AuditEventInput(
+                    org_id=auth.active_org_id,
+                    actor_user_id=auth.user.id,
+                    action="auth.password_change",
+                    target_type="user",
+                    target_id=str(auth.user.id),
+                    result="failure",
+                    request_id=request_id,
+                    ip_hash=ip_hash,
+                    diff_summary={"reason": "invalid_current_password"},
+                ),
+            )
+            await repo.commit()
+            raise ProblemError(
+                status=400,
+                title="Invalid current password",
+                detail="Current password is incorrect.",
+                problem_type="auth/invalid-current-password",
+            )
+
+        validate_password_policy(new_password)
+        if new_password == current_password:
+            raise ProblemError(
+                status=422,
+                title="Validation failed",
+                detail="new_password: must differ from current password",
+                problem_type="validation",
+            )
+
+        new_hash = await asyncio.to_thread(self._password_service.hash_password, new_password)
+        await repo.update_user_password_hash(auth.user.id, new_hash)
+        revoked_count = await repo.revoke_all_user_sessions(user_id=auth.user.id, now=now)
+        await self._record_audit(
+            repo,
+            AuditEventInput(
+                org_id=auth.active_org_id,
+                actor_user_id=auth.user.id,
+                action="auth.password_change",
+                target_type="user",
+                target_id=str(auth.user.id),
+                result="success",
+                request_id=request_id,
+                ip_hash=ip_hash,
+                diff_summary={"revoked_sessions": revoked_count},
+            ),
+        )
+        await repo.commit()
+        return revoked_count

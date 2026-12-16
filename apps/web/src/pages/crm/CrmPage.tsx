@@ -1,5 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Briefcase, CalendarClock, CheckCircle2, Plus, RefreshCw, Tags, UserPlus, Users } from "lucide-react";
+import {
+  Briefcase,
+  CalendarClock,
+  CheckCircle2,
+  Download,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Tags,
+  Trash2,
+  UserPlus,
+  Users,
+} from "lucide-react";
 import { useState } from "react";
 import { ApiError } from "../../api/client";
 import {
@@ -8,11 +20,14 @@ import {
   createLead,
   createTag,
   createTask,
+  deleteCustomerPrivacy,
+  exportCustomerPrivacy,
   getCrmStages,
   getCustomerDetail,
   listCustomers,
   listLeads,
   listTasks,
+  updateCustomer,
   updateLead,
   updateTask,
 } from "../../api/endpoints";
@@ -20,6 +35,7 @@ import type { CrmLead, CrmTask } from "../../api/types";
 import { Alert } from "../../components/ui/Alert";
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
+import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { Input } from "../../components/ui/Input";
 import { EmptyState, LoadingState } from "../../components/ui/LoadingState";
 import { PageHeader } from "../../components/ui/PageHeader";
@@ -51,6 +67,7 @@ export function CrmPage() {
   const { user } = useAuth();
   const orgId = user?.active_org_id ?? null;
   const canWrite = hasPermission(user?.role, "crm:write");
+  const canManagePrivacy = hasPermission(user?.role, "privacy:manage");
   const queryClient = useQueryClient();
 
   const [tab, setTab] = useState<CrmTab>("leads");
@@ -81,8 +98,15 @@ export function CrmPage() {
   const [taskCustomerId, setTaskCustomerId] = useState("");
   const [taskDueAt, setTaskDueAt] = useState("");
 
-  // Tag form
+  // Tag form & customer edit / GDPR privacy state
   const [tagName, setTagName] = useState("");
+  const [editingCustomer, setEditingCustomer] = useState(false);
+  const [editCustName, setEditCustName] = useState("");
+  const [editCustEmail, setEditCustEmail] = useState("");
+  const [editCustPhone, setEditCustPhone] = useState("");
+  const [privacyNotice, setPrivacyNotice] = useState<string | null>(null);
+  const [confirmPrivacyDelete, setConfirmPrivacyDelete] = useState(false);
+  const [exportingPrivacy, setExportingPrivacy] = useState(false);
 
   const [nowMs] = useState(() => Date.now());
   const [prevOrgId, setPrevOrgId] = useState(orgId);
@@ -91,6 +115,9 @@ export function CrmPage() {
     setSelectedCustomerId(null);
     setPendingStageLead(null);
     setActionError(null);
+    setPrivacyNotice(null);
+    setEditingCustomer(false);
+    setConfirmPrivacyDelete(false);
     setLeadCustomerId("");
     setTaskCustomerId("");
   }
@@ -180,6 +207,57 @@ export function CrmPage() {
     onError: (err) => setActionError(formatError(err)),
   });
 
+  const updateCustomerMutation = useMutation({
+    mutationFn: () => {
+      if (!selectedCustomerId) throw new Error("Customer required");
+      return updateCustomer(selectedCustomerId, {
+        full_name: editCustName.trim(),
+        email: editCustEmail.trim(),
+        phone: editCustPhone.trim(),
+      });
+    },
+    onSuccess: () => {
+      setActionError(null);
+      setEditingCustomer(false);
+      void queryClient.invalidateQueries({ queryKey: ["crm", orgId] });
+    },
+    onError: (err) => setActionError(formatError(err)),
+  });
+
+  const privacyDeleteMutation = useMutation({
+    mutationFn: (customerId: string) => deleteCustomerPrivacy(customerId),
+    onSuccess: (summary) => {
+      setActionError(null);
+      setConfirmPrivacyDelete(false);
+      setSelectedCustomerId(null);
+      setEditingCustomer(false);
+      setPrivacyNotice(
+        `Cascade deleted customer: ${summary.conversations_deleted} conversation(s) and ${summary.audio_blobs_removed} audio object(s) removed.`,
+      );
+      void queryClient.invalidateQueries({ queryKey: ["crm", orgId] });
+    },
+    onError: (err) => setActionError(formatError(err)),
+  });
+
+  async function handleExportCustomerPrivacy(customerId: string) {
+    setActionError(null);
+    setExportingPrivacy(true);
+    try {
+      const bundle = await exportCustomerPrivacy(customerId);
+      const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `customer-${customerId}-export.json`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setActionError(formatError(err));
+    } finally {
+      setExportingPrivacy(false);
+    }
+  }
+
   const createTaskMutation = useMutation({
     mutationFn: () =>
       createTask({
@@ -259,6 +337,12 @@ export function CrmPage() {
         tone="teal"
         breadcrumbs={[{ label: "Workspace", to: "/dashboard" }, { label: "CRM & Leads" }]}
       />
+
+      {privacyNotice && (
+        <Alert variant="success" title="Privacy action completed">
+          {privacyNotice}
+        </Alert>
+      )}
 
       {actionError && (
         <Alert variant="error" title="CRM action failed">
@@ -608,13 +692,73 @@ export function CrmPage() {
             ) : customerDetailQuery.data ? (
               <div className="space-y-4">
                 <div className="rounded-xl bg-[#faf8f5] p-3.5">
-                  <div className="text-base font-bold text-[#1c1726]">
-                    {customerDetailQuery.data.customer.full_name}
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-base font-bold text-[#1c1726]">
+                        {customerDetailQuery.data.customer.full_name}
+                      </div>
+                      <div className="mt-0.5 text-xs text-[#554c66]">
+                        {customerDetailQuery.data.customer.email || "No email"} ·{" "}
+                        {customerDetailQuery.data.customer.phone || "No phone"}
+                      </div>
+                    </div>
+                    {canWrite && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        aria-label="Edit customer"
+                        onClick={() => {
+                          setEditCustName(customerDetailQuery.data.customer.full_name);
+                          setEditCustEmail(customerDetailQuery.data.customer.email);
+                          setEditCustPhone(customerDetailQuery.data.customer.phone);
+                          setEditingCustomer((prev) => !prev);
+                        }}
+                      >
+                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                      </Button>
+                    )}
                   </div>
-                  <div className="mt-0.5 text-xs text-[#554c66]">
-                    {customerDetailQuery.data.customer.email}{" "}
-                    {customerDetailQuery.data.customer.phone}
-                  </div>
+                  {editingCustomer && canWrite ? (
+                    <form
+                      aria-label="Edit customer form"
+                      className="mt-3 space-y-2 border-t border-[#e5ded1] pt-3"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (!editCustName.trim()) return;
+                        updateCustomerMutation.mutate();
+                      }}
+                    >
+                      <Input
+                        label="Edit full name"
+                        value={editCustName}
+                        onChange={(e) => setEditCustName(e.target.value)}
+                        required
+                      />
+                      <Input
+                        label="Edit email"
+                        type="email"
+                        value={editCustEmail}
+                        onChange={(e) => setEditCustEmail(e.target.value)}
+                      />
+                      <Input
+                        label="Edit phone"
+                        value={editCustPhone}
+                        onChange={(e) => setEditCustPhone(e.target.value)}
+                      />
+                      <div className="flex gap-2">
+                        <Button type="submit" isLoading={updateCustomerMutation.isPending}>
+                          Save changes
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          onClick={() => setEditingCustomer(false)}
+                        >
+                          Cancel
+                        </Button>
+                      </div>
+                    </form>
+                  ) : null}
                 </div>
 
                 {canWrite && (
@@ -641,6 +785,50 @@ export function CrmPage() {
 
                 <div>
                   <h3 className="mb-2 text-xs font-bold tracking-wider text-[#5b21b6] uppercase">
+                    Linked Leads ({customerDetailQuery.data.leads.length})
+                  </h3>
+                  {customerDetailQuery.data.leads.length === 0 ? (
+                    <p className="text-xs text-[#716784]">No linked leads yet.</p>
+                  ) : (
+                    <ul className="space-y-1.5 text-xs">
+                      {customerDetailQuery.data.leads.map((l) => (
+                        <li
+                          key={l.id}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-[#e5ded1] bg-[#faf8f5] px-2.5 py-1.5"
+                        >
+                          <span className="truncate font-semibold text-[#1c1726]">{l.title}</span>
+                          <Badge tone="brand">{l.stage}</Badge>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
+                <div>
+                  <h3 className="mb-2 text-xs font-bold tracking-wider text-[#0f766e] uppercase">
+                    Follow-up Tasks ({customerDetailQuery.data.tasks.length})
+                  </h3>
+                  {customerDetailQuery.data.tasks.length === 0 ? (
+                    <p className="text-xs text-[#716784]">No tasks linked to this customer.</p>
+                  ) : (
+                    <ul className="space-y-1.5 text-xs">
+                      {customerDetailQuery.data.tasks.map((t) => (
+                        <li
+                          key={t.id}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-[#e5ded1] bg-[#faf8f5] px-2.5 py-1.5"
+                        >
+                          <span className="truncate font-semibold text-[#1c1726]">{t.title}</span>
+                          <Badge tone={t.status === "completed" ? "success" : "neutral"}>
+                            {t.status}
+                          </Badge>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
+                <div>
+                  <h3 className="mb-2 text-xs font-bold tracking-wider text-[#5b21b6] uppercase">
                     Activity Timeline
                   </h3>
                   {customerDetailQuery.data.timeline.length === 0 ? (
@@ -661,6 +849,48 @@ export function CrmPage() {
                     </ul>
                   )}
                 </div>
+
+                {canManagePrivacy && (
+                  <div className="space-y-2 border-t border-[#e5ded1] pt-3">
+                    <p className="text-xs font-bold tracking-wider text-[#dc4a38] uppercase">
+                      Owner GDPR Privacy Controls
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        isLoading={exportingPrivacy}
+                        onClick={() =>
+                          void handleExportCustomerPrivacy(customerDetailQuery.data.customer.id)
+                        }
+                      >
+                        <Download className="h-3.5 w-3.5" aria-hidden="true" /> Export data JSON
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="danger"
+                        onClick={() => setConfirmPrivacyDelete(true)}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> Delete customer &amp; calls
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                <ConfirmDialog
+                  open={confirmPrivacyDelete}
+                  title={`Cascade Delete ${customerDetailQuery.data.customer.full_name}?`}
+                  description="This permanently removes this customer record, all linked conversations, transcript segments, consent trails, and stored audio objects."
+                  confirmLabel="Permanently delete"
+                  variant="danger"
+                  isBusy={privacyDeleteMutation.isPending}
+                  onCancel={() => setConfirmPrivacyDelete(false)}
+                  onConfirm={() => {
+                    if (customerDetailQuery.data?.customer.id) {
+                      privacyDeleteMutation.mutate(customerDetailQuery.data.customer.id);
+                    }
+                  }}
+                />
               </div>
             ) : null}
           </div>

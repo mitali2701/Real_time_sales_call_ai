@@ -187,8 +187,9 @@ describe("Public SaaS Landing, Interactive Demo & Legal Pages", () => {
         screen.getByText(/Organization-Isolated Database Storage \(Neon\)/i),
       ).toBeInTheDocument();
       expect(
-        screen.getByText(/AI & Speech Processing \(Groq, when enabled\)/i),
+        screen.getByText(/AI & Speech Processing \(Gemini \/ Optional Cloud Providers\)/i),
       ).toBeInTheDocument();
+      expect(screen.getByText(/honest unavailable notice rather than fabricating/i)).toBeInTheDocument();
       expect(screen.getByText(/Beta Verification Emails \(Resend\)/i)).toBeInTheDocument();
       expect(screen.getByText(/onboarding@resend\.dev/i)).toBeInTheDocument();
       expect(screen.getByText(/SOC 2, ISO 27001, or HIPAA certification/i)).toBeInTheDocument();

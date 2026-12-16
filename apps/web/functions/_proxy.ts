@@ -72,7 +72,13 @@ function problemResponse(status: number, problemType: string, title: string, det
     }),
     {
       status,
-      headers: { "content-type": "application/problem+json" },
+      headers: {
+        "content-type": "application/problem+json",
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+        "x-frame-options": "DENY",
+        "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      },
     },
   );
 }

@@ -69,6 +69,9 @@ export function TicketsPage() {
   const [priority, setPriority] = useState<TicketPriority>("normal");
   const [reason, setReason] = useState<EscalationReason>("customer_request");
   const [actionError, setActionError] = useState<unknown>(null);
+  const [draftOverrides, setDraftOverrides] = useState<
+    Record<string, { priority?: TicketPriority; assignedTo?: string | null }>
+  >({});
 
   const [prevOrgId, setPrevOrgId] = useState(orgId);
   if (prevOrgId !== orgId) {
@@ -78,6 +81,7 @@ export function TicketsPage() {
     setSubject("");
     setDescription("");
     setActionError(null);
+    setDraftOverrides({});
   }
 
   const ticketsQuery = useQuery({
@@ -119,7 +123,19 @@ export function TicketsPage() {
   });
 
   const confirmMutation = useMutation({
-    mutationFn: (ticketId: string) => confirmTicketDraft(ticketId, {}),
+    mutationFn: ({
+      ticketId,
+      priority: overridePriority,
+      assignedTo,
+    }: {
+      ticketId: string;
+      priority?: TicketPriority;
+      assignedTo?: string | null;
+    }) =>
+      confirmTicketDraft(ticketId, {
+        ...(overridePriority ? { priority: overridePriority } : {}),
+        ...(assignedTo !== undefined ? { assigned_to: assignedTo } : {}),
+      }),
     onSuccess: async () => {
       setActionError(null);
       await invalidateTickets();
@@ -348,13 +364,63 @@ export function TicketsPage() {
                 {canWrite ? (
                   <div className="flex flex-wrap items-center gap-2">
                     {ticket.status === "draft" ? (
-                      <Button
-                        isLoading={confirmMutation.isPending}
-                        onClick={() => confirmMutation.mutate(ticket.id)}
-                      >
-                        <CheckCircle2 className="h-4 w-4" />
-                        Confirm &amp; Open Ticket
-                      </Button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <select
+                          aria-label={`Draft priority for ${ticket.subject}`}
+                          value={draftOverrides[ticket.id]?.priority ?? ticket.priority}
+                          onChange={(e) =>
+                            setDraftOverrides((prev) => ({
+                              ...prev,
+                              [ticket.id]: {
+                                ...prev[ticket.id],
+                                priority: e.target.value as TicketPriority,
+                              },
+                            }))
+                          }
+                          className="rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-2.5 py-1.5 text-xs font-medium text-[#1c1726]"
+                        >
+                          <option value="low">Low</option>
+                          <option value="normal">Normal</option>
+                          <option value="high">High</option>
+                          <option value="urgent">Urgent</option>
+                        </select>
+                        {canReadMembers && members.length > 0 ? (
+                          <select
+                            aria-label={`Draft assignee for ${ticket.subject}`}
+                            value={draftOverrides[ticket.id]?.assignedTo ?? (ticket.assigned_to ?? "")}
+                            onChange={(e) =>
+                              setDraftOverrides((prev) => ({
+                                ...prev,
+                                [ticket.id]: {
+                                  ...prev[ticket.id],
+                                  assignedTo: e.target.value || null,
+                                },
+                              }))
+                            }
+                            className="max-w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-2.5 py-1.5 text-xs font-medium text-[#1c1726]"
+                          >
+                            <option value="">Unassigned</option>
+                            {members.map((m) => (
+                              <option key={m.user_id} value={m.user_id}>
+                                {m.email} ({m.role})
+                              </option>
+                            ))}
+                          </select>
+                        ) : null}
+                        <Button
+                          isLoading={confirmMutation.isPending}
+                          onClick={() =>
+                            confirmMutation.mutate({
+                              ticketId: ticket.id,
+                              priority: draftOverrides[ticket.id]?.priority,
+                              assignedTo: draftOverrides[ticket.id]?.assignedTo,
+                            })
+                          }
+                        >
+                          <CheckCircle2 className="h-4 w-4" />
+                          Confirm &amp; Open Ticket
+                        </Button>
+                      </div>
                     ) : (
                       <>
                         {canReadMembers && members.length > 0 ? (

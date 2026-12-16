@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field
@@ -30,6 +30,7 @@ from app.errors import ProblemError
 from app.knowledge.router import get_file_storage_backend
 from app.knowledge.storage import FileStorageBackend
 from app.orgs.setup import SetupRepository, get_setup_repository
+from app.speech.repository import SpeechRepository, get_speech_repository
 
 consent_router = APIRouter(tags=["conversations-consent"])
 
@@ -131,6 +132,54 @@ class PrivacyDeleteOut(_StrictModel):
     customer_id: uuid.UUID
     conversations_deleted: int
     audio_blobs_removed: int
+
+
+class RetentionPurgeOut(_StrictModel):
+    """Metadata-only summary of manually triggered organization retention purge."""
+
+    conversations_deleted: int
+    audio_blobs_removed: int
+
+
+class PrivacyExportSegmentOut(_StrictModel):
+    """Redacted transcript segment inside a GDPR customer export."""
+
+    id: uuid.UUID
+    segment_index: int
+    speaker_label: str
+    speaker_role: str
+    start_ms: int
+    end_ms: int
+    text: str
+
+
+class PrivacyExportConversationOut(_StrictModel):
+    """Conversation, consent audit trail, and transcript segments inside customer export."""
+
+    conversation: ConversationOut
+    consent_history: list[ConsentOut]
+    segments: list[PrivacyExportSegmentOut]
+
+
+class PrivacyExportCustomerOut(_StrictModel):
+    """Customer profile included in GDPR subject access export."""
+
+    id: uuid.UUID
+    org_id: uuid.UUID
+    full_name: str
+    email: str
+    phone: str
+    source: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class PrivacyExportOut(_StrictModel):
+    """Owner-only GDPR data-subject export bundle."""
+
+    exported_at: datetime
+    customer: PrivacyExportCustomerOut
+    conversations: list[PrivacyExportConversationOut]
 
 
 # get_consent_repository is imported from app.consent.repository and re-exported here.
@@ -435,4 +484,102 @@ async def privacy_delete_customer(
         customer_id=payload.customer_id,
         conversations_deleted=conv_cnt,
         audio_blobs_removed=blob_cnt,
+    )
+
+
+@consent_router.get("/privacy/export", response_model=PrivacyExportOut)
+async def privacy_export_customer(
+    request: Request,
+    customer_id: uuid.UUID = Query(...),
+    auth: AuthenticatedSession = Depends(require_permission("privacy:manage")),
+    repo: ConsentRepository = Depends(get_consent_repository),
+    speech_repo: SpeechRepository = Depends(get_speech_repository),
+    storage: FileStorageBackend = Depends(get_file_storage_backend),
+    settings: Settings = Depends(get_app_settings),
+) -> PrivacyExportOut:
+    """Owner-only audited customer data export including consent history and segments."""
+    svc = ConsentService(settings=settings, storage=storage)
+    customer, conv_items = await svc.export_customer_data(
+        repo=repo,
+        auth=auth,
+        customer_id=customer_id,
+        request_id=get_request_id(request),
+        client_ip=_resolved_ip(request, settings),
+    )
+    exported_conversations: list[PrivacyExportConversationOut] = []
+    for conv, history in conv_items:
+        segments = await speech_repo.list_segments(conv.org_id, conv.id)
+        exported_conversations.append(
+            PrivacyExportConversationOut(
+                conversation=_to_conv_out(conv),
+                consent_history=[_to_consent_out(h) for h in history],
+                segments=[
+                    PrivacyExportSegmentOut(
+                        id=s.id,
+                        segment_index=s.segment_index,
+                        speaker_label=s.speaker_label,
+                        speaker_role=s.speaker_role,
+                        start_ms=s.start_ms,
+                        end_ms=s.end_ms,
+                        text=s.text,
+                    )
+                    for s in segments
+                ],
+            )
+        )
+    return PrivacyExportOut(
+        exported_at=datetime.now(UTC),
+        customer=PrivacyExportCustomerOut(
+            id=customer.id,
+            org_id=customer.org_id,
+            full_name=customer.full_name,
+            email=customer.email,
+            phone=customer.phone,
+            source=customer.source,
+            created_at=customer.created_at,
+            updated_at=customer.updated_at,
+        ),
+        conversations=exported_conversations,
+    )
+
+
+@consent_router.post(
+    "/org/retention/purge",
+    response_model=RetentionPurgeOut,
+    responses={
+        401: {"description": "Authentication required"},
+        403: {"description": "Forbidden (requires privacy:manage) or CSRF failed"},
+    },
+)
+async def purge_org_retention(
+    request: Request,
+    auth: AuthenticatedSession = Depends(require_permission("privacy:manage")),
+    repo: ConsentRepository = Depends(get_consent_repository),
+    storage: FileStorageBackend = Depends(get_file_storage_backend),
+    settings: Settings = Depends(get_app_settings),
+) -> RetentionPurgeOut:
+    """Owner-only immediate trigger for retention cleanup within active organization."""
+    verify_csrf_and_origin(
+        request,
+        expected_csrf_hash=auth.session.csrf_token_hash,
+        settings=settings,
+    )
+    if auth.active_org_id is None:
+        raise ProblemError(
+            status=403,
+            title="Active organization required",
+            detail="Active organization is required.",
+            problem_type="auth/org-required",
+        )
+    summary = await ConsentService(settings=settings, storage=storage).run_retention_purge_for_org(
+        repo=repo,
+        org_id=auth.active_org_id,
+        actor_user_id=auth.user.id,
+        request_id=get_request_id(request),
+        client_ip=_resolved_ip(request, settings),
+    )
+    await repo.commit()
+    return RetentionPurgeOut(
+        conversations_deleted=summary.deleted_conversations,
+        audio_blobs_removed=summary.deleted_audio_files,
     )

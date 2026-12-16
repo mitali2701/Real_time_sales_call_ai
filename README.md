@@ -15,7 +15,7 @@
 Key architectural guarantees verified in the codebase and CI:
 - **PostgreSQL 16 + pgvector + Forced Row-Level Security (RLS):** Shared-schema multi-tenancy with server-derived `TenantContext` (`FORCE ROW LEVEL SECURITY` on all tenant-scoped tables under non-superuser `convora_app` role).
 - **Cookie Sessions, Argon2id & TOTP MFA:** `__Host-` session cookies (`HttpOnly`, `SameSite=Lax`, CSRF + `Origin` protection), database-backed rate limits, optional TOTP MFA with AES-256-GCM encrypted secrets, and append-only audit logs with secret/PII masking.
-- **Grounded Local-First AI & Deterministic Fallback:** Provider-neutral `LLMAdapter` targeting local/private Ollama with SSRF guards (`LLMUnsafeUrlError`), per-org daily token/request quotas, prompt-injection delimiting, calibrated hybrid RAG (`bge-m3` cosine + PostgreSQL FTS via RRF), and deterministic rule-based fallback when Ollama is offline.
+- **Grounded Real-Provider AI Chain & Fail-Closed Design:** Provider-neutral `LLMAdapter` supporting Google Gemini free-tier primary (`gemini-3.8-flash`) -> secondary (`gemini-3.5-flash-lite`) -> optional SSRF-guarded Ollama fallback (`LLMUnsafeUrlError`), per-org daily token/request quotas, prompt-injection delimiting, calibrated hybrid RAG (`bge-m3` cosine + PostgreSQL FTS via RRF), and honest HTTP `503` unavailability when every real provider is offline (never fabricating AI output).
 - **Configuration-Driven Industry Templates:** Versioned 12-section JSON Schema templates with tenant-isolated snapshots (`general`, `car_showroom`, and `mobile_retail` as Class A end-to-end workflows; 7 additional Class B seeded templates).
 
 ---
@@ -30,7 +30,7 @@ Full platform prerequisites and Windows/Linux details: [`docs/DEVELOPMENT_SETUP.
 - **Python 3.12+** (tested on Python 3.12 CI and Python 3.13 Windows)
 - **Node.js 22+** and `npm`
 - **FFmpeg** (required for MP3/M4A/WebM audio decoding; synthetic WAV uploads work without it)
-- **Ollama** *(optional)* — pull `qwen3:8b`, `gemma4:e4b`, or `phi3:mini` for local LLM inference; if offline, CONVORA AI degrades cleanly to deterministic rule-based fallback (`GET /api/v1/ready` reports `model_adapter: deterministic_fallback`).
+- **AI Provider (Free-Tier Gemini or Local Ollama):** configure free-tier `GEMINI_API_KEY` (`LLM_PROVIDER=gemini`, `ALLOW_CLOUD_INFERENCE=true`) or pull local `qwen3:8b` / `gemma4:e4b` via Ollama; if all real providers are offline, `/ready` reports `model_adapter: unavailable` and live AI endpoints fail closed with HTTP `503` rather than generating fake responses.
 
 ### 1. Start PostgreSQL 16 + pgvector
 
@@ -163,7 +163,7 @@ Classification strictly reflects code and verification currently committed on `d
 
 - **Architecture Overview:** [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) & Blueprint [`docs/blueprint/CONVORA_AI_Blueprint.md`](docs/blueprint/CONVORA_AI_Blueprint.md)
 - **Development Setup:** [`docs/DEVELOPMENT_SETUP.md`](docs/DEVELOPMENT_SETUP.md)
-- **API Route Reference:** [`docs/api/README.md`](docs/api/README.md) (`87` OpenAPI route paths: `85` `/api/v1/*` + `/health` + `/ready`)
+- **API Route Reference:** [`docs/api/README.md`](docs/api/README.md) (`91` OpenAPI route paths: `89` `/api/v1/*` + `/health` + `/ready`)
 - **Security Controls & ASVS Notes:** [`docs/security/asvs.md`](docs/security/asvs.md), [`docs/security/ci-gates.md`](docs/security/ci-gates.md)
 - **Operational Runbooks:** [`docs/runbooks/rollback.md`](docs/runbooks/rollback.md), [`docs/runbooks/README.md`](docs/runbooks/README.md)
 - **Live GitHub Status Tracker:** [`docs/PROJECT_STATUS.md`](docs/PROJECT_STATUS.md)
@@ -173,7 +173,7 @@ Classification strictly reflects code and verification currently committed on `d
 ## Known Limitations
 
 1. **Staging Live; Production Promotion & Zero-Cost Free-Tier Email Sandbox Scope:** Isolated staging (`convora-ai-web-staging`, `convora-api-staging`, Neon `convora-staging-ci`) is deployed and automated via `.github/workflows/deploy-staging.yml` and `zap-baseline.yml`. In free-tier operation without a paid custom domain, outbound email runs on Resend sandbox (`EMAIL_FROM=onboarding@resend.dev`), which only delivers to the Resend account owner's verified email and fails closed with HTTP `503` (`email-sandbox-restricted`, rolling back uncommitted registration/invitation rows and showing no false success banner) for external addresses. Visitors can evaluate workflows immediately without email signup via the read-only `/demo` experience (`apps/web/src/pages/public/DemoPage.tsx`). Full general external email delivery awaits owner custom-domain verification.
-2. **Offline / Fallback AI & Stub STT Without Provider Credentials:** On Render Free (512 MB RAM) without an Ollama host or explicit opt-in cloud API key (`ALLOW_CLOUD_INFERENCE=true` + `LLM_PROVIDER=openai_compatible` / `STT_BACKEND=http_whisper`), AI routes run deterministically via `FallbackRules` (`/ready` reports `deterministic_fallback`) and speech runs in honest `stub` mode (`/api/v1/speech/health`).
+2. **AI Provider Configuration & Free-Tier STT Scope:** Live generative AI routes require either `GEMINI_API_KEY` (`LLM_PROVIDER=gemini`, `ALLOW_CLOUD_INFERENCE=true`) or a private/tunneled Ollama host (`OLLAMA_ENABLED=true`). When no real AI provider is configured (e.g., current unpromoted production), `/ready` reports `model_adapter: unavailable` and live AI endpoints return an honest `503` error instead of canned text, while public `/demo` presents explicitly labeled sample previews. On Render Free (512 MB RAM), speech transcription runs in honest `stub` mode (`/api/v1/speech/health`) unless an HTTPS Whisper endpoint (`STT_BACKEND=http_whisper`) or >= 2 GB `faster_whisper` worker is attached.
 3. **Diarization in Container CI:** Real `pyannote` diarization requires an authorized `HF_TOKEN` and model download; default Compose/CI runs `DIARIZATION_BACKEND=stub` while preserving speaker role correction APIs.
 4. **In-App Notifications & Browser Audio:** Audio upload + self-contained segmented MediaRecorder chunk capture works over HTTPS / localhost; external email delivery defaults to console JSONL outbox locally (`EMAIL_TRANSPORT=console`) and requires an HTTPS email provider (`EMAIL_TRANSPORT=https` + `EMAIL_API_URL`/`EMAIL_API_KEY`) outside `local`/`test`.
 5. **No Regulatory Certification Claimed:** CONVORA AI `0.1.0` makes no claim of HIPAA, PCI-DSS, GDPR formal certification, or SOC 2 compliance.

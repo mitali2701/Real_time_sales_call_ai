@@ -1,6 +1,9 @@
 import { clearCsrfToken, setCsrfToken } from "../lib/csrf";
 import { apiDownloadText, apiRequest } from "./client";
 import type {
+  AiHealthOut,
+  AiSettingsOut,
+  AiSettingsUpdateIn,
   AnalyticsMetric,
   AnalyticsSeriesOut,
   AnalyticsSummaryOut,
@@ -15,6 +18,7 @@ import type {
   BranchOut,
   ConfirmTicketPayload,
   CreateTicketPayload,
+  CustomerPatchIn,
   IndustryTemplateDetailOut,
   IndustryTemplateSummaryOut,
   InvitationAcceptIn,
@@ -43,6 +47,14 @@ import type {
   CrmCustomerDetail,
   CrmLead,
   CrmTag,
+  MeExportOut,
+  NotificationOut,
+  PasswordChangeIn,
+  PrivacyDeleteOut,
+  PrivacyExportOut,
+  RetentionPolicyOut,
+  RetentionPolicyUpdateIn,
+  RetentionPurgeOut,
   CrmTask,
   HandoffIn,
   LiveGateOut,
@@ -802,6 +814,91 @@ export async function getSpeechHealth(): Promise<SttHealthOut | null> {
   } catch {
     return null;
   }
+}
+
+export async function getAiHealth(): Promise<AiHealthOut | null> {
+  try {
+    return await apiRequest<AiHealthOut>("/ai/health", { method: "GET" });
+  } catch {
+    return null;
+  }
+}
+
+export async function changeMyPassword(payload: PasswordChangeIn): Promise<MessageOut> {
+  return apiRequest<MessageOut>("/me/password", {
+    method: "POST",
+    body: payload,
+  });
+}
+
+export async function exportMyData(): Promise<MeExportOut> {
+  return apiRequest<MeExportOut>("/me/export", { method: "GET" });
+}
+
+export async function updateCustomer(
+  customerId: string,
+  payload: CustomerPatchIn,
+): Promise<CrmCustomer> {
+  return apiRequest<CrmCustomer>(`/customers/${encodeURIComponent(customerId)}`, {
+    method: "PATCH",
+    body: payload,
+  });
+}
+
+export async function deleteCustomerPrivacy(customerId: string): Promise<PrivacyDeleteOut> {
+  return apiRequest<PrivacyDeleteOut>("/privacy/delete", {
+    method: "POST",
+    body: { customer_id: customerId },
+  });
+}
+
+export async function exportCustomerPrivacy(customerId: string): Promise<PrivacyExportOut> {
+  return apiRequest<PrivacyExportOut>("/privacy/export", {
+    method: "GET",
+    query: { customer_id: customerId },
+  });
+}
+
+export async function getOrgAiSettings(): Promise<AiSettingsOut> {
+  return apiRequest<AiSettingsOut>("/org/ai-settings", { method: "GET" });
+}
+
+export async function updateOrgAiSettings(payload: AiSettingsUpdateIn): Promise<AiSettingsOut> {
+  return apiRequest<AiSettingsOut>("/org/ai-settings", {
+    method: "PUT",
+    body: payload,
+  });
+}
+
+export async function getOrgRetentionPolicy(): Promise<RetentionPolicyOut> {
+  return apiRequest<RetentionPolicyOut>("/org/retention", { method: "GET" });
+}
+
+export async function updateOrgRetentionPolicy(
+  payload: RetentionPolicyUpdateIn,
+): Promise<RetentionPolicyOut> {
+  return apiRequest<RetentionPolicyOut>("/org/retention", {
+    method: "PUT",
+    body: payload,
+  });
+}
+
+export async function runOrgRetentionPurge(): Promise<RetentionPurgeOut> {
+  return apiRequest<RetentionPurgeOut>("/org/retention/purge", { method: "POST" });
+}
+
+export async function listNotifications(unreadOnly = false): Promise<NotificationOut[]> {
+  return apiRequest<NotificationOut[]>("/notifications", {
+    method: "GET",
+    query: unreadOnly ? { unread_only: true } : undefined,
+  });
+}
+
+export async function markNotificationRead(notificationId: string): Promise<NotificationOut> {
+  return apiRequest<NotificationOut>(
+    `/notifications/${encodeURIComponent(notificationId)}/read`,
+    { method: "POST" },
+  );
 }
 
 
