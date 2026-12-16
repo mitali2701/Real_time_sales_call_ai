@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 from urllib.parse import quote
 
-from app.auth.email import EmailDeliveryError, EmailSender
+from app.auth.email import EmailDeliveryError, EmailSandboxRestrictedError, EmailSender
 from app.auth.repository import AuditEventInput, AuthRepository, SessionRecord
 from app.auth.security import (
     PasswordService,
@@ -596,6 +597,17 @@ class OrgService:
                 invitation_url=invite_url,
                 expires_at=expires_at,
             )
+        except EmailSandboxRestrictedError as exc:
+            raise ProblemError(
+                status=503,
+                title="External invitation delivery unavailable",
+                detail=(
+                    "Team invitation emails are limited to approved sandbox recipients during "
+                    "Free Public Beta because a custom email domain is not verified yet. No "
+                    "invitation was created or sent."
+                ),
+                problem_type="email-sandbox-restricted",
+            ) from exc
         except EmailDeliveryError as exc:
             raise ProblemError(
                 status=503,
@@ -688,7 +700,7 @@ class OrgService:
                     problem_type="validation",
                 )
             validate_password_policy(password)
-            pw_hash = self._password_service.hash_password(password)
+            pw_hash = await asyncio.to_thread(self._password_service.hash_password, password)
             target_user_id = await repo.create_verified_user(
                 email=inv.email,
                 password_hash=pw_hash,
@@ -698,9 +710,12 @@ class OrgService:
             if current_auth is not None and current_auth.user.id == existing_user.id:
                 target_user_id = existing_user.id
             else:
-                if password is None or not self._password_service.verify_password(
-                    existing_user.password_hash, password
-                ):
+                password_valid = password is not None and await asyncio.to_thread(
+                    self._password_service.verify_password,
+                    existing_user.password_hash,
+                    password,
+                )
+                if not password_valid:
                     raise ProblemError(
                         status=401,
                         title="Authentication required",

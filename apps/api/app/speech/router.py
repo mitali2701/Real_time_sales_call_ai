@@ -20,6 +20,7 @@ from app.core.jobs import JobOut, JobQueueRepository, get_job_repository, job_to
 from app.core.permissions import require_permission
 from app.core.rate_limit import RateLimitDecision, rate_limit_dependency
 from app.deps import get_app_settings, get_db_session
+from app.errors import ProblemError
 from app.knowledge.router import get_file_storage_backend
 from app.knowledge.storage import FileStorageBackend
 from app.speech.repository import (
@@ -28,7 +29,12 @@ from app.speech.repository import (
     SqlSpeechRepository,
 )
 from app.speech.service import SpeechPipelineService
-from app.speech.transcriber import SpeechTranscriber, build_speech_transcriber
+from app.speech.transcriber import (
+    SpeechTranscriber,
+    TranscriptionError,
+    build_speech_transcriber,
+    inspect_stt_health,
+)
 
 speech_router = APIRouter(tags=["speech"])
 
@@ -61,6 +67,18 @@ class AudioUploadOut(_StrictModel):
     segments: list[TranscriptSegmentOut]
 
 
+class SttHealthOut(_StrictModel):
+    """Honest speech-to-text backend readiness & mode disclosure."""
+
+    backend: str
+    is_stub: bool
+    ready: bool
+    model: str
+    max_audio_bytes: int
+    max_audio_minutes: int
+    detail: str
+
+
 def get_speech_repository(
     session: AsyncSession = Depends(get_db_session),
 ) -> SpeechRepository:
@@ -72,11 +90,19 @@ def get_speech_transcriber(
     request: Request,
     settings: Settings = Depends(get_app_settings),
 ) -> SpeechTranscriber:
-    """Resolve SpeechTranscriber from app state override or settings."""
+    """Resolve SpeechTranscriber from app state override or settings (fail closed as 503)."""
     cached = getattr(request.app.state, "speech_transcriber", None)
     if cached is not None:
         return cached  # type: ignore[no-any-return]
-    return build_speech_transcriber(settings)
+    try:
+        return build_speech_transcriber(settings)
+    except TranscriptionError as exc:
+        raise ProblemError(
+            status=503,
+            title="Speech transcription unavailable",
+            detail=str(exc),
+            problem_type="speech/not-configured",
+        ) from exc
 
 
 def _to_segment_out(rec: ConversationSegmentRecord) -> TranscriptSegmentOut:
@@ -172,3 +198,25 @@ async def list_conversation_segments(
     )
     segments = await speech_repo.list_segments(conv.org_id, conv.id)
     return [_to_segment_out(s) for s in segments]
+
+
+@speech_router.get(
+    "/speech/health",
+    response_model=SttHealthOut,
+    responses={401: {"description": "Authentication required"}, 403: {"description": "Forbidden"}},
+)
+async def speech_health(
+    _auth: AuthenticatedSession = Depends(require_permission("conv:read")),
+    settings: Settings = Depends(get_app_settings),
+) -> SttHealthOut:
+    """Return configured STT backend status without loading Whisper model weights."""
+    st = inspect_stt_health(settings)
+    return SttHealthOut(
+        backend=st.backend,
+        is_stub=st.is_stub,
+        ready=st.ready,
+        model=st.model,
+        max_audio_bytes=settings.max_audio_bytes,
+        max_audio_minutes=settings.max_audio_minutes,
+        detail=st.detail,
+    )

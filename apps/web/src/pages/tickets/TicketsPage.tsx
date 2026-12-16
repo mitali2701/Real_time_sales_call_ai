@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, LifeBuoy, Plus, RefreshCw } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ApiError } from "../../api/client";
 import {
@@ -16,6 +16,7 @@ import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
 import { EmptyState, LoadingState } from "../../components/ui/LoadingState";
+import { PageHeader } from "../../components/ui/PageHeader";
 import { useAuth } from "../../features/auth/auth-context";
 import { hasPermission } from "../../lib/permissions";
 
@@ -38,18 +39,18 @@ const REASON_LABELS: Record<EscalationReason, string> = {
   other: "Other",
 };
 
-function priorityTone(p: TicketPriority): "muted" | "neutral" | "warning" | "brand" {
-  if (p === "urgent") return "warning";
-  if (p === "high") return "brand";
+function priorityTone(p: TicketPriority): "muted" | "neutral" | "warning" | "coral" {
+  if (p === "urgent") return "coral";
+  if (p === "high") return "warning";
   if (p === "normal") return "neutral";
   return "muted";
 }
 
-function statusTone(s: TicketStatus): "muted" | "neutral" | "warning" | "brand" | "success" {
+function statusTone(s: TicketStatus): "muted" | "neutral" | "warning" | "brand" | "teal" {
   if (s === "draft") return "warning";
   if (s === "open") return "brand";
   if (s === "in_progress") return "neutral";
-  if (s === "resolved") return "success";
+  if (s === "resolved") return "teal";
   return "muted";
 }
 
@@ -69,13 +70,15 @@ export function TicketsPage() {
   const [reason, setReason] = useState<EscalationReason>("customer_request");
   const [actionError, setActionError] = useState<unknown>(null);
 
-  useEffect(() => {
+  const [prevOrgId, setPrevOrgId] = useState(orgId);
+  if (prevOrgId !== orgId) {
+    setPrevOrgId(orgId);
     setStatusFilter("");
     setShowCreate(false);
     setSubject("");
     setDescription("");
     setActionError(null);
-  }, [orgId]);
+  }
 
   const ticketsQuery = useQuery({
     queryKey: ["support", orgId, "tickets", statusFilter],
@@ -174,29 +177,28 @@ export function TicketsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="flex items-center gap-2 text-2xl font-bold text-slate-900">
-            <LifeBuoy className="h-6 w-6 text-indigo-600" />
-            Support Tickets & Escalations
-          </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Review AI escalation drafts, confirm human handoffs, and manage resolution status.
-          </p>
-        </div>
-        {canWrite ? (
-          <Button onClick={() => setShowCreate((prev) => !prev)}>
-            <Plus className="mr-1.5 h-4 w-4" />
-            New Ticket
-          </Button>
-        ) : null}
-      </div>
+      <PageHeader
+        eyebrow="Customer Support & Escalations"
+        title="Support Tickets & Escalations"
+        subtitle="Review AI escalation drafts, confirm human handoffs, and manage resolution status."
+        icon={LifeBuoy}
+        tone="coral"
+        breadcrumbs={[{ label: "Workspace", to: "/dashboard" }, { label: "Support Tickets" }]}
+        actions={
+          canWrite ? (
+            <Button onClick={() => setShowCreate((prev) => !prev)}>
+              <Plus className="h-4 w-4" />
+              New Ticket
+            </Button>
+          ) : null
+        }
+      />
 
       {actionError ? <Alert variant="error" error={actionError} /> : null}
 
       {showCreate && canWrite ? (
-        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <h2 className="text-base font-semibold text-slate-900">Create Support Ticket</h2>
+        <section className="rounded-2xl border border-[#fbc6be] bg-[#fffdf9] p-5 shadow-xs sm:p-6">
+          <h2 className="text-base font-bold text-[#1c1726]">Create Support Ticket</h2>
           <form
             className="mt-4 space-y-4"
             onSubmit={(e) => {
@@ -213,8 +215,8 @@ export function TicketsPage() {
               minLength={2}
               maxLength={200}
             />
-            <div className="space-y-1">
-              <label htmlFor="ticket-description" className="block text-sm font-medium text-slate-700">
+            <div className="space-y-1.5">
+              <label htmlFor="ticket-description" className="block text-sm font-semibold text-[#221933]">
                 Details
               </label>
               <textarea
@@ -224,19 +226,19 @@ export function TicketsPage() {
                 onChange={(e) => setDescription(e.target.value)}
                 maxLength={5000}
                 placeholder="Customer context, policy question, or requested follow-up"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+                className="w-full rounded-xl border border-[#d4cab9] bg-[#faf8f5] px-3.5 py-2.5 text-sm text-[#1c1726] placeholder:text-[#716784] focus:border-[#6d28d9] focus:bg-[#fffdf9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
               />
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-1">
-                <label htmlFor="ticket-priority" className="block text-sm font-medium text-slate-700">
+              <div className="space-y-1.5">
+                <label htmlFor="ticket-priority" className="block text-sm font-semibold text-[#221933]">
                   Priority
                 </label>
                 <select
                   id="ticket-priority"
                   value={priority}
                   onChange={(e) => setPriority(e.target.value as TicketPriority)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  className="w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
                 >
                   <option value="low">Low</option>
                   <option value="normal">Normal</option>
@@ -244,15 +246,15 @@ export function TicketsPage() {
                   <option value="urgent">Urgent</option>
                 </select>
               </div>
-              <div className="space-y-1">
-                <label htmlFor="ticket-reason" className="block text-sm font-medium text-slate-700">
+              <div className="space-y-1.5">
+                <label htmlFor="ticket-reason" className="block text-sm font-semibold text-[#221933]">
                   Escalation reason
                 </label>
                 <select
                   id="ticket-reason"
                   value={reason}
                   onChange={(e) => setReason(e.target.value as EscalationReason)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  className="w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
                 >
                   {Object.entries(REASON_LABELS).map(([k, lbl]) => (
                     <option key={k} value={k}>
@@ -262,7 +264,7 @@ export function TicketsPage() {
                 </select>
               </div>
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button type="submit" isLoading={createMutation.isPending}>
                 Create Ticket
               </Button>
@@ -274,18 +276,17 @@ export function TicketsPage() {
         </section>
       ) : null}
 
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Ticket status filter">
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Ticket status filter">
         {STATUS_FILTERS.map((f) => (
           <button
             key={f.value || "all"}
             type="button"
-            role="tab"
-            aria-selected={statusFilter === f.value}
+            aria-pressed={statusFilter === f.value}
             onClick={() => setStatusFilter(f.value)}
-            className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+            className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
               statusFilter === f.value
-                ? "bg-indigo-600 text-white"
-                : "border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                ? "bg-[#221933] text-white shadow-xs"
+                : "border border-[#d4cab9] bg-[#fffdf9] text-[#3c344a] hover:bg-[#f3efe8]"
             }`}
           >
             {f.label}
@@ -295,6 +296,7 @@ export function TicketsPage() {
 
       {tickets.length === 0 ? (
         <EmptyState
+          icon={LifeBuoy}
           title="No support tickets"
           description="Escalations from conversations or the AI Customer Assistant will appear here for human review."
           action={
@@ -308,26 +310,34 @@ export function TicketsPage() {
           {tickets.map((ticket) => (
             <article
               key={ticket.id}
-              className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
+              className={`rounded-2xl border bg-[#fffdf9] p-5 shadow-2xs transition hover:border-[#d4cab9] ${
+                ticket.status === "draft"
+                  ? "border-[#f7dca2]"
+                  : ticket.priority === "urgent"
+                    ? "border-[#fbc6be]"
+                    : "border-[#e5ded1]"
+              }`}
             >
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="space-y-1">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="min-w-0 flex-1 space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="text-base font-semibold text-slate-900">{ticket.subject}</h3>
+                    <h2 className="text-base font-bold text-[#1c1726]">{ticket.subject}</h2>
                     <Badge tone={statusTone(ticket.status)}>{ticket.status}</Badge>
                     <Badge tone={priorityTone(ticket.priority)}>{ticket.priority}</Badge>
-                    <Badge tone="neutral">{ticket.escalation_reason}</Badge>
+                    <Badge tone="plum">{ticket.escalation_reason}</Badge>
                     <Badge tone="muted">source: {ticket.source}</Badge>
                   </div>
                   {ticket.description ? (
-                    <p className="text-sm whitespace-pre-wrap text-slate-700">{ticket.description}</p>
+                    <p className="text-sm leading-relaxed whitespace-pre-wrap text-[#3c344a]">
+                      {ticket.description}
+                    </p>
                   ) : null}
-                  <div className="flex flex-wrap gap-3 pt-1 text-xs text-slate-500">
+                  <div className="flex flex-wrap gap-3 pt-1 text-xs text-[#716784]">
                     <span>Created {new Date(ticket.created_at).toLocaleString()}</span>
                     {ticket.conversation_id ? (
                       <Link
                         to={`/conversations/${ticket.conversation_id}`}
-                        className="font-medium text-indigo-600 hover:underline"
+                        className="font-semibold text-[#6d28d9] hover:underline"
                       >
                         View Conversation
                       </Link>
@@ -342,13 +352,15 @@ export function TicketsPage() {
                         isLoading={confirmMutation.isPending}
                         onClick={() => confirmMutation.mutate(ticket.id)}
                       >
-                        <CheckCircle2 className="mr-1.5 h-4 w-4" />
-                        Confirm & Open Ticket
+                        <CheckCircle2 className="h-4 w-4" />
+                        Confirm &amp; Open Ticket
                       </Button>
                     ) : (
                       <>
                         {canReadMembers && members.length > 0 ? (
                           <select
+                            id={`ticket-assignee-${ticket.id}`}
+                            name={`ticketAssignee-${ticket.id}`}
                             aria-label={`Assignee for ${ticket.subject}`}
                             value={ticket.assigned_to ?? ""}
                             onChange={(e) =>
@@ -357,7 +369,7 @@ export function TicketsPage() {
                                 assignedTo: e.target.value || null,
                               })
                             }
-                            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"
+                            className="max-w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3 py-1.5 text-xs font-medium text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
                           >
                             <option value="">Unassigned</option>
                             {members.map((m) => (
@@ -368,6 +380,8 @@ export function TicketsPage() {
                           </select>
                         ) : null}
                         <select
+                          id={`ticket-status-${ticket.id}`}
+                          name={`ticketStatus-${ticket.id}`}
                           aria-label={`Status for ${ticket.subject}`}
                           value={ticket.status}
                           onChange={(e) =>
@@ -376,7 +390,7 @@ export function TicketsPage() {
                               status: e.target.value as "open" | "in_progress" | "resolved" | "closed",
                             })
                           }
-                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"
+                          className="rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3 py-1.5 text-xs font-medium text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
                         >
                           <option value="open">Open</option>
                           <option value="in_progress">In Progress</option>

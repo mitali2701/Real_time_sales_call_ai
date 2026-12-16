@@ -92,6 +92,16 @@ class AuthRepository(Protocol):
     ) -> tuple[uuid.UUID, uuid.UUID]:
         """Atomically create org, user, owner membership, verification token, and audit row."""
 
+    async def replace_email_verification_token(
+        self,
+        *,
+        user_id: uuid.UUID,
+        token_hash: str,
+        expires_at: datetime,
+        now: datetime,
+    ) -> None:
+        """Invalidate prior unused verify_email tokens for user_id and insert replacement."""
+
     async def claim_email_verification_token(
         self,
         *,
@@ -277,6 +287,33 @@ class SqlAuthRepository:
         )
         await self._session.flush()
         return user.id, org.id
+
+    async def replace_email_verification_token(
+        self,
+        *,
+        user_id: uuid.UUID,
+        token_hash: str,
+        expires_at: datetime,
+        now: datetime,
+    ) -> None:
+        """Invalidate prior unused verify_email tokens for user_id and insert replacement."""
+        await self._session.execute(
+            update(EmailToken)
+            .where(
+                EmailToken.user_id == user_id,
+                EmailToken.purpose == "verify_email",
+                EmailToken.used_at.is_(None),
+            )
+            .values(used_at=now)
+        )
+        row = EmailToken(
+            user_id=user_id,
+            token_hash=token_hash,
+            purpose="verify_email",
+            expires_at=expires_at,
+        )
+        self._session.add(row)
+        await self._session.flush()
 
     async def claim_email_verification_token(
         self,

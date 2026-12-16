@@ -1,18 +1,24 @@
-﻿"""Provider-neutral LLM adapter interfaces and private-network Ollama implementation."""
+"""Provider-neutral LLM adapter interfaces and private-network Ollama implementation."""
 
 from app.ai.adapters.base import (
     AdapterHealthStatus,
     LLMAdapter,
     LLMAdapterError,
+    LLMAuthenticationError,
     LLMConfigurationError,
     LLMGenerateRequest,
     LLMGenerateResult,
+    LLMInvalidRequestError,
+    LLMModelNotFoundError,
+    LLMQuotaExhaustedError,
     LLMStructuredOutputError,
     LLMTimeoutError,
     LLMUnavailableError,
     LLMUnsafeUrlError,
     validate_private_ollama_url,
+    validate_public_https_endpoint,
 )
+from app.ai.adapters.gemini import GeminiLLMAdapter
 from app.ai.adapters.health import (
     AiHealthOut,
     ai_health_router,
@@ -22,42 +28,64 @@ from app.ai.adapters.health import (
 )
 from app.ai.adapters.ollama import (
     DeterministicStubLLMAdapter,
+    MisconfiguredLLMAdapter,
     OllamaHttpLLMAdapter,
     StubCallRecord,
     build_llm_adapter,
+    build_ollama_fallback_adapter,
 )
+from app.ai.adapters.openai_compat import OpenAICompatibleLLMAdapter
 from app.ai.adapters.repository import (
     ModelConfigRecord,
     ModelConfigRepository,
     SqlModelConfigRepository,
     StaticModelConfigRepository,
+    apply_provider_model_precedence,
     default_model_config_for_task,
+    normalize_llm_provider,
+    resolve_effective_task_model_config,
+    resolve_ollama_fallback_model,
+    resolve_provider_model_names,
 )
 
 __all__ = [
     "AdapterHealthStatus",
     "AiHealthOut",
     "DeterministicStubLLMAdapter",
+    "GeminiLLMAdapter",
     "LLMAdapter",
     "LLMAdapterError",
+    "LLMAuthenticationError",
     "LLMConfigurationError",
     "LLMGenerateRequest",
     "LLMGenerateResult",
+    "LLMInvalidRequestError",
+    "LLMModelNotFoundError",
+    "LLMQuotaExhaustedError",
     "LLMStructuredOutputError",
     "LLMTimeoutError",
     "LLMUnavailableError",
     "LLMUnsafeUrlError",
+    "MisconfiguredLLMAdapter",
     "ModelConfigRecord",
     "ModelConfigRepository",
     "OllamaHttpLLMAdapter",
+    "OpenAICompatibleLLMAdapter",
     "SqlModelConfigRepository",
     "StaticModelConfigRepository",
     "StubCallRecord",
     "ai_health_router",
+    "apply_provider_model_precedence",
     "build_llm_adapter",
+    "build_ollama_fallback_adapter",
     "default_model_config_for_task",
     "get_llm_adapter",
     "get_model_config_repository",
+    "normalize_llm_provider",
+    "resolve_effective_task_model_config",
+    "resolve_ollama_fallback_model",
+    "resolve_provider_model_names",
     "resolve_task_model_config",
     "validate_private_ollama_url",
+    "validate_public_https_endpoint",
 ]

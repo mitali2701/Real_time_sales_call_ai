@@ -11,7 +11,12 @@ from typing import Any
 import httpx
 import pytest
 
-from app.ai.adapters.base import AdapterHealthStatus, LLMAdapterError, LLMGenerateRequest
+from app.ai.adapters.base import (
+    AdapterHealthStatus,
+    LLMAdapterError,
+    LLMGenerateRequest,
+    LLMGenerateResult,
+)
 from app.ai.adapters.ollama import OllamaHttpLLMAdapter
 from app.ai.adapters.repository import StaticModelConfigRepository
 from app.ai.fallback.rules import build_template_fallback
@@ -258,7 +263,8 @@ def test_r13_model_availability_health_endpoint(auth_harness: AuthTestHarness) -
     app_ref.state.llm_adapter = _DownAdapter()
     degraded = client.get("/api/v1/ai/health")
     assert degraded.status_code == 200
-    assert degraded.json()["fallback_active"] is True
+    assert degraded.json()["status"] == "unavailable"
+    assert degraded.json()["fallback_active"] is False
     assert degraded.json()["primary_healthy"] is False
 
     class _UpAdapter:
@@ -358,21 +364,20 @@ def test_r15_next_question_suggestions_relevant_and_not_repeated(
         == 200
     )
     car_spec = CLASS_A_DEMO_PACKS["car_showroom"].products[0]
-    assert (
-        client.post(
-            "/api/v1/products",
-            headers=headers,
-            json={
-                "kind": car_spec.kind,
-                "sku": car_spec.sku,
-                "name": car_spec.name,
-                "price": car_spec.price,
-                "currency": car_spec.currency,
-                "attributes": car_spec.attributes,
-            },
-        ).status_code
-        == 201
+    car_post = client.post(
+        "/api/v1/products",
+        headers=headers,
+        json={
+            "kind": car_spec.kind,
+            "sku": car_spec.sku,
+            "name": car_spec.name,
+            "price": car_spec.price,
+            "currency": car_spec.currency,
+            "attributes": car_spec.attributes,
+        },
     )
+    assert car_post.status_code == 201
+    car_created = car_post.json()
 
     conv_id = client.post(
         "/api/v1/conversations",
@@ -416,12 +421,70 @@ def test_r15_next_question_suggestions_relevant_and_not_repeated(
         usage_repo=auth_harness.ai_usage_repo,
     )
 
-    sugg = client.get(f"/api/v1/conversations/{conv_id}/suggestions")
-    assert sugg.status_code == 200, sugg.text
-    questions = sugg.json()["suggestions"]["next_questions"]
-    assert len(questions) >= 2
-    assert len({q.lower() for q in questions}) == len(questions)
-    assert all(already_asked.lower() not in q.lower() for q in questions)
+    unavail = client.get(f"/api/v1/conversations/{conv_id}/suggestions")
+    assert unavail.status_code == 503, unavail.text
+    assert "ai/provider-unavailable" in unavail.json()["type"]
+
+    class _WorkingAdapter:
+        provider_name = "gemini"
+
+        async def health_check(
+            self,
+            *,
+            model: str,
+            connect_timeout_seconds: float = 3.0,
+            first_token_timeout_seconds: float = 10.0,
+            total_timeout_seconds: float = 15.0,
+        ) -> AdapterHealthStatus:
+            return AdapterHealthStatus(healthy=True, provider="gemini", model=model)
+
+        async def generate(self, req: LLMGenerateRequest) -> Any:
+            return LLMGenerateResult(
+                text=json.dumps(
+                    {
+                        "ai_reply": f"We have {car_spec.name} ready for booking.",
+                        "next_questions": [
+                            already_asked,
+                            "Which transmission variant do you prefer?",
+                            "When are you planning a test drive?",
+                        ],
+                        "objection_handling": "",
+                        "product_recommendation": [
+                            {
+                                "product_id": car_created["id"],
+                                "sku": car_spec.sku,
+                                "name": car_spec.name,
+                                "verified_price": (
+                                    f"{car_created['currency']} {car_created['price']}"
+                                ),
+                                "reason": "Matches SUV search criteria.",
+                                "sources": [f"product:{car_created['id']}"],
+                            }
+                        ],
+                        "escalation_note": "",
+                    }
+                ),
+                model=req.model,
+                provider="gemini",
+            )
+
+    app_ref.state.model_router = ModelRouter(
+        settings=auth_harness.settings,
+        primary_adapter=_WorkingAdapter(),
+        secondary_adapter=_WorkingAdapter(),
+        config_repo=StaticModelConfigRepository(settings=auth_harness.settings),
+        usage_repo=auth_harness.ai_usage_repo,
+    )
+
+    try:
+        sugg = client.get(f"/api/v1/conversations/{conv_id}/suggestions")
+        assert sugg.status_code == 200, sugg.text
+        questions = sugg.json()["suggestions"]["next_questions"]
+        assert len(questions) >= 2
+        assert len({q.lower() for q in questions}) == len(questions)
+        assert all(already_asked.lower() not in q.lower() for q in questions)
+    finally:
+        app_ref.state.model_router = None
 
 
 def test_cnv041_regression_eval_cli_outputs_wer_and_samples(tmp_path: Path) -> None:

@@ -561,6 +561,16 @@ def policy_for(name: str, settings: Settings) -> RateLimitPolicy:
             limit=30,
             window_seconds=60,
         ),
+        "auth_verify_resend_ip": RateLimitPolicy(
+            name="auth_verify_resend_ip",
+            limit=settings.rate_limit_verify_resend_limit,
+            window_seconds=settings.rate_limit_verify_resend_window_seconds,
+        ),
+        "auth_verify_resend_account": RateLimitPolicy(
+            name="auth_verify_resend_account",
+            limit=settings.rate_limit_verify_resend_limit,
+            window_seconds=settings.rate_limit_verify_resend_window_seconds,
+        ),
         "ai": RateLimitPolicy(
             name="ai",
             limit=settings.rate_limit_ai_limit,

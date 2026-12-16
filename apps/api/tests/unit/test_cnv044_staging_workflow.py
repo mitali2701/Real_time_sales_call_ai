@@ -93,3 +93,57 @@ def test_smoke_check_retries_cold_start_until_ready(monkeypatch: pytest.MonkeyPa
     assert attempts["ready"] == 2
     assert res.ready_status == 200
     assert res.model_adapter == "ollama_primary"
+
+
+def test_zap_baseline_workflow_binds_staging_environment_and_sha_pins() -> None:
+    """Ensure zap-baseline.yml reads staging env STAGING_URL via step preflight and SHA pins."""
+    wf_path = REPO_ROOT / ".github" / "workflows" / "zap-baseline.yml"
+    raw = wf_path.read_text(encoding="utf-8")
+
+    assert "environment: staging" in raw
+    assert "permissions: {}" in raw
+    assert "id: preflight" in raw
+    assert "steps.preflight.outputs.enabled == 'true'" in raw
+    assert "if: github.event_name == 'workflow_dispatch' || vars.STAGING_URL != ''" not in raw
+    assert '--user "$(id -u):$(id -g)"' not in raw
+    assert "chmod 777 zap-reports" in raw
+
+    uses_refs: list[str] = []
+    for line in raw.splitlines():
+        m = USES_LINE_RE.match(line)
+        if m:
+            uses_refs.append(m.group(1))
+            assert SHA_PIN_RE.match(m.group(1)), (
+                f"Action not pinned to 40-char commit SHA: {m.group(1)}"
+            )
+    assert len(uses_refs) >= 2
+
+
+def test_deploy_runbook_documents_staging_resend_ai_and_stt_prerequisites() -> None:
+    """Ensure deploy.md documents staging env, Resend domain setup, and AI/STT limits honestly."""
+    deploy_md = (REPO_ROOT / "docs" / "runbooks" / "deploy.md").read_text(encoding="utf-8")
+    for expected in (
+        "STAGING_URL",
+        "zap-baseline.yml",
+        "onboarding@resend.dev",
+        "EMAIL_FROM",
+        "ALLOW_CLOUD_INFERENCE=false",
+        "gemini_primary",
+        "ollama_fallback",
+        "STT_BACKEND=stub",
+        "faster_whisper",
+    ):
+        assert expected in deploy_md, f"Missing '{expected}' in docs/runbooks/deploy.md"
+
+
+def test_security_headers_and_codeql_lockstep_pins() -> None:
+    """Ensure Pages _headers sets COOP/CORP and all CodeQL sub-actions share one 40-char SHA."""
+    headers = (REPO_ROOT / "apps" / "web" / "public" / "_headers").read_text(encoding="utf-8")
+    assert "Cross-Origin-Opener-Policy: same-origin" in headers
+    assert "Cross-Origin-Resource-Policy: same-origin" in headers
+
+    sec_yml = (REPO_ROOT / ".github" / "workflows" / "security.yml").read_text(encoding="utf-8")
+    codeql_shas = set(
+        re.findall(r"github/codeql-action/(?:init|autobuild|analyze)@([0-9a-f]{40})", sec_yml)
+    )
+    assert len(codeql_shas) == 1, f"CodeQL sub-actions must share one SHA, got: {codeql_shas}"

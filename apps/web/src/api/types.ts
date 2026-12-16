@@ -71,6 +71,10 @@ export interface RegisterIn {
   industry?: string;
 }
 
+export interface ResendVerificationIn {
+  email: string;
+}
+
 export interface LoginIn {
   email: string;
   password: string;
@@ -702,6 +706,7 @@ export interface ConversationAnalysisV1Out {
     digest: string;
     tier: string;
     latency_ms: number;
+    provider?: string;
   };
 }
 
@@ -939,6 +944,7 @@ export interface SalesCopilotOut {
     digest: string;
     tier: string;
     latency_ms: number;
+    provider?: string;
   };
   sources: string[];
   lead_draft: LeadDraftOut;
@@ -1041,6 +1047,7 @@ export interface AssistantAskOut {
     digest: string;
     tier: string;
     latency_ms: number;
+    provider?: string;
   };
   injection_flagged: boolean;
 }
@@ -1139,6 +1146,16 @@ export interface ReadyStatusOut {
   status: string;
   database: string;
   model_adapter: string;
+}
+
+export interface SttHealthOut {
+  backend: string;
+  is_stub: boolean;
+  ready: boolean;
+  model: string;
+  max_audio_bytes: number;
+  max_audio_minutes: number;
+  detail: string;
 }
 
 

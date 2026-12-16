@@ -82,8 +82,10 @@ import type {
   ProductStatus,
   ProductUpdateIn,
   RegisterIn,
+  ResendVerificationIn,
   ReadyStatusOut,
   SessionOut,
+  SttHealthOut,
   WorkflowExecutionOut,
   WorkflowIn,
   WorkflowOut,
@@ -91,6 +93,12 @@ import type {
 
 export async function registerAccount(payload: RegisterIn): Promise<MessageOut> {
   return apiRequest<MessageOut>("/auth/register", { method: "POST", body: payload });
+}
+
+export async function resendVerificationEmail(
+  payload: ResendVerificationIn,
+): Promise<MessageOut> {
+  return apiRequest<MessageOut>("/auth/verify/resend", { method: "POST", body: payload });
 }
 
 export async function verifyEmailToken(token: string): Promise<void> {
@@ -783,6 +791,14 @@ export async function getReadyStatus(signal?: AbortSignal): Promise<ReadyStatusO
       database: typeof parsed.database === "string" ? parsed.database : "unknown",
       model_adapter: parsed.model_adapter,
     };
+  } catch {
+    return null;
+  }
+}
+
+export async function getSpeechHealth(): Promise<SttHealthOut | null> {
+  try {
+    return await apiRequest<SttHealthOut>("/speech/health", { method: "GET" });
   } catch {
     return null;
   }

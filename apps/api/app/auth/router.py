@@ -17,6 +17,7 @@ from app.auth.schemas import (
     PasswordResetConfirmIn,
     PasswordResetRequestIn,
     RegisterIn,
+    ResendVerificationIn,
     SessionOut,
 )
 from app.auth.security import (
@@ -230,6 +231,50 @@ async def register(
     return MessageOut(message=message)
 
 
+@auth_router.post(
+    "/verify/resend",
+    status_code=202,
+    response_model=MessageOut,
+    responses={
+        422: {"description": "Validation failed"},
+        429: {"description": "Rate limit exceeded"},
+        503: {"description": "Email delivery unavailable"},
+    },
+)
+async def resend_verification(
+    payload: ResendVerificationIn,
+    request: Request,
+    response: Response,
+    repo: AuthRepository = Depends(get_auth_repository),
+    service: AuthService = Depends(get_auth_service),
+    limiter: RateLimitService = Depends(get_rate_limit_service),
+    settings: Settings = Depends(get_app_settings),
+) -> MessageOut:
+    """Issue a replacement verification link for unverified accounts with cooldown & rate limits."""
+    normalized_email = normalize_email(payload.email)
+    client_ip = _resolved_ip(request, settings)
+    decision = await _enforce_or_audit(
+        checks=[
+            ("auth_verify_resend_ip", "ip", client_ip),
+            ("auth_verify_resend_account", "account", normalized_email),
+        ],
+        policy_group="auth_verify_resend",
+        request=request,
+        settings=settings,
+        limiter=limiter,
+        repo=repo,
+        client_ip=client_ip,
+    )
+    message = await service.resend_verification_email(
+        repo=repo,
+        email=normalized_email,
+        request_id=get_request_id(request),
+        client_ip=client_ip,
+    )
+    apply_rate_limit_headers(response, decision)
+    return MessageOut(message=message)
+
+
 @auth_router.get("/verify", status_code=204)
 async def verify_email(
     request: Request,
@@ -242,7 +287,15 @@ async def verify_email(
 ) -> Response:
     """Consume single-use email verification token and verify account."""
     client_ip = _resolved_ip(request, settings)
-    decision = await limiter.enforce([("auth_verify", "ip", client_ip)])
+    decision = await _enforce_or_audit(
+        checks=[("auth_verify", "ip", client_ip)],
+        policy_group="auth_verify",
+        request=request,
+        settings=settings,
+        limiter=limiter,
+        repo=repo,
+        client_ip=client_ip,
+    )
     await service.verify_email(
         repo=repo,
         token=token,

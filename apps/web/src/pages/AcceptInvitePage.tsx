@@ -103,7 +103,7 @@ export function AcceptInvitePage() {
           <Alert variant="info" title="Invitation declined">
             The invitation has been declined and cannot be reused.
           </Alert>
-          <Link to="/login" className="text-sm font-medium text-indigo-600 hover:text-indigo-700">
+          <Link to="/login" className="text-sm font-semibold text-[#6d28d9] hover:text-[#5b21b6] hover:underline">
             Return to sign in
           </Link>
         </div>

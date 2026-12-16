@@ -1,5 +1,26 @@
 import { useQuery } from "@tanstack/react-query";
-import { Building2, ChevronDown, LogOut, Menu, Plus, ShieldCheck, Users, X } from "lucide-react";
+import {
+  BarChart3,
+  BookOpen,
+  Bot,
+  Briefcase,
+  Building2,
+  ChevronDown,
+  FileClock,
+  LayoutDashboard,
+  LifeBuoy,
+  Lock,
+  LogOut,
+  Menu,
+  Mic,
+  Package,
+  Plus,
+  ShieldCheck,
+  Sparkles,
+  Users,
+  Workflow,
+  X,
+} from "lucide-react";
 import { useState } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
 import { listUserOrganizations } from "../../api/endpoints";
@@ -8,17 +29,35 @@ import { hasPermission } from "../../lib/permissions";
 import { Alert } from "../ui/Alert";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
+import { ToastProvider } from "../ui/ToastProvider";
+import { useToast } from "../ui/toast-context";
+
+type NavSection = "Workspace" | "Operations" | "Governance";
+type NavTone = "violet" | "teal" | "amber" | "coral" | "plum";
 
 interface NavItem {
   to: string;
   label: string;
+  icon: typeof LayoutDashboard;
   visible: boolean;
+  section: NavSection;
+  tone: NavTone;
 }
 
-const UPCOMING_MODULES = ["Cloud Dialer & SIP", "Email & Calendar Sync"] as const;
+const ICON_ACCENT: Record<NavTone, string> = {
+  violet: "bg-[#6d28d9]/25 text-[#d8b4fe]",
+  teal: "bg-[#0f766e]/30 text-[#7ce8cf]",
+  amber: "bg-[#b45309]/30 text-[#fcd34d]",
+  coral: "bg-[#dc4a38]/25 text-[#fda499]",
+  plum: "bg-[#463666]/55 text-[#dfd4f2]",
+};
 
-export function AppShell() {
+const UPCOMING_MODULES = ["Cloud Dialer & SIP", "Email & Calendar Sync"] as const;
+const NAV_SECTIONS: readonly NavSection[] = ["Workspace", "Operations", "Governance"];
+
+function AppShellContent() {
   const { user, logout, logoutAll, switchOrganization } = useAuth();
+  const toast = useToast();
   const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [switchingOrgId, setSwitchingOrgId] = useState<string | null>(null);
@@ -35,68 +74,118 @@ export function AppShell() {
   const currentOrg = activeOrgs.find((o) => o.id === user?.active_org_id) ?? null;
 
   const navItems: NavItem[] = [
-    { to: "/dashboard", label: "Dashboard", visible: true },
     {
-      to: "/settings/team",
-      label: "Team & Invitations",
-      visible: hasPermission(user?.role, "users:read"),
-    },
-    {
-      to: "/onboarding",
-      label: "Onboarding Wizard",
-      visible: hasPermission(user?.role, "org:read"),
-    },
-    {
-      to: "/settings/org",
-      label: "Organization",
-      visible: hasPermission(user?.role, "org:read"),
-    },
-    {
-      to: "/products",
-      label: "Products & Offers",
-      visible: hasPermission(user?.role, "catalog:read"),
-    },
-    {
-      to: "/knowledge",
-      label: "Knowledge Base",
-      visible: hasPermission(user?.role, "kb:read"),
-    },
-    {
-      to: "/conversations",
-      label: "Conversations",
-      visible: hasPermission(user?.role, "conv:read"),
-    },
-    {
-      to: "/crm",
-      label: "CRM & Leads",
-      visible: hasPermission(user?.role, "crm:read"),
-    },
-    {
-      to: "/tickets",
-      label: "Support Tickets",
-      visible: hasPermission(user?.role, "support:read"),
+      to: "/dashboard",
+      label: "Dashboard",
+      icon: LayoutDashboard,
+      visible: true,
+      section: "Workspace",
+      tone: "violet",
     },
     {
       to: "/assistant",
       label: "AI Assistant",
+      icon: Bot,
       visible: hasPermission(user?.role, "assistant:use"),
+      section: "Workspace",
+      tone: "violet",
+    },
+    {
+      to: "/conversations",
+      label: "Conversations",
+      icon: Mic,
+      visible: hasPermission(user?.role, "conv:read"),
+      section: "Workspace",
+      tone: "plum",
+    },
+    {
+      to: "/crm",
+      label: "CRM & Leads",
+      icon: Briefcase,
+      visible: hasPermission(user?.role, "crm:read"),
+      section: "Operations",
+      tone: "teal",
+    },
+    {
+      to: "/tickets",
+      label: "Support Tickets",
+      icon: LifeBuoy,
+      visible: hasPermission(user?.role, "support:read"),
+      section: "Operations",
+      tone: "coral",
+    },
+    {
+      to: "/products",
+      label: "Products & Offers",
+      icon: Package,
+      visible: hasPermission(user?.role, "catalog:read"),
+      section: "Operations",
+      tone: "teal",
+    },
+    {
+      to: "/knowledge",
+      label: "Knowledge Base",
+      icon: BookOpen,
+      visible: hasPermission(user?.role, "kb:read"),
+      section: "Operations",
+      tone: "violet",
     },
     {
       to: "/analytics",
       label: "Analytics",
+      icon: BarChart3,
       visible: hasPermission(user?.role, "analytics:read"),
+      section: "Operations",
+      tone: "teal",
     },
     {
       to: "/workflows",
       label: "Automation",
+      icon: Workflow,
       visible: hasPermission(user?.role, "wf:read"),
+      section: "Operations",
+      tone: "amber",
+    },
+    {
+      to: "/onboarding",
+      label: "Onboarding Wizard",
+      icon: Sparkles,
+      visible: hasPermission(user?.role, "org:read"),
+      section: "Governance",
+      tone: "amber",
+    },
+    {
+      to: "/settings/org",
+      label: "Organization",
+      icon: Building2,
+      visible: hasPermission(user?.role, "org:read"),
+      section: "Governance",
+      tone: "plum",
+    },
+    {
+      to: "/settings/team",
+      label: "Team & Invitations",
+      icon: Users,
+      visible: hasPermission(user?.role, "users:read"),
+      section: "Governance",
+      tone: "teal",
     },
     {
       to: "/settings/audit",
       label: "Audit Logs",
+      icon: FileClock,
       visible: hasPermission(user?.role, "audit:read"),
+      section: "Governance",
+      tone: "amber",
     },
-    { to: "/settings/security", label: "Security & MFA", visible: true },
+    {
+      to: "/settings/security",
+      label: "Security & MFA",
+      icon: Lock,
+      visible: true,
+      section: "Governance",
+      tone: "coral",
+    },
   ];
 
   async function handleSwitchOrg(orgId: string) {
@@ -107,6 +196,8 @@ export function AppShell() {
     setSwitchingOrgId(orgId);
     try {
       await switchOrganization(orgId);
+      const nextOrg = activeOrgs.find((o) => o.id === orgId);
+      toast.success("Workspace switched", nextOrg ? `Active org: ${nextOrg.name}` : undefined);
       navigate("/dashboard");
     } catch (err) {
       setSwitchError(err);
@@ -132,56 +223,56 @@ export function AppShell() {
   }
 
   const navLinkClass = ({ isActive }: { isActive: boolean }) =>
-    `flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition ${
+    `group flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm font-medium transition ${
       isActive
-        ? "bg-indigo-50 text-indigo-700"
-        : "text-slate-700 hover:bg-slate-100 hover:text-slate-900"
+        ? "bg-[#312549] text-white ring-1 ring-[#8b5cf6]/45 shadow-xs"
+        : "text-[#cfc5e3] hover:bg-[#2a1f3d] hover:text-white"
     }`;
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
+    <div className="min-h-screen overflow-x-clip bg-[#faf8f5] text-[#1c1726]">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-lg focus:bg-indigo-600 focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-white"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-xl focus:bg-[#6d28d9] focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white"
       >
         Skip to content
       </a>
 
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
+      <header className="sticky top-0 z-30 border-b border-[#e5ded1] bg-[#fffdf9]/95 backdrop-blur-sm">
+        <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-2 px-3 py-3 sm:gap-4 sm:px-6">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <button
               type="button"
               onClick={() => setMobileMenuOpen((prev) => !prev)}
               aria-label={mobileMenuOpen ? "Close navigation" : "Open navigation"}
               aria-expanded={mobileMenuOpen}
-              className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 lg:hidden"
+              className="rounded-xl p-2 text-[#4e465c] transition hover:bg-[#f3efe8] lg:hidden"
             >
               {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
             </button>
-            <Link to="/dashboard" className="flex items-center gap-2.5">
-              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-sm font-bold text-white">
+            <Link to="/dashboard" className="flex items-center gap-2.5 rounded-xl">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#221933] via-[#5b21b6] to-[#6d28d9] text-sm font-bold text-white shadow-xs ring-1 ring-[#7c3aed]/25">
                 C
               </span>
-              <span>
-                <span className="block text-sm font-bold tracking-tight text-slate-900">
+              <span className="min-w-0">
+                <span className="block whitespace-nowrap text-sm font-bold tracking-tight text-[#1c1726]">
                   CONVORA AI
                 </span>
-                <span className="hidden text-xs text-slate-500 sm:block">
+                <span className="hidden whitespace-nowrap text-[11px] font-medium text-[#716784] md:block">
                   Every Conversation. Smarter Decisions.
                 </span>
               </span>
             </Link>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             {activeOrgs.length > 0 ? (
-              <div className="relative flex items-center gap-1.5">
-                <Building2 className="hidden h-4 w-4 text-slate-500 sm:block" />
+              <div className="flex min-w-0 items-center gap-1.5">
+                <Building2 className="hidden h-4 w-4 shrink-0 text-[#0f766e] sm:block" />
                 <label htmlFor="org-switcher" className="sr-only">
                   Active organization
                 </label>
-                <div className="relative">
+                <div className="relative min-w-0">
                   <select
                     id="org-switcher"
                     value={user?.active_org_id ?? ""}
@@ -189,7 +280,7 @@ export function AppShell() {
                     onChange={(e) => {
                       void handleSwitchOrg(e.target.value);
                     }}
-                    className="max-w-[160px] appearance-none truncate rounded-lg border border-slate-300 bg-white py-1.5 pr-8 pl-3 text-sm font-medium text-slate-800 focus:border-indigo-500 focus:outline-none sm:max-w-xs"
+                    className="w-28 appearance-none truncate rounded-xl border border-[#d4cab9] bg-[#fffdf9] py-1.5 pr-7 pl-2.5 text-xs font-semibold text-[#1c1726] shadow-2xs transition focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9] sm:w-44 sm:text-sm xl:w-56"
                   >
                     {activeOrgs.map((org) => (
                       <option key={org.id} value={org.id}>
@@ -199,102 +290,149 @@ export function AppShell() {
                   </select>
                   <ChevronDown
                     aria-hidden="true"
-                    className="pointer-events-none absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 text-slate-500"
+                    className="pointer-events-none absolute top-1/2 right-2 h-3.5 w-3.5 -translate-y-1/2 text-[#716784]"
                   />
                 </div>
                 <Link
                   to="/orgs/new"
                   aria-label="New Org"
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-2 py-1.5 text-xs font-semibold text-[#1c1726] shadow-2xs transition hover:bg-[#f3efe8]"
                 >
-                  <Plus className="h-3.5 w-3.5" />
+                  <Plus className="h-3.5 w-3.5 text-[#6d28d9]" />
                   <span className="hidden sm:inline">New Org</span>
                 </Link>
               </div>
             ) : null}
 
-            <div className="hidden items-center gap-2 border-l border-slate-200 pl-3 md:flex">
-              <div className="text-right">
-                <p className="text-xs font-medium text-slate-800">{user?.email}</p>
+            <div className="hidden shrink-0 items-center gap-2.5 border-l border-[#e5ded1] pl-3 md:flex">
+              <div className="min-w-0 text-right">
+                <p className="max-w-[160px] truncate text-xs font-semibold text-[#1c1726] xl:max-w-none">
+                  {user?.email}
+                </p>
                 <div className="mt-0.5 flex items-center justify-end gap-1.5">
                   {user?.role ? <Badge tone="brand">{user.role}</Badge> : null}
-                  {currentOrg ? <span className="text-xs text-slate-500">{currentOrg.name}</span> : null}
+                  {currentOrg ? (
+                    <span className="hidden max-w-[140px] truncate text-[11px] text-[#716784] xl:inline">
+                      {currentOrg.name}
+                    </span>
+                  ) : null}
                 </div>
               </div>
-              <Button variant="ghost" onClick={() => void handleLogout()} className="px-2.5 py-1.5">
-                <LogOut className="h-4 w-4" />
-                <span>Sign out</span>
+              <Button
+                variant="ghost"
+                aria-label="Sign out"
+                onClick={() => void handleLogout()}
+                className="px-2.5 py-1.5 text-xs"
+              >
+                <LogOut className="h-4 w-4 text-[#dc4a38]" aria-hidden="true" />
+                <span className="hidden lg:inline">Sign out</span>
               </Button>
             </div>
           </div>
         </div>
       </header>
 
-      <div className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-6 sm:px-6 lg:flex-row">
+      <div className="mx-auto flex max-w-[1440px] flex-col gap-6 px-3 py-5 sm:px-6 lg:flex-row lg:py-6">
         <aside
           aria-label="Sidebar navigation"
           className={`${
             mobileMenuOpen ? "block" : "hidden"
           } w-full shrink-0 lg:block lg:w-64`}
         >
-          <div className="space-y-6 rounded-xl border border-slate-200 bg-white p-4">
-            <nav aria-label="Primary navigation" className="space-y-1">
-              {navItems
-                .filter((item) => item.visible)
-                .map((item) => (
-                  <NavLink
-                    key={item.to}
-                    to={item.to}
-                    className={navLinkClass}
-                    onClick={() => setMobileMenuOpen(false)}
-                  >
-                    <span>{item.label}</span>
-                  </NavLink>
-                ))}
+          <div className="space-y-5 rounded-2xl border border-[#312549] bg-[#1e1629] p-4 text-[#f5f0ff] shadow-lg">
+            <nav aria-label="Primary navigation" className="space-y-4">
+              {NAV_SECTIONS.map((section) => {
+                const sectionItems = navItems.filter(
+                  (item) => item.visible && item.section === section,
+                );
+                if (sectionItems.length === 0) {
+                  return null;
+                }
+                return (
+                  <div key={section} className="space-y-1">
+                    <p className="px-2.5 text-[11px] font-semibold tracking-wider text-[#9d8fb8] uppercase">
+                      {section}
+                    </p>
+                    {sectionItems.map((item) => {
+                      const Icon = item.icon;
+                      return (
+                        <NavLink
+                          key={item.to}
+                          to={item.to}
+                          className={navLinkClass}
+                          onClick={() => setMobileMenuOpen(false)}
+                        >
+                          <span
+                            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${ICON_ACCENT[item.tone]}`}
+                            aria-hidden="true"
+                          >
+                            <Icon className="h-3.5 w-3.5" />
+                          </span>
+                          <span className="truncate">{item.label}</span>
+                        </NavLink>
+                      );
+                    })}
+                  </div>
+                );
+              })}
             </nav>
 
-            <div className="border-t border-slate-200 pt-4">
-              <p className="px-3 text-xs font-semibold tracking-wider text-slate-500 uppercase">
+            <div className="border-t border-[#312549] pt-4">
+              <p className="px-2.5 text-[11px] font-semibold tracking-wider text-[#9d8fb8] uppercase">
                 Upcoming Modules
               </p>
-              <div className="mt-2 space-y-1">
+              <div className="mt-2 space-y-1.5">
                 {UPCOMING_MODULES.map((mod) => (
                   <div
                     key={mod}
                     aria-disabled="true"
-                    className="flex items-center justify-between rounded-lg px-3 py-2 text-sm text-slate-600"
+                    className="flex items-center justify-between gap-2 rounded-xl border border-white/5 bg-white/5 px-3 py-2 text-xs text-[#cfc5e3]"
                   >
-                    <span>{mod}</span>
-                    <Badge tone="muted">Not yet available</Badge>
+                    <span className="truncate">{mod}</span>
+                    <span className="shrink-0 rounded-full border border-white/15 bg-white/10 px-2 py-0.5 text-[10px] font-medium text-[#e9e1f7]">
+                      Not yet available
+                    </span>
                   </div>
                 ))}
               </div>
             </div>
 
-            <div className="space-y-2 border-t border-slate-200 pt-4">
-              <div className="flex items-center gap-2 px-2 text-xs text-slate-600">
-                <ShieldCheck className="h-4 w-4 text-emerald-600" />
-                <span>Tenant RLS &amp; Cookie Auth</span>
+            <div className="space-y-2.5 border-t border-[#312549] pt-4">
+              <div className="flex items-center gap-2 px-2 text-xs text-[#cfc5e3]">
+                <ShieldCheck className="h-4 w-4 shrink-0 text-[#5eead4]" />
+                <span>Workspace Isolation &amp; Cookie Auth</span>
               </div>
-              <div className="flex items-center gap-2 px-2 text-xs text-slate-600">
-                <Users className="h-4 w-4 text-indigo-600" />
+              <div className="flex items-center gap-2 px-2 text-xs text-[#cfc5e3]">
+                <Users className="h-4 w-4 shrink-0 text-[#c4b5fd]" />
                 <span>Role: {user?.role ?? "member"}</span>
               </div>
-              <div className="flex flex-col gap-1.5 pt-2">
-                <Button
-                  variant="secondary"
+              <div className="flex flex-col gap-1.5 pt-1">
+                <button
+                  type="button"
                   onClick={() => void handleLogoutAll()}
-                  className="w-full justify-start text-xs"
+                  className="inline-flex w-full items-center justify-start gap-2 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/10"
                 >
                   Sign out all devices
-                </Button>
-                <Button
-                  variant="ghost"
+                </button>
+                <button
+                  type="button"
                   onClick={() => void handleLogout()}
-                  className="w-full justify-start text-xs md:hidden"
+                  className="inline-flex w-full items-center justify-start gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-[#fda499] transition hover:bg-[#dc4a38]/20 md:hidden"
                 >
-                  Sign out
-                </Button>
+                  <LogOut className="h-3.5 w-3.5" />
+                  <span>Sign out</span>
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-3 px-2 pt-1 text-[11px] text-[#b4a7cc]">
+                <Link to="/privacy" className="hover:text-white hover:underline">
+                  Privacy
+                </Link>
+                <Link to="/terms" className="hover:text-white hover:underline">
+                  Terms
+                </Link>
+                <Link to="/demo" className="hover:text-white hover:underline">
+                  Public Demo
+                </Link>
               </div>
             </div>
           </div>
@@ -310,5 +448,13 @@ export function AppShell() {
         </main>
       </div>
     </div>
+  );
+}
+
+export function AppShell() {
+  return (
+    <ToastProvider>
+      <AppShellContent />
+    </ToastProvider>
   );
 }

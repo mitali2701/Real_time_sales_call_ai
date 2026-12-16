@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -15,8 +16,10 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.ai.adapters.base import LLMUnsafeUrlError
+from app.ai.adapters.base import LLMConfigurationError, LLMUnsafeUrlError
 from app.ai.adapters.health import ai_health_router, get_llm_adapter
+from app.ai.adapters.ollama import build_ollama_fallback_adapter
+from app.ai.adapters.repository import resolve_provider_model_names
 from app.ai.agents.sales_copilot import sales_copilot_router
 from app.ai.agents.support import assistant_router
 from app.analytics.router import analytics_router, exports_router
@@ -83,9 +86,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         engine = None
         worker: KnowledgeWorker | None = None
-        if resolved.database_url.strip():
+        if resolved.database_url.get_secret_value().strip():
             engine = create_async_db_engine(
-                resolved.database_url,
+                resolved.database_url.get_secret_value(),
                 app_env=resolved.app_env,
                 echo=resolved.db_echo,
             )
@@ -161,6 +164,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     application.add_exception_handler(ProblemError, handle_problem_error)
     application.add_exception_handler(RequestValidationError, _handle_validation_error)
+    application.add_exception_handler(Exception, handle_problem_error)
 
     application.include_router(auth_router, prefix=resolved.api_v1_prefix)
     application.include_router(mfa_auth_router, prefix=resolved.api_v1_prefix)
@@ -236,31 +240,58 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 },
             )
 
-        model_adapter_state = "deterministic_fallback"
+        model_adapter_state = "unavailable"
         try:
-            adapter = get_llm_adapter(request, app_settings)
+            primary_model, secondary_model, fallback_model = resolve_provider_model_names(
+                app_settings
+            )
             connect_to = min(1.5, app_settings.llm_connect_timeout_seconds)
             first_token_to = min(2.0, app_settings.llm_first_token_timeout_seconds)
             total_to = min(3.0, app_settings.llm_total_timeout_seconds)
-            primary_status = await adapter.health_check(
-                model=app_settings.llm_primary_model,
-                connect_timeout_seconds=connect_to,
-                first_token_timeout_seconds=first_token_to,
-                total_timeout_seconds=total_to,
-            )
-            if primary_status.healthy:
-                model_adapter_state = "ollama_primary"
-            else:
-                secondary_status = await adapter.health_check(
-                    model=app_settings.llm_secondary_model,
+            try:
+                adapter = await asyncio.to_thread(get_llm_adapter, request, app_settings)
+                primary_status = await adapter.health_check(
+                    model=primary_model,
                     connect_timeout_seconds=connect_to,
                     first_token_timeout_seconds=first_token_to,
                     total_timeout_seconds=total_to,
                 )
-                if secondary_status.healthy:
-                    model_adapter_state = "ollama_secondary"
-        except (LLMUnsafeUrlError, Exception):
-            model_adapter_state = "deterministic_fallback"
+                if primary_status.healthy:
+                    model_adapter_state = f"{adapter.provider_name}_primary"
+                elif secondary_model != primary_model:
+                    secondary_status = await adapter.health_check(
+                        model=secondary_model,
+                        connect_timeout_seconds=connect_to,
+                        first_token_timeout_seconds=first_token_to,
+                        total_timeout_seconds=total_to,
+                    )
+                    if secondary_status.healthy:
+                        model_adapter_state = f"{adapter.provider_name}_secondary"
+            except (LLMConfigurationError, LLMUnsafeUrlError):
+                adapter = None
+
+            if (
+                model_adapter_state == "unavailable"
+                and fallback_model
+                and app_settings.ollama_enabled
+                and (adapter is None or adapter.provider_name != "ollama")
+            ):
+                ollama_fb = getattr(request.app.state, "ollama_fallback_adapter", None)
+                if ollama_fb is None:
+                    ollama_fb = await asyncio.to_thread(
+                        build_ollama_fallback_adapter, app_settings
+                    )
+                if ollama_fb is not None:
+                    fb_status = await ollama_fb.health_check(
+                        model=fallback_model,
+                        connect_timeout_seconds=connect_to,
+                        first_token_timeout_seconds=first_token_to,
+                        total_timeout_seconds=total_to,
+                    )
+                    if fb_status.healthy:
+                        model_adapter_state = "ollama_fallback"
+        except (LLMConfigurationError, LLMUnsafeUrlError, Exception):
+            model_adapter_state = "unavailable"
 
         return JSONResponse(
             status_code=200,

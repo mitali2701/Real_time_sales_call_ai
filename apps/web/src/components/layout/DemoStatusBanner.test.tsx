@@ -7,13 +7,13 @@ describe("DemoStatusBanner", () => {
     vi.restoreAllMocks();
   });
 
-  it("renders sleeping notice and deterministic fallback AI mode in demo mode", async () => {
+  it("renders sleeping notice and unavailable AI mode in demo mode when live providers are offline", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       new Response(
         JSON.stringify({
           status: "ready",
           database: "ok",
-          model_adapter: "deterministic_fallback",
+          model_adapter: "unavailable",
         }),
         { status: 200, headers: { "content-type": "application/json" } },
       ),
@@ -24,7 +24,7 @@ describe("DemoStatusBanner", () => {
     expect(screen.getByRole("status")).toHaveTextContent(/may sleep when idle/i);
     await waitFor(() => {
       expect(screen.getByRole("status")).toHaveTextContent(
-        /AI mode: Deterministic rule-based fallback active/i,
+        /AI mode: Live AI providers unavailable/i,
       );
     });
     expect(screen.getByRole("status")).toHaveTextContent("/ready: ready");
@@ -36,7 +36,7 @@ describe("DemoStatusBanner", () => {
         JSON.stringify({
           status: "ready",
           database: "ok",
-          model_adapter: "ollama_primary",
+          model_adapter: "gemini_primary",
         }),
         { status: 200, headers: { "content-type": "application/json" } },
       ),
@@ -57,7 +57,7 @@ describe("DemoStatusBanner", () => {
           JSON.stringify({
             status: "ready",
             database: "ok",
-            model_adapter: "deterministic_fallback",
+            model_adapter: "gemini_secondary",
           }),
           { status: 200, headers: { "content-type": "application/json" } },
         ),

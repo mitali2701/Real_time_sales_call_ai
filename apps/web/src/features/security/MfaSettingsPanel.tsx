@@ -137,17 +137,17 @@ export function MfaSettingsPanel() {
   }
 
   return (
-    <div className="space-y-6 rounded-xl border border-slate-200 bg-white p-6">
+    <div className="space-y-6 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-base font-semibold text-slate-900">
+          <h2 className="text-base font-bold text-[#1c1726]">
             Authenticator App (TOTP MFA)
           </h2>
-          <p className="mt-1 text-sm text-slate-600">
+          <p className="mt-1 text-sm text-[#554c66]">
             Protect your account with a time-based 6-digit code and single-use recovery codes.
           </p>
         </div>
-        <Badge tone={mfa?.enabled ? "success" : "neutral"}>
+        <Badge tone={mfa?.enabled ? "teal" : "neutral"}>
           {mfa?.enabled ? "Enabled" : "Not enabled"}
         </Badge>
       </div>
@@ -163,16 +163,16 @@ export function MfaSettingsPanel() {
       ) : null}
 
       {recoveryCodes ? (
-        <div className="rounded-lg border border-amber-200 bg-amber-50 p-4">
-          <p className="text-sm font-semibold text-amber-950">
+        <div className="rounded-xl border border-[#f7dca2] bg-[#fef6e4] p-4">
+          <p className="text-sm font-bold text-[#92400e]">
             Single-use recovery codes (shown once)
           </p>
-          <p className="mt-1 text-xs text-amber-900">
+          <p className="mt-1 text-xs text-[#92400e]">
             Store these codes safely offline. Each code works only one time.
           </p>
-          <ul className="mt-3 grid grid-cols-2 gap-2 font-mono text-xs text-slate-900 sm:grid-cols-5">
+          <ul className="mt-3 grid grid-cols-2 gap-2 font-mono text-xs text-[#1c1726] sm:grid-cols-5">
             {recoveryCodes.map((code) => (
-              <li key={code} className="rounded bg-white px-2 py-1 text-center shadow-2xs">
+              <li key={code} className="rounded-lg border border-[#f7dca2] bg-[#fffdf9] px-2 py-1 text-center shadow-2xs">
                 {code}
               </li>
             ))}
@@ -187,14 +187,14 @@ export function MfaSettingsPanel() {
               Set up authenticator app
             </Button>
           ) : (
-            <div className="space-y-4 rounded-lg border border-slate-200 bg-slate-50 p-4">
-              <p className="text-sm font-medium text-slate-900">
+            <div className="space-y-4 rounded-xl border border-[#e5ded1] bg-[#faf8f5] p-4">
+              <p className="text-sm font-semibold text-[#1c1726]">
                 1. Scan this QR code or enter the setup key in your authenticator app
               </p>
               {qrDataUrl ? (
                 <div
                   data-testid="mfa-qr-code"
-                  className="inline-block rounded-lg border border-slate-200 bg-white p-3"
+                  className="inline-block rounded-xl border border-[#e5ded1] bg-white p-3 shadow-2xs"
                 >
                   <img
                     src={qrDataUrl}
@@ -205,10 +205,10 @@ export function MfaSettingsPanel() {
                   />
                 </div>
               ) : null}
-              <p className="font-mono text-sm font-semibold break-all text-indigo-700">
+              <p className="font-mono text-sm font-semibold break-all text-[#5b21b6]">
                 {enrollment.secret}
               </p>
-              <p className="font-mono text-xs break-all text-slate-500">
+              <p className="font-mono text-xs break-all text-[#554c66]">
                 {enrollment.otpauth_uri}
               </p>
               <form onSubmit={handleConfirm} className="flex flex-wrap items-end gap-3">
@@ -230,14 +230,14 @@ export function MfaSettingsPanel() {
         </div>
       ) : (
         <div className="space-y-5">
-          <div className="flex flex-wrap items-center gap-4 text-sm text-slate-700">
+          <div className="flex flex-wrap items-center gap-4 text-sm text-[#554c66]">
             <span>
               Remaining recovery codes:{" "}
-              <strong className="font-semibold text-slate-900">
+              <strong className="font-semibold text-[#1c1726]">
                 {mfa.recovery_codes_remaining}
               </strong>
             </span>
-            <Badge tone={mfa.step_up_verified ? "success" : "warning"}>
+            <Badge tone={mfa.step_up_verified ? "teal" : "warning"}>
               {mfa.step_up_verified ? "Step-up verified" : "Step-up needed for sensitive actions"}
             </Badge>
           </div>

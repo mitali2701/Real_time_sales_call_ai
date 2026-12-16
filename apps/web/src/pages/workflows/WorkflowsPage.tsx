@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Clock, Plus, RefreshCw, ShieldAlert, XCircle } from "lucide-react";
-import { useEffect, useState } from "react";
+import { CheckCircle2, Clock, Plus, RefreshCw, ShieldAlert, Workflow, XCircle } from "lucide-react";
+import { useState } from "react";
 import { ApiError } from "../../api/client";
 import {
   createWorkflow,
@@ -17,6 +17,7 @@ import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
 import { EmptyState, LoadingState } from "../../components/ui/LoadingState";
+import { PageHeader } from "../../components/ui/PageHeader";
 import { useAuth } from "../../features/auth/auth-context";
 import { hasPermission } from "../../lib/permissions";
 
@@ -36,13 +37,15 @@ export function WorkflowsPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [decisionReason, setDecisionReason] = useState("");
 
-  useEffect(() => {
+  const [prevOrgId, setPrevOrgId] = useState(orgId);
+  if (prevOrgId !== orgId) {
+    setPrevOrgId(orgId);
     setSelectedWorkflowId("");
     setWfName("");
     setTargetStage("won");
     setActionError(null);
     setDecisionReason("");
-  }, [orgId]);
+  }
 
   const stagesQuery = useQuery({
     queryKey: ["crm", orgId, "stages"],
@@ -137,13 +140,14 @@ export function WorkflowsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">Automation &amp; Approvals</h1>
-        <p className="mt-1 text-sm text-slate-600">
-          Preset automation rules with idempotent replay safety and mandatory human approvals for
-          sensitive actions.
-        </p>
-      </div>
+      <PageHeader
+        eyebrow="Rules & Governance"
+        title="Automation & Approvals"
+        subtitle="Preset automation rules with idempotent replay safety and mandatory human approvals for sensitive actions."
+        icon={Workflow}
+        tone="amber"
+        breadcrumbs={[{ label: "Workspace", to: "/dashboard" }, { label: "Automation" }]}
+      />
 
       {actionError && (
         <Alert variant="error" title="Automation error">
@@ -159,9 +163,9 @@ export function WorkflowsPage() {
               createMutation.mutate();
             }
           }}
-          className="rounded-xl border border-slate-200 bg-white p-5"
+          className="rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-5 shadow-2xs sm:p-6"
         >
-          <h2 className="text-base font-semibold text-slate-900">Add Preset Rule</h2>
+          <h2 className="text-base font-bold text-[#1c1726]">Add Preset Rule</h2>
           <div className="mt-3 grid gap-3 md:grid-cols-4">
             <Input
               label="Rule name"
@@ -169,29 +173,29 @@ export function WorkflowsPage() {
               value={wfName}
               onChange={(e) => setWfName(e.target.value)}
             />
-            <div>
-              <label htmlFor="wf-trigger" className="mb-1 block text-xs font-medium text-slate-700">
+            <div className="space-y-1.5">
+              <label htmlFor="wf-trigger" className="block text-sm font-semibold text-[#221933]">
                 Trigger event
               </label>
               <select
                 id="wf-trigger"
                 value={triggerEvent}
                 onChange={(e) => setTriggerEvent(e.target.value as WorkflowTrigger)}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                className="w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
               >
                 <option value="lead.created">Lead created</option>
                 <option value="ticket.escalated">Ticket escalated</option>
               </select>
             </div>
-            <div>
-              <label htmlFor="wf-action" className="mb-1 block text-xs font-medium text-slate-700">
+            <div className="space-y-1.5">
+              <label htmlFor="wf-action" className="block text-sm font-semibold text-[#221933]">
                 Action preset
               </label>
               <select
                 id="wf-action"
                 value={actionType}
                 onChange={(e) => setActionType(e.target.value as WorkflowActionType)}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                className="w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
               >
                 <option value="create_follow_up_task">Create follow-up task</option>
                 <option value="notify_assignee">Notify assignee</option>
@@ -199,15 +203,15 @@ export function WorkflowsPage() {
               </select>
             </div>
             {actionType === "request_status_approval" && triggerEvent === "lead.created" ? (
-              <div>
-                <label htmlFor="wf-stage" className="mb-1 block text-xs font-medium text-slate-700">
+              <div className="space-y-1.5">
+                <label htmlFor="wf-stage" className="block text-sm font-semibold text-[#221933]">
                   Target lead stage
                 </label>
                 <select
                   id="wf-stage"
                   value={stageOptions.includes(targetStage) ? targetStage : (stageOptions[0] ?? "won")}
                   onChange={(e) => setTargetStage(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                  className="w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
                 >
                   {stageOptions.map((stage) => (
                     <option key={stage} value={stage}>
@@ -223,7 +227,7 @@ export function WorkflowsPage() {
                 disabled={createMutation.isPending || wfName.trim().length < 2}
                 className="w-full"
               >
-                <Plus className="mr-1.5 h-4 w-4" />
+                <Plus className="h-4 w-4" />
                 {createMutation.isPending ? "Saving..." : "Create Rule"}
               </Button>
             </div>
@@ -232,9 +236,9 @@ export function WorkflowsPage() {
       )}
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <section className="rounded-xl border border-slate-200 bg-white p-5">
+        <section className="rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-5 shadow-2xs sm:p-6">
           <div className="flex items-center justify-between">
-            <h2 className="text-base font-semibold text-slate-900">Workflows</h2>
+            <h2 className="text-base font-bold text-[#1c1726]">Workflows</h2>
             <Button
               variant="ghost"
               aria-label="Refresh workflows"
@@ -255,6 +259,8 @@ export function WorkflowsPage() {
             </div>
           ) : workflows.length === 0 ? (
             <EmptyState
+              headingLevel="h3"
+              icon={Workflow}
               title="No workflows configured"
               description="Create a preset automation rule above to automate follow-ups or approval checks."
             />
@@ -263,18 +269,18 @@ export function WorkflowsPage() {
               {workflows.map((wf) => (
                 <li
                   key={wf.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 p-3"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e5ded1] bg-[#faf8f5] p-3.5 transition hover:border-[#d4cab9]"
                 >
                   <button
                     type="button"
                     onClick={() => setSelectedWorkflowId(wf.id)}
-                    className="text-left"
+                    className="min-w-0 text-left"
                   >
-                    <p className="text-sm font-semibold text-slate-900">{wf.name}</p>
-                    <p className="text-xs text-slate-500">Trigger: {wf.trigger_event}</p>
+                    <p className="text-sm font-bold text-[#1c1726]">{wf.name}</p>
+                    <p className="text-xs text-[#554c66]">Trigger: {wf.trigger_event}</p>
                   </button>
                   <div className="flex items-center gap-2">
-                    <Badge tone={wf.is_enabled ? "success" : "neutral"}>
+                    <Badge tone={wf.is_enabled ? "teal" : "neutral"}>
                       {wf.is_enabled ? "Enabled" : "Disabled"}
                     </Badge>
                     {canWrite && (
@@ -294,8 +300,8 @@ export function WorkflowsPage() {
           )}
 
           {selectedWorkflowId && (
-            <div className="mt-5 border-t border-slate-200 pt-4">
-              <h3 className="text-sm font-semibold text-slate-900">Execution History</h3>
+            <div className="mt-5 border-t border-[#efe8dc] pt-4">
+              <h3 className="text-sm font-bold text-[#1c1726]">Execution History</h3>
               {executionsQuery.isLoading ? (
                 <LoadingState label="Loading executions..." />
               ) : executionsQuery.error ? (
@@ -307,16 +313,16 @@ export function WorkflowsPage() {
                   />
                 </div>
               ) : (executionsQuery.data ?? []).length === 0 ? (
-                <p className="mt-2 text-xs text-slate-500">No executions recorded yet.</p>
+                <p className="mt-2 text-xs text-[#716784]">No executions recorded yet.</p>
               ) : (
                 <ul className="mt-2 space-y-2">
                   {(executionsQuery.data ?? []).map((ex) => (
                     <li
                       key={ex.id}
-                      className="flex items-center justify-between rounded border border-slate-100 bg-slate-50 px-3 py-2 text-xs"
+                      className="flex items-center justify-between gap-2 rounded-xl border border-[#efe8dc] bg-[#faf8f5] px-3 py-2 text-xs"
                     >
-                      <span className="truncate font-mono text-slate-700">{ex.idempotency_key}</span>
-                      <Badge tone={ex.status === "succeeded" ? "success" : "warning"}>
+                      <span className="min-w-0 truncate font-mono text-[#3c344a]">{ex.idempotency_key}</span>
+                      <Badge tone={ex.status === "succeeded" ? "teal" : "warning"} className="shrink-0">
                         {ex.status} (tries: {ex.attempts})
                       </Badge>
                     </li>
@@ -327,13 +333,13 @@ export function WorkflowsPage() {
           )}
         </section>
 
-        <section className="rounded-xl border border-slate-200 bg-white p-5">
+        <section className="rounded-2xl border border-[#f7dca2] bg-[#fffdf9] p-5 shadow-2xs sm:p-6">
           <div className="flex items-center gap-2">
-            <ShieldAlert className="h-4 w-4 text-amber-600" />
-            <h2 className="text-base font-semibold text-slate-900">Approvals Inbox</h2>
+            <ShieldAlert className="h-4 w-4 text-[#d97706]" />
+            <h2 className="text-base font-bold text-[#1c1726]">Approvals Inbox</h2>
           </div>
           {!canApprove ? (
-            <p className="mt-3 text-sm text-slate-500">
+            <p className="mt-3 text-sm text-[#716784]">
               Only Owners, Admins, and Managers can review sensitive approval tasks.
             </p>
           ) : approvalsQuery.isLoading ? (
@@ -348,6 +354,8 @@ export function WorkflowsPage() {
             </div>
           ) : approvals.length === 0 ? (
             <EmptyState
+              headingLevel="h3"
+              icon={ShieldAlert}
               title="No pending approvals"
               description="Sensitive workflow or AI actions requiring human sign-off appear here."
             />
@@ -361,47 +369,55 @@ export function WorkflowsPage() {
               />
               <ul className="space-y-3">
                 {approvals.map((app) => (
-                  <li key={app.id} className="rounded-lg border border-slate-200 p-3">
+                  <li
+                    key={app.id}
+                    className={`rounded-xl border p-4 ${
+                      app.status === "pending"
+                        ? "border-[#f7dca2] bg-[#fef6e4]/55"
+                        : "border-[#e5ded1] bg-[#faf8f5]"
+                    }`}
+                  >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-semibold text-slate-900">{app.action_type}</span>
+                      <span className="text-sm font-bold text-[#1c1726]">{app.action_type}</span>
                       <Badge
                         tone={
                           app.status === "approved"
-                            ? "success"
+                            ? "teal"
                             : app.status === "rejected"
-                              ? "muted"
+                              ? "coral"
                               : "warning"
                         }
                       >
                         {app.status}
                       </Badge>
                     </div>
-                    <p className="mt-1 text-xs text-slate-600">
+                    <p className="mt-1 text-xs text-[#554c66]">
                       Target: {app.target_type} | Requested by: {app.requested_by}
                     </p>
                     {app.status === "pending" && (
-                      <div className="mt-3 flex gap-2">
+                      <div className="mt-3 flex flex-wrap gap-2">
                         <Button
+                          variant="teal"
                           onClick={() =>
                             decideMutation.mutate({ id: app.id, decision: "approve" })
                           }
                           disabled={decideMutation.isPending}
                         >
-                          <CheckCircle2 className="mr-1 h-3.5 w-3.5" /> Approve
+                          <CheckCircle2 className="h-3.5 w-3.5" /> Approve
                         </Button>
                         <Button
-                          variant="secondary"
+                          variant="danger"
                           onClick={() =>
                             decideMutation.mutate({ id: app.id, decision: "reject" })
                           }
                           disabled={decideMutation.isPending}
                         >
-                          <XCircle className="mr-1 h-3.5 w-3.5" /> Reject
+                          <XCircle className="h-3.5 w-3.5" /> Reject
                         </Button>
                       </div>
                     )}
                     {app.status !== "pending" && app.decided_at && (
-                      <p className="mt-1 flex items-center gap-1 text-xs text-slate-500">
+                      <p className="mt-1.5 flex items-center gap-1 text-xs text-[#716784]">
                         <Clock className="h-3 w-3" /> Decided{" "}
                         {new Date(app.decided_at).toLocaleString()}
                       </p>

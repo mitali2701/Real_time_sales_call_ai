@@ -12,15 +12,20 @@ This checklist tracks the **M6 Milestone Subset** of Blueprint Section 20 honest
 | Quality | Full regression suite `R-01`–`R-15` implemented and passing in CI | `[x]` | `apps/api/tests/regression/test_r01_to_r15.py` |
 | Quality | Playwright vertical-slice E2E + `@axe-core/playwright` (`F-08`), keyboard run (`F-09`), honest UI (`F-10`) green | `[x]` | `apps/web/tests/e2e/vertical-slice.spec.ts`, `.github/workflows/e2e.yml` |
 | Operations | Operational runbooks (`deploy`, `rollback`, `restore`, `key_rotation`, `suspend_tenant`, `model_outage`) committed | `[x]` | [`docs/runbooks/README.md`](runbooks/README.md) |
-| Documentation | `README.md`, `docs/DEVELOPMENT_SETUP.md`, 86-path `docs/api/README.md`, Class A–E matrix & limitations match code | `[x]` | `apps/api/tests/unit/test_cnv046_docs_consistency.py`, `README.md` |
-| Release | `CHANGELOG.md` and Section 20 subset checklist published; `dev` -> `main` release PR opened | `[x]` | [`CHANGELOG.md`](../CHANGELOG.md) |
+| Documentation | `README.md`, `docs/DEVELOPMENT_SETUP.md`, complete `docs/api/README.md`, Class A–E matrix & limitations match code | `[x]` | `apps/api/tests/unit/test_cnv046_docs_consistency.py`, `README.md` |
+| Deployment (Staging) | Isolated Neon staging PG 16 (`convora-staging-ci`, `0022`), Render `convora-api-staging`, Cloudflare Pages `convora-ai-web-staging`, & GitHub `staging` workflow (`STAGING_URL`) green | `[x]` | `.github/workflows/deploy-staging.yml` (runs `49144051437`, `49216758231`), `docs/reports/STAGING_DEPLOYMENT_SECURITY_REPORT.md` |
+| Security (Staging DAST) | Live OWASP ZAP baseline scan executed against `https://staging.convora-ai-web-staging.pages.dev` (`0` High findings) | `[x]` | `.github/workflows/zap-baseline.yml` (runs `49144051466`, `49216758301`) |
+| Reliability (Staging PITR) | Neon staging PITR branch restore rehearsal (`PG 16.16`, `pgcrypto`, `vector`, `0022`, `convora_app` `NOBYPASSRLS`, 31 forced-RLS tables) & branch teardown | `[x]` | Verified on `convora-staging-ci` (`restore-drill-cnv048`) |
+| Release | `CHANGELOG.md` and Section 20 subset checklist published | `[x]` | [`CHANGELOG.md`](../CHANGELOG.md) |
 
 ## Unverified / External-Gated & Full Production Section 20 Items (Explicitly Pending)
 
 | Category | Item | Status | Current Blocker / Gap |
 |---|---|---|---|
-| Deployment | Neon `convora-staging` PG 16 (`0022`), Render `convora-api-u7vv` `/health`+`/ready` verified; Cloudflare Pages `convora-ai-web` Production (`main`), Render origin alignment, & live `STAGING_URL` automation pending | `[ ]` | `STAGING_URL` / provider secrets unset in GitHub `staging` env; live Production URL & end-to-end auth verification await promotion/deploy |
-| Reliability | External Neon encrypted `pg_dump` / `pg_restore` rehearsal & load testing at peak | `[ ]` | Requires live Neon staging/prod credentials and staging environment |
-| Security | Independent third-party penetration test, OWASP ZAP live scan report & 30-day sustained monitoring | `[ ]` | Pre-production milestone (`0.1.0`); requires hosted staging URL & external review |
+| Deployment (Production) | Production `convora-ai-web` (`https://convora-ai-web.pages.dev`) + `convora-api-u7vv` live on `main` (`9b7039e0`); promoting latest `dev` fixes & verifying production auth/AI/STT end-to-end | `[ ]` | Awaits owner approval to merge pending `dev` PRs and promote `dev -> main` |
+| Email Delivery | Verified custom sender domain in Resend (SPF/DKIM/DMARC) replacing sandbox `EMAIL_FROM=onboarding@resend.dev` | `[ ]` | Sandbox sender delivers only to Resend account owner; external users require owner custom domain verification |
+| Live AI / STT Inference | Live cloud LLM (`LLM_PROVIDER=openai_compatible`) and Whisper STT (`STT_BACKEND=http_whisper`) activated with operator API keys (e.g. Groq) or dedicated local compute | `[ ]` | Code & tests complete; live activation awaits operator API key in Render environment |
+| Reliability | External encrypted `pg_dump`/`pg_restore` file archive drill & sustained peak load testing | `[ ]` | Requires operator offline encrypted archive & staging load harness |
+| Security | Independent third-party penetration test & 30-day sustained production monitoring | `[ ]` | Pre-production milestone (`0.1.0`); requires external review & post-launch telemetry |
 | Privacy / Compliance | Legal review of privacy notice/terms, DPIA, healthcare/banking regulatory sign-off (Class E) | `[ ]` | Legal & compliance sign-off out of scope for engineering `0.1.0` |
-| Release | Human owner approval, merge of `dev -> main` PR, and Git tag `v0.1.0` from `main` | `[ ]` | Awaits owner promotion on `main` release PR (do not bypass branch protection) |
+| Release | Human owner approval, final `dev -> main` promotion, Git tag `v0.1.0` from `main`, and closing Issue `#85` | `[ ]` | Awaits explicit owner sign-off (do not bypass branch protection) |

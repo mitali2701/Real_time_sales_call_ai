@@ -1,5 +1,5 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { RefreshCw, Search, Trash2, UploadCloud } from "lucide-react";
+import { BookOpen, RefreshCw, Search, Trash2, UploadCloud } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import {
   deleteKnowledgeDocument,
@@ -20,15 +20,17 @@ import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
 import { EmptyState, LoadingState } from "../../components/ui/LoadingState";
+import { PageHeader } from "../../components/ui/PageHeader";
 import { useAuth } from "../../features/auth/auth-context";
 import { hasPermission } from "../../lib/permissions";
 
-const STATUS_BADGE: Record<string, "success" | "warning" | "neutral"> = {
-  indexed: "success",
-  ready: "success",
+const STATUS_BADGE: Record<string, "teal" | "warning" | "neutral" | "coral"> = {
+  indexed: "teal",
+  ready: "teal",
   processing: "warning",
   pending: "neutral",
-  failed: "warning",
+  failed: "coral",
+  dead_letter: "coral",
 };
 
 const ALLOWED_KB_EXTENSIONS = [".pdf", ".txt", ".docx", ".csv"];
@@ -83,7 +85,9 @@ export function KnowledgePage() {
   const [searchKind, setSearchKind] = useState<string>("");
   const [searchResult, setSearchResult] = useState<KnowledgeSearchOut | null>(null);
 
-  useEffect(() => {
+  const [prevOrgId, setPrevOrgId] = useState(orgId);
+  if (prevOrgId !== orgId) {
+    setPrevOrgId(orgId);
     setSelectedDocId(null);
     setConfirmDeleteDoc(null);
     setActiveJobIds([]);
@@ -91,7 +95,7 @@ export function KnowledgePage() {
     setPickedFile(null);
     setUploadValidationError(null);
     setSearchResult(null);
-  }, [orgId]);
+  }
 
   const detailQuery = useQuery({
     queryKey: ["org", orgId, "knowledge", "detail", selectedDocId],
@@ -191,29 +195,40 @@ export function KnowledgePage() {
     },
   });
 
+  useEffect(() => {
+    if (!confirmDeleteDoc) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !deleteMutation.isPending) {
+        setConfirmDeleteDoc(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [confirmDeleteDoc, deleteMutation.isPending]);
+
   if (docsQuery.isLoading) {
     return <LoadingState label="Loading knowledge base..." />;
   }
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Knowledge Base</h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Upload, inspect versioned documents, monitor indexing jobs, and test hybrid RAG search.
-          </p>
-        </div>
-        <Badge tone="brand">{docsQuery.data?.length ?? 0} documents</Badge>
-      </div>
+      <PageHeader
+        eyebrow="Grounded Corpus"
+        title="Knowledge Base"
+        subtitle="Upload, inspect versioned documents, monitor indexing jobs, and test hybrid RAG search."
+        icon={BookOpen}
+        tone="violet"
+        breadcrumbs={[{ label: "Workspace", to: "/dashboard" }, { label: "Knowledge Base" }]}
+        badges={<Badge tone="brand">{docsQuery.data?.length ?? 0} documents</Badge>}
+      />
 
       {docsQuery.error ? (
         <Alert error={docsQuery.error} onRetry={() => void docsQuery.refetch()} />
       ) : null}
 
       {canWrite ? (
-        <section className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
-          <h2 className="text-base font-semibold text-slate-900">Upload Knowledge Document</h2>
+        <section className="space-y-4 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs">
+          <h2 className="text-base font-bold text-[#1c1726]">Upload Knowledge Document</h2>
           {uploadMutation.error ? <Alert error={uploadMutation.error} /> : null}
           {uploadValidationError ? (
             <Alert variant="error" title="Invalid document file">
@@ -262,12 +277,14 @@ export function KnowledgePage() {
               const dropped = e.dataTransfer.files?.[0] ?? null;
               handleFileSelection(dropped);
             }}
-            className={`rounded-xl border-2 border-dashed p-5 text-center transition ${
-              dragActive ? "border-indigo-500 bg-indigo-50/70" : "border-slate-300 bg-slate-50"
+            className={`rounded-2xl border-2 border-dashed p-6 text-center transition ${
+              dragActive
+                ? "border-[#6d28d9] bg-[#f4efff]"
+                : "border-[#d4cab9] bg-[#faf8f5]"
             }`}
           >
-            <UploadCloud className="mx-auto h-7 w-7 text-slate-400" aria-hidden="true" />
-            <p className="mt-2 text-sm text-slate-700">
+            <UploadCloud className="mx-auto h-7 w-7 text-[#6d28d9]" aria-hidden="true" />
+            <p className="mt-2 text-sm text-[#3c344a]">
               Drag and drop <code>.pdf</code>, <code>.txt</code>, <code>.docx</code>, or{" "}
               <code>.csv</code> documents here, or pick a file below.
             </p>
@@ -276,7 +293,7 @@ export function KnowledgePage() {
               aria-label="Knowledge document file"
               type="file"
               accept=".pdf,.txt,.docx,.csv"
-              className="mt-3 text-xs text-slate-700"
+              className="mt-3 text-xs text-[#3c344a]"
               onChange={(e) => {
                 handleFileSelection(e.target.files?.[0] ?? null);
               }}
@@ -287,7 +304,7 @@ export function KnowledgePage() {
             <div>
               <label
                 htmlFor="kb-upload-target-doc"
-                className="block text-sm font-medium text-slate-700 mb-1"
+                className="mb-1.5 block text-sm font-semibold text-[#221933]"
               >
                 Upload Mode (Optional New Version)
               </label>
@@ -311,7 +328,7 @@ export function KnowledgePage() {
                     setLanguage(existing.language);
                   }
                 }}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                className="w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
               >
                 <option value="">Create new document</option>
                 {docsQuery.data.map((doc) => (
@@ -332,14 +349,14 @@ export function KnowledgePage() {
               onChange={(e) => setTitle(e.target.value)}
             />
             <div>
-              <label htmlFor="kb-upload-kind" className="block text-sm font-medium text-slate-700 mb-1">
+              <label htmlFor="kb-upload-kind" className="mb-1.5 block text-sm font-semibold text-[#221933]">
                 Kind
               </label>
               <select
                 id="kb-upload-kind"
                 value={kind}
                 onChange={(e) => setKind(e.target.value as KnowledgeKind)}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                className="w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
               >
                 <option value="faq">FAQ</option>
                 <option value="policy">Policy</option>
@@ -380,13 +397,15 @@ export function KnowledgePage() {
       ) : null}
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <section className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
-          <h2 className="text-base font-semibold text-slate-900">Indexed Documents</h2>
+        <section className="space-y-4 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs">
+          <h2 className="text-base font-bold text-[#1c1726]">Indexed Documents</h2>
           {reindexMutation.error ? <Alert error={reindexMutation.error} /> : null}
           {deleteMutation.error ? <Alert error={deleteMutation.error} /> : null}
 
           {!docsQuery.data?.length ? (
             <EmptyState
+              headingLevel="h3"
+              icon={BookOpen}
               title="No knowledge documents yet"
               description="Upload PDF, TXT, DOCX, or CSV files above to start building your grounded knowledge base."
             />
@@ -395,22 +414,22 @@ export function KnowledgePage() {
               {docsQuery.data.map((doc) => (
                 <li
                   key={doc.id}
-                  className={`rounded-lg border p-3 text-sm transition ${
+                  className={`rounded-xl border p-4 text-sm transition ${
                     selectedDocId === doc.id
-                      ? "border-indigo-500 bg-indigo-50/40"
-                      : "border-slate-200 bg-white"
+                      ? "border-[#6d28d9] bg-[#f4efff]/60"
+                      : "border-[#e5ded1] bg-[#faf8f5]"
                   }`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <button
                       type="button"
                       onClick={() => setSelectedDocId(doc.id)}
-                      className="text-left font-semibold text-slate-900 hover:text-indigo-700"
+                      className="text-left font-bold text-[#1c1726] hover:text-[#6d28d9]"
                     >
                       {doc.title}
                     </button>
                     <div className="flex items-center gap-1.5">
-                      <Badge tone="neutral">{doc.kind}</Badge>
+                      <Badge tone="plum">{doc.kind}</Badge>
                       <Badge tone={STATUS_BADGE[doc.status] ?? "neutral"}>{doc.status}</Badge>
                     </div>
                   </div>
@@ -447,7 +466,7 @@ export function KnowledgePage() {
                           aria-label={`Delete ${doc.title}`}
                           onClick={() => setConfirmDeleteDoc(doc)}
                         >
-                          <Trash2 className="mr-1 h-3.5 w-3.5 text-red-600" aria-hidden="true" />
+                          <Trash2 className="mr-1 h-3.5 w-3.5 text-[#b93829]" aria-hidden="true" />
                           Delete
                         </Button>
                       </>
@@ -459,28 +478,28 @@ export function KnowledgePage() {
           )}
 
           {selectedDocId ? (
-            <div className="border-t border-slate-200 pt-4 space-y-2">
+            <div className="space-y-2 border-t border-[#efe8dc] pt-4">
               {detailQuery.isLoading ? (
                 <LoadingState label="Loading document versions..." />
               ) : detailQuery.error ? (
                 <Alert error={detailQuery.error} onRetry={() => void detailQuery.refetch()} />
               ) : detailQuery.data ? (
                 <>
-                  <h3 className="text-sm font-semibold text-slate-900">
+                  <h3 className="text-sm font-bold text-[#1c1726]">
                     Version History — {detailQuery.data.document.title}
                   </h3>
                   <ul className="space-y-1.5 text-xs">
                     {detailQuery.data.versions.map((ver) => (
                       <li
                         key={ver.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-200 bg-slate-50 px-3 py-2"
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e5ded1] bg-[#faf8f5] px-3 py-2"
                       >
                         <span>
                           v{ver.version_number} • {ver.chunk_count} chunks
                           {ver.page_count ? ` • ${ver.page_count} pages` : ""}
                         </span>
                         <div className="flex items-center gap-1.5">
-                          {ver.is_active ? <Badge tone="success">Active</Badge> : null}
+                          {ver.is_active ? <Badge tone="teal">Active</Badge> : null}
                           <Badge tone={STATUS_BADGE[ver.status] ?? "neutral"}>{ver.status}</Badge>
                         </div>
                       </li>
@@ -492,8 +511,8 @@ export function KnowledgePage() {
           ) : null}
         </section>
 
-        <section className="rounded-xl border border-slate-200 bg-white p-6 space-y-4">
-          <h2 className="text-base font-semibold text-slate-900">Hybrid Retrieval Tester</h2>
+        <section className="min-w-0 space-y-4 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs">
+          <h2 className="text-base font-bold text-[#1c1726]">Hybrid Retrieval Tester</h2>
           {searchMutation.error ? <Alert error={searchMutation.error} /> : null}
           <form
             className="space-y-3"
@@ -519,14 +538,14 @@ export function KnowledgePage() {
                 />
               </div>
               <div>
-                <label htmlFor="kb-search-kind" className="block text-sm font-medium text-slate-700 mb-1">
+                <label htmlFor="kb-search-kind" className="mb-1.5 block text-sm font-semibold text-[#221933]">
                   Filter Kind
                 </label>
                 <select
                   id="kb-search-kind"
                   value={searchKind}
                   onChange={(e) => setSearchKind(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  className="w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
                 >
                   <option value="">All kinds</option>
                   <option value="faq">FAQ</option>
@@ -547,7 +566,7 @@ export function KnowledgePage() {
 
           {searchResult ? (
             <div className="space-y-3 pt-2">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#554c66]">
                 <span>
                   Candidates: {searchResult.vector_candidates} vector /{" "}
                   {searchResult.keyword_candidates} keyword
@@ -564,10 +583,10 @@ export function KnowledgePage() {
                   {searchResult.hits.map((hit) => (
                     <li
                       key={hit.chunk_id}
-                      className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs space-y-1.5"
+                      className="space-y-1.5 rounded-xl border border-[#e5ded1] bg-[#faf8f5] p-3 text-xs"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-semibold text-slate-900">
+                        <span className="font-bold text-[#1c1726]">
                           {hit.document_title} (v{hit.version_number})
                           {hit.section ? ` — ${hit.section}` : ""}
                         </span>
@@ -575,12 +594,12 @@ export function KnowledgePage() {
                           RRF {hit.rrf_score.toFixed(4)} • Signal {hit.signal_score.toFixed(2)}
                         </Badge>
                       </div>
-                      <p className="text-[11px] text-slate-500">
+                      <p className="text-[11px] text-[#554c66]">
                         Vector: {hit.vector_score !== null ? hit.vector_score.toFixed(3) : "—"} |
                         Keyword: {hit.keyword_score !== null ? hit.keyword_score.toFixed(3) : "—"}
                         {hit.page_number ? ` | Page ${hit.page_number}` : ""}
                       </p>
-                      <pre className="whitespace-pre-wrap break-words rounded bg-white p-2 font-sans text-xs text-slate-800 border border-slate-200">
+                      <pre className="min-w-0 overflow-x-auto whitespace-pre-wrap break-words rounded-lg border border-[#e5ded1] bg-[#fffdf9] p-2.5 font-sans text-xs text-[#1c1726]">
                         {hit.content}
                       </pre>
                     </li>
@@ -597,13 +616,13 @@ export function KnowledgePage() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="kb-delete-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#181224]/60 p-4 backdrop-blur-xs"
         >
-          <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl space-y-4">
-            <h2 id="kb-delete-title" className="text-lg font-bold text-slate-900">
+          <div className="w-full max-w-md space-y-4 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-xl">
+            <h2 id="kb-delete-title" className="text-lg font-bold text-[#1c1726]">
               Confirm Knowledge Deletion
             </h2>
-            <p className="text-sm text-slate-700">
+            <p className="text-sm text-[#554c66]">
               Permanently delete <strong>{confirmDeleteDoc.title}</strong>, all immutable versions,
               vector chunks, and private stored files? This action cannot be undone.
             </p>
@@ -618,6 +637,7 @@ export function KnowledgePage() {
               </Button>
               <Button
                 type="button"
+                variant="danger"
                 disabled={deleteMutation.isPending}
                 onClick={() => deleteMutation.mutate(confirmDeleteDoc.id)}
               >

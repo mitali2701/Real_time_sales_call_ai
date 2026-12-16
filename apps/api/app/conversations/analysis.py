@@ -15,18 +15,20 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.adapters.base import LLMGenerateResult, LLMStructuredOutputError
-from app.ai.adapters.ollama import OllamaHttpLLMAdapter
-from app.ai.adapters.repository import SqlModelConfigRepository
-from app.ai.fallback.rules import (
-    classify_intent_rules,
-    classify_sentiment_rules,
-    extract_entities_regex,
-    extractive_summary_fallback,
+from app.ai.adapters.base import (
+    LLMAdapter,
+    LLMConfigurationError,
+    LLMGenerateResult,
+    LLMStructuredOutputError,
+    LLMUnsafeUrlError,
 )
+from app.ai.adapters.health import get_llm_adapter
+from app.ai.adapters.ollama import MisconfiguredLLMAdapter, build_ollama_fallback_adapter
+from app.ai.adapters.repository import SqlModelConfigRepository
 from app.ai.guards.security import mask_sensitive_text, sanitize_model_output_text
 from app.ai.prompts.templates import build_analysis_prompt
 from app.ai.router import (
+    AIProviderUnavailableError,
     CircuitBreaker,
     ModelRouter,
     PerOrgFairScheduler,
@@ -35,8 +37,6 @@ from app.ai.router import (
 from app.ai.schemas.tasks import (
     ConversationAnalysisV1Out,
     EntitiesOut,
-    ProvenanceOut,
-    SentimentOut,
 )
 from app.auth.csrf import verify_csrf_and_origin
 from app.auth.service import AuthenticatedSession
@@ -310,73 +310,23 @@ def _mask_and_sanitize(text: str) -> str:
     return sanitize_model_output_text(masked)
 
 
-def _deterministic_analysis_fallback(
-    *,
-    transcript: str,
-    allowed_intents: list[str],
-    intent_descriptions: dict[str, str],
-) -> dict[str, Any]:
-    """Deterministic schema-valid v1 conversation analysis when LLM tiers are unavailable."""
-    sentiment = classify_sentiment_rules(transcript)
-    intent_res = classify_intent_rules(
-        transcript,
-        allowed_intents=allowed_intents,
-        intent_descriptions=intent_descriptions,
-    )
-    entities = extract_entities_regex(transcript)
-    requirements, objections = _extract_requirements_and_objections(transcript)
-    summary_text = extractive_summary_fallback(
-        transcript,
-        intent=str(intent_res["label"]),
-        sentiment_label=str(sentiment["label"]),
-    )
-
-    ai_reply = (
-        "Thank you for sharing your requirements. Let me confirm the exact options, "
-        "pricing, and policies from our verified catalogue and knowledge base."
-    )
-    objection_handling = (
-        "Acknowledge the customer's concern and reference verified pricing, warranty, "
-        "or delivery policy documentation."
-        if objections
-        else ""
-    )
-    next_questions = [
-        "What is your target budget range and preferred timeline?",
-        "Which specific features or specifications matter most to you?",
-    ]
-    if objections:
-        next_questions.append("Would you like a side-by-side comparison of matching options?")
-
-    analysis = ConversationAnalysisV1Out(
-        schema_version="1",
-        sentiment=SentimentOut(
-            label=sentiment["label"],
-            score=float(sentiment["score"]),
-        ),
-        intent=str(intent_res["label"]),
-        entities=EntitiesOut(
-            product=list(entities.get("product", [])),
-            price=list(entities.get("price", [])),
-            feature=list(entities.get("feature", [])),
-            budget=entities.get("budget"),
-            dates=list(entities.get("dates", [])),
-        ),
-        requirements=requirements,
-        objections=objections,
-        summary=_mask_and_sanitize(summary_text),
-        ai_reply=ai_reply,
-        next_questions=next_questions[:3],
-        objection_handling=objection_handling,
-        product_recommendation=[],
-        provenance=ProvenanceOut(
-            model="deterministic_rules",
-            digest="",
-            tier="fallback",
-            latency_ms=0,
-        ),
-    )
-    return analysis.model_dump(mode="json")
+def _analysis_llm_schema() -> dict[str, Any]:
+    """Return a compact LLM-facing schema omitting server-owned provenance and unused catalogue."""
+    schema = ConversationAnalysisV1Out.model_json_schema()
+    props = dict(schema.get("properties") or {})
+    for server_only in ("schema_version", "provenance", "product_recommendation"):
+        props.pop(server_only, None)
+    schema["properties"] = props
+    req = [r for r in (schema.get("required") or []) if r in props]
+    schema["required"] = req
+    defs = dict(schema.get("$defs") or {})
+    for unused_def in ("ProvenanceOut", "ProductRecommendationOut"):
+        defs.pop(unused_def, None)
+    if defs:
+        schema["$defs"] = defs
+    else:
+        schema.pop("$defs", None)
+    return schema
 
 
 class ConversationAnalysisService:
@@ -445,16 +395,14 @@ class ConversationAnalysisService:
                 raise LLMStructuredOutputError("Model response must be a JSON object.")
 
             candidate = dict(raw)
-            candidate.setdefault("schema_version", "1")
-            candidate.setdefault(
-                "provenance",
-                {
-                    "model": res.model,
-                    "digest": res.digest,
-                    "tier": "primary",
-                    "latency_ms": res.latency_ms,
-                },
-            )
+            # Server always owns schema_version and provenance; never let LLM output fail validation
+            candidate["schema_version"] = "1"
+            candidate["provenance"] = {
+                "model": res.model,
+                "digest": res.digest,
+                "tier": "primary",
+                "latency_ms": res.latency_ms,
+            }
             try:
                 parsed = ConversationAnalysisV1Out.model_validate(candidate)
             except ValidationError as exc:
@@ -497,27 +445,19 @@ class ConversationAnalysisService:
             system_prompt=prompt.system_prompt,
             user_prompt=prompt.user_prompt,
             request_id=request_id,
-            response_schema=ConversationAnalysisV1Out.model_json_schema(),
+            response_schema=_analysis_llm_schema(),
             validator=_validate_model_result,
-            fallback_fn=lambda: _deterministic_analysis_fallback(
-                transcript=masked_transcript,
-                allowed_intents=allowed_intents,
-                intent_descriptions=intent_descriptions,
-            ),
         )
 
-        payload_dict = dict(routed.payload) if isinstance(routed.payload, dict) else (
-            _deterministic_analysis_fallback(
-                transcript=masked_transcript,
-                allowed_intents=allowed_intents,
-                intent_descriptions=intent_descriptions,
-            )
-        )
+        if not isinstance(routed.payload, dict):
+            raise AIProviderUnavailableError()
+        payload_dict = dict(routed.payload)
         payload_dict["provenance"] = {
             "model": routed.model_name,
             "digest": routed.model_digest,
             "tier": routed.tier,
             "latency_ms": routed.latency_ms,
+            "provider": routed.provider,
         }
         final_analysis = ConversationAnalysisV1Out.model_validate(payload_dict)
 
@@ -570,14 +510,23 @@ def get_model_router(
             max_per_org=settings.ai_max_concurrent_per_org,
         )
         request.app.state.ai_fair_scheduler = scheduler
-    adapter = OllamaHttpLLMAdapter(
-        base_url=settings.ollama_base_url,
-        allowed_service_hosts=settings.allowed_ollama_hosts,
-    )
+    adapter: LLMAdapter
+    try:
+        adapter = get_llm_adapter(request, settings)
+    except (LLMConfigurationError, LLMUnsafeUrlError) as exc:
+        adapter = MisconfiguredLLMAdapter(
+            provider_name=settings.llm_provider.strip().lower() or "ollama",
+            detail=str(exc),
+        )
+    ollama_override = getattr(request.app.state, "ollama_fallback_adapter", None)
+    ollama_adapter: LLMAdapter | None = ollama_override
+    if ollama_adapter is None and adapter.provider_name != "ollama":
+        ollama_adapter = build_ollama_fallback_adapter(settings)
     return ModelRouter(
         settings=settings,
         primary_adapter=adapter,
         secondary_adapter=adapter,
+        ollama_adapter=ollama_adapter,
         config_repo=SqlModelConfigRepository(session),
         usage_repo=SqlAiUsageRepository(
             session,

@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
+import ipaddress
 import json
 import logging
 import os
+import re
+import socket
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -14,12 +18,17 @@ from urllib.parse import urlparse
 import httpx
 
 from app.config import Settings
+from app.errors import sanitize_log_token
 
 logger = logging.getLogger("convora.auth.email")
 
 
 class EmailDeliveryError(Exception):
     """Raised when transactional email configuration or HTTPS delivery fails."""
+
+
+class EmailSandboxRestrictedError(EmailDeliveryError):
+    """Raised when the email provider's sandbox configuration rejects external recipients."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -186,6 +195,48 @@ class ConsoleEmailSink:
         logger.info("Invitation message recorded by development console email sink.")
 
 
+def _is_public_global_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return bool(
+        ip.is_global
+        and not ip.is_private
+        and not ip.is_loopback
+        and not ip.is_link_local
+        and not ip.is_multicast
+        and not ip.is_reserved
+        and not ip.is_unspecified
+    )
+
+
+def _is_non_canonical_numeric_host(host: str) -> bool:
+    """Reject decimal/hex/octal/shorthand IPv4 host forms accepted by OS resolvers (SSRF bypass)."""
+    labels = host.split(".")
+    if not labels:
+        return False
+    return all(
+        re.fullmatch(r"(?:0x[0-9a-f]+|[0-9]+)", lbl) is not None
+        for lbl in labels
+    )
+
+
+def _resolve_and_verify_public_dns(host: str, port: int) -> None:
+    try:
+        infos = socket.getaddrinfo(host, port)
+    except socket.gaierror as exc:
+        raise EmailDeliveryError("EMAIL_API_URL host could not be resolved.") from exc
+    for info in infos:
+        addr_raw = str(info[4][0]).split("%", 1)[0]
+        try:
+            resolved_ip = ipaddress.ip_address(addr_raw)
+        except ValueError:
+            continue
+        if not _is_public_global_ip(resolved_ip):
+            raise EmailDeliveryError(
+                "EMAIL_API_URL resolved to a private, loopback, or metadata IP; blocked."
+            )
+
+
 class HttpsEmailSender:
     """HTTPS API email transport complying with outbound SMTP port restrictions."""
 
@@ -198,8 +249,27 @@ class HttpsEmailSender:
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         parsed = urlparse(api_url.strip())
-        if parsed.scheme != "https" or not parsed.netloc:
+        host = (parsed.hostname or "").strip().lower().rstrip(".")
+        if parsed.scheme != "https" or not parsed.netloc or not host:
             raise EmailDeliveryError("EMAIL_API_URL must be a valid https:// URL.")
+        if parsed.username or parsed.password:
+            raise EmailDeliveryError("EMAIL_API_URL must not embed URL credentials.")
+        if (
+            host in {"localhost", "metadata.google.internal", "metadata.goog", "instance-data"}
+            or host.endswith(".local")
+            or host.endswith(".internal")
+            or host.endswith(".localhost")
+        ):
+            raise EmailDeliveryError("EMAIL_API_URL internal or metadata hostnames are forbidden.")
+        try:
+            ip = ipaddress.ip_address(host)
+            if not _is_public_global_ip(ip):
+                raise EmailDeliveryError("EMAIL_API_URL must target a public routable IP address.")
+        except ValueError:
+            if _is_non_canonical_numeric_host(host):
+                raise EmailDeliveryError(
+                    "EMAIL_API_URL must not use non-canonical numeric IPv4 notation."
+                ) from None
         cleaned_key = api_key.strip()
         if not cleaned_key or cleaned_key.lower().startswith("replace-with"):
             raise EmailDeliveryError("EMAIL_API_KEY must be configured for HTTPS email delivery.")
@@ -208,11 +278,15 @@ class HttpsEmailSender:
             raise EmailDeliveryError("EMAIL_FROM must be a valid sender email address.")
 
         self._api_url = api_url.strip()
+        self._api_host = host
+        self._api_port = parsed.port or 443
         self._api_key = cleaned_key
         self._from_address = cleaned_from
         self._transport = transport
 
     async def _post_email(self, *, to_email: str, subject: str, text_body: str) -> None:
+        if self._transport is None:
+            await asyncio.to_thread(_resolve_and_verify_public_dns, self._api_host, self._api_port)
         payload = {
             "from": self._from_address,
             "to": [to_email],
@@ -225,12 +299,34 @@ class HttpsEmailSender:
         }
         try:
             async with httpx.AsyncClient(timeout=10.0, transport=self._transport) as client:
-                response = await client.post(self._api_url, json=payload, headers=headers)
-            if response.status_code >= 400:
-                raise EmailDeliveryError(
-                    f"HTTPS email API returned status {response.status_code}."
+                response = await client.post(
+                    self._api_url,
+                    json=payload,
+                    headers=headers,
+                    follow_redirects=False,
                 )
+            if response.status_code >= 300:
+                error_name = "unknown"
+                try:
+                    body = response.json()
+                    if isinstance(body, dict) and isinstance(body.get("name"), str):
+                        error_name = sanitize_log_token(body["name"])
+                except ValueError:
+                    pass
+                logger.warning(
+                    "HTTPS email API rejected request (status=%s, error_name=%s).",
+                    response.status_code,
+                    error_name,
+                )
+                msg = f"HTTPS email API returned status {response.status_code} ({error_name})."
+                if response.status_code == 403 and (
+                    error_name == "validation_error"
+                    or self._from_address.lower().endswith("@resend.dev")
+                ):
+                    raise EmailSandboxRestrictedError(msg)
+                raise EmailDeliveryError(msg)
         except httpx.HTTPError as exc:
+            logger.warning("HTTPS email API transport error (%s).", type(exc).__name__)
             raise EmailDeliveryError("HTTPS email API request failed.") from exc
 
     async def send_verification_email(
@@ -296,7 +392,7 @@ def build_email_sender(settings: Settings) -> EmailSender:
     if transport == "https":
         return HttpsEmailSender(
             api_url=settings.email_api_url,
-            api_key=settings.email_api_key,
+            api_key=settings.email_api_key.get_secret_value(),
             from_address=settings.email_from,
         )
     if transport == "console":

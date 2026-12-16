@@ -47,15 +47,15 @@ export function CreateOrgPage() {
   return (
     <div className="mx-auto max-w-lg space-y-6">
       <div>
-        <h1 className="text-xl font-bold text-slate-900">Create Organization</h1>
-        <p className="mt-1 text-sm text-slate-600">
+        <h1 className="text-2xl font-bold tracking-tight text-[#1c1726]">Create Organization</h1>
+        <p className="mt-1 text-sm text-[#574f66]">
           Provision a separate tenant workspace where you become the initial owner.
         </p>
       </div>
       <form
         onSubmit={(e) => void handleSubmit(onSubmit)(e)}
         noValidate
-        className="space-y-4 rounded-xl border border-slate-200 bg-white p-6"
+        className="space-y-4 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs"
       >
         {submitError ? <Alert error={submitError} /> : null}
         <Input

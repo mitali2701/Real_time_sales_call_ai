@@ -3,11 +3,12 @@ import { useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { Link } from "react-router-dom";
 import { z } from "zod";
-import { registerAccount } from "../api/endpoints";
+import { registerAccount, resendVerificationEmail } from "../api/endpoints";
 import { Alert } from "../components/ui/Alert";
 import { Button } from "../components/ui/Button";
 import { Input } from "../components/ui/Input";
 import { PasswordStrengthMeter } from "../components/ui/PasswordStrengthMeter";
+import { formatFriendlyError } from "../lib/aiErrors";
 import { AuthLayout } from "./AuthLayout";
 
 const registerSchema = z
@@ -35,6 +36,10 @@ type RegisterFormValues = z.infer<typeof registerSchema>;
 export function RegisterPage() {
   const [submitError, setSubmitError] = useState<unknown>(null);
   const [confirmationMessage, setConfirmationMessage] = useState<string | null>(null);
+  const [registeredEmail, setRegisteredEmail] = useState<string>("");
+  const [resendBusy, setResendBusy] = useState(false);
+  const [resendError, setResendError] = useState<unknown>(null);
+  const [resendMessage, setResendMessage] = useState<string | null>(null);
 
   const {
     register,
@@ -63,9 +68,27 @@ export function RegisterPage() {
         organization_name: values.organizationName,
         industry: values.industry || "general",
       });
+      setRegisteredEmail(values.email.trim());
       setConfirmationMessage(res.message);
     } catch (err) {
       setSubmitError(err);
+    }
+  }
+
+  async function onResendClick() {
+    if (!registeredEmail) {
+      return;
+    }
+    setResendBusy(true);
+    setResendError(null);
+    setResendMessage(null);
+    try {
+      const res = await resendVerificationEmail({ email: registeredEmail });
+      setResendMessage(res.message);
+    } catch (err) {
+      setResendError(err);
+    } finally {
+      setResendBusy(false);
     }
   }
 
@@ -76,7 +99,7 @@ export function RegisterPage() {
       footer={
         <span>
           Already have an account?{" "}
-          <Link to="/login" className="font-semibold text-indigo-600 hover:text-indigo-700">
+          <Link to="/login" className="font-semibold text-[#6d28d9] hover:text-[#5b21b6] hover:underline">
             Sign in
           </Link>
         </span>
@@ -87,27 +110,77 @@ export function RegisterPage() {
           <Alert variant="success" title="Verify your email">
             {confirmationMessage}
           </Alert>
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-[#554c66]">
             Open the verification link sent to your inbox before signing in.
           </p>
+          <Alert variant="info" title="Free Beta email scope">
+            During Free Public Beta, automated emails dispatch through Resend sandbox
+            (<code>onboarding@resend.dev</code>), limited to permitted test recipients. Evaluators
+            can also inspect workflows immediately via the{" "}
+            <Link to="/demo" className="font-semibold underline">
+              read-only Demo
+            </Link>
+            .
+          </Alert>
+          {resendError ? <Alert error={resendError} /> : null}
+          {resendMessage ? (
+            <Alert variant="info" title="Verification link resent">
+              {resendMessage}
+            </Alert>
+          ) : null}
+          <Button
+            type="button"
+            variant="secondary"
+            isLoading={resendBusy}
+            onClick={() => void onResendClick()}
+            className="w-full"
+          >
+            Resend verification email
+          </Button>
           <Link
             to="/login"
-            className="inline-flex w-full items-center justify-center rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+            className="inline-flex w-full items-center justify-center rounded-xl bg-[#6d28d9] px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-[#5b21b6]"
           >
             Go to sign in
           </Link>
         </div>
       ) : (
         <form onSubmit={(e) => void handleSubmit(onSubmit)(e)} noValidate className="space-y-4">
-          {submitError ? <Alert error={submitError} /> : null}
+          <Alert variant="info" title="Free Public Beta email notice">
+            Signup verification currently dispatches via Resend sandbox (
+            <code>onboarding@resend.dev</code>) to permitted test addresses only.{" "}
+            <Link to="/demo" className="font-semibold underline">
+              Explore the interactive Demo
+            </Link>{" "}
+            anytime with no email verification required.
+          </Alert>
+          {submitError ? (
+            <div className="space-y-2">
+              <Alert error={submitError} />
+              {formatFriendlyError(submitError).category === "email_unavailable" ? (
+                <p className="text-xs text-[#554c66]">
+                  Want to evaluate CONVORA AI right away?{" "}
+                  <Link
+                    to="/demo"
+                    className="font-semibold text-[#6d28d9] hover:text-[#5b21b6] hover:underline"
+                  >
+                    Open the no-signup Interactive Demo
+                  </Link>
+                  .
+                </p>
+              ) : null}
+            </div>
+          ) : null}
           <Input
             label="Organization name"
+            autoComplete="organization"
             placeholder="Acme Revenue Inc."
             error={errors.organizationName?.message}
             {...register("organizationName")}
           />
           <Input
             label="Industry"
+            autoComplete="off"
             placeholder="saas"
             error={errors.industry?.message}
             {...register("industry")}

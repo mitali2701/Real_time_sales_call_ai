@@ -27,9 +27,9 @@ def _get_migration_url() -> tuple[str, dict[str, object]]:
     settings = get_settings()
     raw_url = (
         os.getenv("DATABASE_URL_MIGRATIONS")
-        or settings.database_url_migrations
+        or settings.database_url_migrations.get_secret_value()
         or os.getenv("DATABASE_URL")
-        or settings.database_url
+        or settings.database_url.get_secret_value()
         or config.get_main_option("sqlalchemy.url")
         or ""
     )

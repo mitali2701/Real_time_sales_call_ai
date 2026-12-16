@@ -29,6 +29,7 @@ describe("Cloudflare Pages API Proxy (functions/_proxy.ts)", () => {
         "x-forwarded-for": "1.2.3.4",
         "x-real-ip": "1.2.3.4",
         "x-org-id": "spoofed-tenant",
+        "x-tenant-id": "spoofed-tenant-alt",
         accept: "application/json",
       },
     });
@@ -49,6 +50,7 @@ describe("Cloudflare Pages API Proxy (functions/_proxy.ts)", () => {
     expect(forwardedHeaders!.get("cf-ray")).toBeNull();
     expect(forwardedHeaders!.get("x-real-ip")).toBeNull();
     expect(forwardedHeaders!.get("x-org-id")).toBeNull();
+    expect(forwardedHeaders!.get("x-tenant-id")).toBeNull();
     expect(forwardedHeaders!.get("x-forwarded-for")).toBe("203.0.113.42");
     expect(forwardedHeaders!.get("x-forwarded-host")).toBe("convora.pages.dev");
     expect(forwardedHeaders!.get("x-forwarded-proto")).toBe("https");
