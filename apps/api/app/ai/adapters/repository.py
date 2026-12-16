@@ -157,27 +157,11 @@ def apply_provider_model_precedence(
     """Apply explicit provider precedence between DB `model_configs` rows and Settings.
 
     - When `LLM_PROVIDER=ollama`: DB `model_configs` rows remain authoritative.
-    - When `LLM_PROVIDER=openai_compatible`: environment-configured cloud model names take
-      precedence over Ollama-seeded DB model identifiers while preserving task-specific timeouts
-      and `num_ctx` from the DB row.
+    - When `LLM_PROVIDER=gemini` or `openai_compatible`: environment-configured cloud model
+      names take precedence over Ollama-seeded DB model identifiers while preserving
+      task-specific timeouts and `num_ctx` from the DB row.
     """
     provider = normalize_llm_provider(settings)
-    if provider == "gemini":
-        primary = settings.gemini_primary_model.strip()
-        if not primary or any(ch.isspace() for ch in primary):
-            raise LLMConfigurationError(
-                "GEMINI_PRIMARY_MODEL must be a non-empty model identifier without spaces."
-            )
-        secondary = settings.gemini_secondary_model.strip() or primary
-        if any(ch.isspace() for ch in secondary):
-            raise LLMConfigurationError("GEMINI_SECONDARY_MODEL must not contain whitespace.")
-        fallback = (
-            resolve_ollama_fallback_model(settings)
-            if settings.ollama_enabled and settings.ollama_base_url.strip()
-            else ""
-        )
-        return primary, secondary, fallback
-
     if provider == "ollama":
         return record
     primary, secondary, fallback = resolve_provider_model_names(settings)

@@ -217,7 +217,11 @@ async def ai_health(
         fallback_healthy=fb_healthy,
         fallback_provider=fb_provider,
         fallback_active=fallback_active,
-        latency_ms=p_status.latency_ms or s_status.latency_ms or (fb_status.latency_ms if fb_status else 0),
+        latency_ms=(
+            p_status.latency_ms
+            or s_status.latency_ms
+            or (fb_status.latency_ms if fb_status else 0)
+        ),
         digest=p_status.digest or s_status.digest or resolved_cfg.primary_digest,
         detail=detail,
     )

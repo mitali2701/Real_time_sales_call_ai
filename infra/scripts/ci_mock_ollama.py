@@ -8,28 +8,51 @@ deterministic fake fallbacks inside the CONVORA API runtime.
 from __future__ import annotations
 
 import json
-import re
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
-_UUID_RE = re.compile(
-    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
-    re.IGNORECASE,
-)
-
 
 def _extract_allowed_intents(prompt_text: str) -> list[str]:
-    match = re.search(
-        r"(?:Classify `intent` as strictly ONE of:|Allowed intent labels[^\n]*:)"
-        r"\s*\[?([^\n\]]+)\]?",
-        prompt_text,
-    )
-    if not match:
-        return ["inquiry", "test_drive", "general_inquiry"]
-    raw = match.group(1)
-    labels = [part.strip().strip("`'\"") for part in raw.split(",") if part.strip()]
-    return labels or ["inquiry", "test_drive", "general_inquiry"]
+    for line in prompt_text.splitlines():
+        for marker in ("Classify `intent` as strictly ONE of:", "Allowed intent labels:"):
+            if marker in line:
+                tail = line.split(marker, 1)[1].strip()
+                if "[" in tail and "]" in tail:
+                    tail = tail.split("[", 1)[1].split("]", 1)[0]
+                labels = [part.strip().strip("`'\"") for part in tail.split(",") if part.strip()]
+                if labels:
+                    return labels
+    return ["inquiry", "test_drive", "general_inquiry"]
+
+
+def _extract_first_product(prompt_text: str) -> tuple[str, str, str, str] | None:
+    for line in prompt_text.splitlines():
+        if "product_id=" not in line or " sku=" not in line or " price=" not in line:
+            continue
+        if " name=" not in line:
+            continue
+        after_pid = line.split("product_id=", 1)[1]
+        pid, rest = after_pid.split(" sku=", 1)
+        sku, rest = rest.split(" name=", 1)
+        name, raw_price = rest.rsplit(" price=", 1)
+        price_parts = raw_price.strip().split()
+        if len(price_parts) >= 2:
+            verified_price = f"{price_parts[1]} {price_parts[0]}"
+            return pid.strip(), sku.strip(), name.strip(), verified_price
+    return None
+
+
+def _extract_first_citation(prompt_text: str) -> list[str]:
+    for line in prompt_text.splitlines():
+        for prefix in ('label="chunk:', 'label="product:'):
+            if prefix in line:
+                val = line.split(prefix, 1)[1].split('"', 1)[0].strip()
+                if prefix == 'label="product:':
+                    val = f"product:{val}" if not val.startswith("product:") else val
+                if val:
+                    return [val]
+    return []
 
 
 def _build_chat_payload(prompt_text: str) -> dict[str, Any]:
@@ -71,17 +94,11 @@ def _build_chat_payload(prompt_text: str) -> dict[str, Any]:
         or "catalogue_candidates" in lower
         or "suggestionsout" in lower
     ):
-        # Extract product ID, sku, name, price & currency from VERIFIED CATALOGUE CANDIDATES
-        prod_match = re.search(
-            r"product_id=([0-9a-f-]{36})\s+sku=(\S+)\s+name=(.+?)\s+price=([\d.,]+)\s+([A-Z]{3})",
-            prompt_text,
-            re.IGNORECASE,
-        )
+        prod = _extract_first_product(prompt_text)
         recs: list[dict[str, Any]] = []
         reply = "Thank you for sharing your requirements."
-        if prod_match:
-            pid, sku, name, raw_price, currency = [g.strip() for g in prod_match.groups()]
-            verified_price = f"{currency} {raw_price}"
+        if prod is not None:
+            pid, sku, name, verified_price = prod
             recs.append(
                 {
                     "product_id": pid,
@@ -105,13 +122,7 @@ def _build_chat_payload(prompt_text: str) -> dict[str, Any]:
             "escalation_note": "",
         }
 
-    # RAG support assistant answer citing first chunk/product label ID found in prompt context
-    cite_match = re.search(r'label="(?:chunk:)?((?:product:)?[0-9a-f-]{36})"', prompt_text)
-    if cite_match is None:
-        u = _UUID_RE.search(prompt_text)
-        citations = [u.group(0)] if u else []
-    else:
-        citations = [cite_match.group(1)]
+    citations = _extract_first_citation(prompt_text)
     return {
         "text": (
             f"Based on verified source [{citations[0]}], coverage terms apply."
