@@ -33,6 +33,9 @@ services:
       STORAGE_URL: ${STORAGE_URL:-file:///tmp/convora-storage}
       STT_BACKEND: ${STT_BACKEND:-auto}
       EMBEDDING_BACKEND: ${EMBEDDING_BACKEND:-auto}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://127.0.0.1:11434}
+      OLLAMA_ALLOWED_PRIVATE_HOSTS: ${OLLAMA_ALLOWED_PRIVATE_HOSTS:-ollama,ollama-local}
+      OLLAMA_ENABLED: ${OLLAMA_ENABLED:-true}
       LLM_CONNECT_TIMEOUT_SECONDS: ${LLM_CONNECT_TIMEOUT_SECONDS:-0.5}
     volumes:
       - ${CONVORA_OUTBOX_HOST_DIR:-./.outbox}:/tmp/convora-outbox

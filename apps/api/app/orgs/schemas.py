@@ -88,14 +88,15 @@ class MemberUpdateIn(_StrictModel):
 
 
 class InvitationCreateIn(_StrictModel):
-    """Create and send an organization invitation."""
+    """Create and optionally email an organization invitation (or return a one-time link)."""
 
     email: str = Field(min_length=3, max_length=320)
     role: RoleName
+    delivery_mode: Literal["email", "link"] = "email"
 
 
 class InvitationOut(_StrictModel):
-    """Organization invitation record (never exposes raw invitation tokens)."""
+    """Organization invitation record (raw token link only returned once on 'link' creation)."""
 
     id: uuid.UUID
     org_id: uuid.UUID
@@ -105,6 +106,8 @@ class InvitationOut(_StrictModel):
     expires_at: datetime
     accepted_at: datetime | None
     created_at: datetime
+    delivery_mode: str = "email"
+    invite_url: str | None = None
 
 
 class InvitationAcceptIn(_StrictModel):

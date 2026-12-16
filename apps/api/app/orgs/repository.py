@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 
+from fastapi import Depends
 from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,6 +22,7 @@ from app.core.models import (
     User,
 )
 from app.core.tenancy import TenantScopedRepository
+from app.deps import get_db_session
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,6 +112,9 @@ class OrgRepository(Protocol):
 
     async def list_user_organizations(self, user_id: uuid.UUID) -> list[UserOrgMembershipRecord]:
         """List all organizations where user_id holds a membership."""
+
+    async def count_user_owned_orgs(self, user_id: uuid.UUID) -> int:
+        """Count active organizations where user_id holds an active owner membership."""
 
     async def get_organization(self, org_id: uuid.UUID) -> OrgRecord | None:
         """Fetch an organization by primary key."""
@@ -314,6 +319,17 @@ class SqlOrgRepository:
             )
             for row in rows
         ]
+
+    async def count_user_owned_orgs(self, user_id: uuid.UUID) -> int:
+        """Count active organizations where user_id holds active ownership."""
+        orgs = await self.list_user_organizations(user_id)
+        return sum(
+            1
+            for item in orgs
+            if item.role == "owner"
+            and item.membership_status == "active"
+            and item.status == "active"
+        )
 
     async def get_organization(self, org_id: uuid.UUID) -> OrgRecord | None:
         row = (
@@ -801,3 +817,10 @@ class SqlOrgRepository:
 
     async def commit(self) -> None:
         await self._session.commit()
+
+
+def get_org_repository(
+    session: AsyncSession = Depends(get_db_session),
+) -> OrgRepository:
+    """Provide SQL-backed OrgRepository scoped to the active DB session."""
+    return SqlOrgRepository(session)

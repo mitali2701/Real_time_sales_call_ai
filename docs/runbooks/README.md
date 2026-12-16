@@ -9,4 +9,4 @@ Verified operational procedures for CONVORA AI `0.1.0`:
 | [`restore.md`](restore.md) | Encrypted PostgreSQL dump creation, scratch-database restore rehearsal & count check, scratch cleanup |
 | [`key_rotation.md`](key_rotation.md) | Zero-downtime `DATA_ENCRYPTION_KEY` rotation (`DATA_ENCRYPTION_PREVIOUS_KEYS`) and `SECRET_KEY` guidance |
 | [`suspend_tenant.md`](suspend_tenant.md) | Organization suspension & session quarantine procedure |
-| [`model_outage.md`](model_outage.md) | Local/tunneled Ollama outage diagnosis, circuit-breaker recovery & deterministic fallback verification |
+| [`model_outage.md`](model_outage.md) | Gemini / Ollama / Whisper outage diagnosis, failover chain verification & fail-closed recovery |

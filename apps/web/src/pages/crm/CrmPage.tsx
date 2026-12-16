@@ -1,6 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarClock, CheckCircle2, Plus, RefreshCw, Tags, UserPlus, Users } from "lucide-react";
-import { useEffect, useState } from "react";
+import {
+  Briefcase,
+  CalendarClock,
+  CheckCircle2,
+  Download,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Tags,
+  Trash2,
+  UserPlus,
+  Users,
+} from "lucide-react";
+import { useState } from "react";
 import { ApiError } from "../../api/client";
 import {
   attachTag,
@@ -8,11 +20,14 @@ import {
   createLead,
   createTag,
   createTask,
+  deleteCustomerPrivacy,
+  exportCustomerPrivacy,
   getCrmStages,
   getCustomerDetail,
   listCustomers,
   listLeads,
   listTasks,
+  updateCustomer,
   updateLead,
   updateTask,
 } from "../../api/endpoints";
@@ -20,12 +35,26 @@ import type { CrmLead, CrmTask } from "../../api/types";
 import { Alert } from "../../components/ui/Alert";
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
+import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { Input } from "../../components/ui/Input";
-import { LoadingState } from "../../components/ui/LoadingState";
+import { EmptyState, LoadingState } from "../../components/ui/LoadingState";
+import { PageHeader } from "../../components/ui/PageHeader";
 import { useAuth } from "../../features/auth/auth-context";
 import { hasPermission } from "../../lib/permissions";
 
 type CrmTab = "leads" | "customers" | "tasks";
+
+const STAGE_ACCENTS: Record<
+  string,
+  { border: string; headerBg: string; badgeTone: "plum" | "brand" | "teal" | "warning" | "success" | "coral" }
+> = {
+  new: { border: "border-t-[#6d28d9]", headerBg: "bg-[#f4efff]/55", badgeTone: "brand" },
+  qualified: { border: "border-t-[#0f766e]", headerBg: "bg-[#e9fbf6]/60", badgeTone: "teal" },
+  proposal: { border: "border-t-[#d97706]", headerBg: "bg-[#fef6e4]/65", badgeTone: "warning" },
+  negotiation: { border: "border-t-[#463666]", headerBg: "bg-[#efeaf7]/60", badgeTone: "plum" },
+  won: { border: "border-t-[#059669]", headerBg: "bg-[#e9fbf6]/70", badgeTone: "success" },
+  lost: { border: "border-t-[#dc4a38]", headerBg: "bg-[#fff0ed]/70", badgeTone: "coral" },
+};
 
 function formatError(err: unknown): { message: string; requestId?: string } {
   if (err instanceof ApiError) {
@@ -38,6 +67,7 @@ export function CrmPage() {
   const { user } = useAuth();
   const orgId = user?.active_org_id ?? null;
   const canWrite = hasPermission(user?.role, "crm:write");
+  const canManagePrivacy = hasPermission(user?.role, "privacy:manage");
   const queryClient = useQueryClient();
 
   const [tab, setTab] = useState<CrmTab>("leads");
@@ -68,16 +98,29 @@ export function CrmPage() {
   const [taskCustomerId, setTaskCustomerId] = useState("");
   const [taskDueAt, setTaskDueAt] = useState("");
 
-  // Tag form
+  // Tag form & customer edit / GDPR privacy state
   const [tagName, setTagName] = useState("");
+  const [editingCustomer, setEditingCustomer] = useState(false);
+  const [editCustName, setEditCustName] = useState("");
+  const [editCustEmail, setEditCustEmail] = useState("");
+  const [editCustPhone, setEditCustPhone] = useState("");
+  const [privacyNotice, setPrivacyNotice] = useState<string | null>(null);
+  const [confirmPrivacyDelete, setConfirmPrivacyDelete] = useState(false);
+  const [exportingPrivacy, setExportingPrivacy] = useState(false);
 
-  useEffect(() => {
+  const [nowMs] = useState(() => Date.now());
+  const [prevOrgId, setPrevOrgId] = useState(orgId);
+  if (prevOrgId !== orgId) {
+    setPrevOrgId(orgId);
     setSelectedCustomerId(null);
     setPendingStageLead(null);
     setActionError(null);
+    setPrivacyNotice(null);
+    setEditingCustomer(false);
+    setConfirmPrivacyDelete(false);
     setLeadCustomerId("");
     setTaskCustomerId("");
-  }, [orgId]);
+  }
 
   const stagesQuery = useQuery({
     queryKey: ["crm", orgId, "stages"],
@@ -164,6 +207,57 @@ export function CrmPage() {
     onError: (err) => setActionError(formatError(err)),
   });
 
+  const updateCustomerMutation = useMutation({
+    mutationFn: () => {
+      if (!selectedCustomerId) throw new Error("Customer required");
+      return updateCustomer(selectedCustomerId, {
+        full_name: editCustName.trim(),
+        email: editCustEmail.trim(),
+        phone: editCustPhone.trim(),
+      });
+    },
+    onSuccess: () => {
+      setActionError(null);
+      setEditingCustomer(false);
+      void queryClient.invalidateQueries({ queryKey: ["crm", orgId] });
+    },
+    onError: (err) => setActionError(formatError(err)),
+  });
+
+  const privacyDeleteMutation = useMutation({
+    mutationFn: (customerId: string) => deleteCustomerPrivacy(customerId),
+    onSuccess: (summary) => {
+      setActionError(null);
+      setConfirmPrivacyDelete(false);
+      setSelectedCustomerId(null);
+      setEditingCustomer(false);
+      setPrivacyNotice(
+        `Cascade deleted customer: ${summary.conversations_deleted} conversation(s) and ${summary.audio_blobs_removed} audio object(s) removed.`,
+      );
+      void queryClient.invalidateQueries({ queryKey: ["crm", orgId] });
+    },
+    onError: (err) => setActionError(formatError(err)),
+  });
+
+  async function handleExportCustomerPrivacy(customerId: string) {
+    setActionError(null);
+    setExportingPrivacy(true);
+    try {
+      const bundle = await exportCustomerPrivacy(customerId);
+      const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `customer-${customerId}-export.json`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setActionError(formatError(err));
+    } finally {
+      setExportingPrivacy(false);
+    }
+  }
+
   const createTaskMutation = useMutation({
     mutationFn: () =>
       createTask({
@@ -220,7 +314,11 @@ export function CrmPage() {
   const customers = customersQuery.data ?? [];
   const tasks = tasksQuery.data ?? [];
 
-  const isLoading = stagesQuery.isLoading || leadsQuery.isLoading || customersQuery.isLoading;
+  const isLoading =
+    stagesQuery.isLoading ||
+    leadsQuery.isLoading ||
+    customersQuery.isLoading ||
+    (tab === "tasks" && tasksQuery.isLoading);
   const activeQueryError =
     stagesQuery.error ?? leadsQuery.error ?? customersQuery.error ?? tasksQuery.error;
   const stageSet = new Set(stages);
@@ -231,18 +329,26 @@ export function CrmPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">CRM & Pipeline</h1>
-        <p className="mt-1 text-sm text-slate-600">
-          Manage customers, template-driven lead stages, activity timelines, and follow-up tasks.
-        </p>
-      </div>
+      <PageHeader
+        eyebrow="Revenue Operations"
+        title="CRM & Pipeline"
+        subtitle="Manage customers, template-driven lead stages, activity timelines, and follow-up tasks."
+        icon={Briefcase}
+        tone="teal"
+        breadcrumbs={[{ label: "Workspace", to: "/dashboard" }, { label: "CRM & Leads" }]}
+      />
+
+      {privacyNotice && (
+        <Alert variant="success" title="Privacy action completed">
+          {privacyNotice}
+        </Alert>
+      )}
 
       {actionError && (
         <Alert variant="error" title="CRM action failed">
           <p>{actionError.message}</p>
           {actionError.requestId && (
-            <p className="mt-1 text-xs opacity-75">Request ID: {actionError.requestId}</p>
+            <p className="mt-1 font-mono text-xs opacity-75">Request ID: {actionError.requestId}</p>
           )}
         </Alert>
       )}
@@ -253,7 +359,7 @@ export function CrmPage() {
             <div>
               <p>{formatError(activeQueryError).message}</p>
               {formatError(activeQueryError).requestId && (
-                <p className="mt-1 text-xs opacity-75">
+                <p className="mt-1 font-mono text-xs opacity-75">
                   Request ID: {formatError(activeQueryError).requestId}
                 </p>
               )}
@@ -262,30 +368,33 @@ export function CrmPage() {
               variant="secondary"
               onClick={() => void queryClient.invalidateQueries({ queryKey: ["crm", orgId] })}
             >
-              <RefreshCw className="mr-1.5 h-3.5 w-3.5" /> Retry
+              <RefreshCw className="h-3.5 w-3.5" /> Retry
             </Button>
           </div>
         </Alert>
       )}
 
-      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+      <div className="flex flex-wrap gap-2 border-b border-[#e5ded1] pb-3.5">
         <Button
+          aria-pressed={tab === "leads"}
           variant={tab === "leads" ? "primary" : "secondary"}
           onClick={() => setTab("leads")}
         >
           Leads Pipeline ({leads.length})
         </Button>
         <Button
+          aria-pressed={tab === "customers"}
           variant={tab === "customers" ? "primary" : "secondary"}
           onClick={() => setTab("customers")}
         >
-          <Users className="mr-1.5 h-3.5 w-3.5" /> Customers ({customers.length})
+          <Users className="h-3.5 w-3.5" /> Customers ({customers.length})
         </Button>
         <Button
+          aria-pressed={tab === "tasks"}
           variant={tab === "tasks" ? "primary" : "secondary"}
           onClick={() => setTab("tasks")}
         >
-          <CalendarClock className="mr-1.5 h-3.5 w-3.5" /> Follow-up Tasks ({tasks.length})
+          <CalendarClock className="h-3.5 w-3.5" /> Follow-up Tasks ({tasks.length})
         </Button>
       </div>
 
@@ -294,8 +403,8 @@ export function CrmPage() {
       ) : tab === "leads" ? (
         <div className="space-y-6">
           {canWrite && (
-            <div className="rounded-xl border border-slate-200 bg-white p-4">
-              <h2 className="mb-3 text-sm font-semibold text-slate-900">Create Lead</h2>
+            <div className="rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-5 shadow-2xs">
+              <h2 className="mb-3 text-sm font-bold text-[#1c1726]">Create Lead</h2>
               <form
                 className="grid gap-3 md:grid-cols-5"
                 onSubmit={(e) => {
@@ -304,8 +413,8 @@ export function CrmPage() {
                   createLeadMutation.mutate();
                 }}
               >
-                <div className="space-y-1">
-                  <label htmlFor="lead-customer-select" className="block text-sm font-medium text-slate-700">
+                <div className="space-y-1.5">
+                  <label htmlFor="lead-customer-select" className="block text-sm font-semibold text-[#221933]">
                     Customer
                   </label>
                   <select
@@ -313,7 +422,7 @@ export function CrmPage() {
                     aria-label="Lead customer"
                     value={leadCustomerId}
                     onChange={(e) => setLeadCustomerId(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                    className="w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
                     required
                   >
                     <option value="">Select customer...</option>
@@ -331,8 +440,8 @@ export function CrmPage() {
                   onChange={(e) => setLeadTitle(e.target.value)}
                   required
                 />
-                <div className="space-y-1">
-                  <label htmlFor="lead-stage-select" className="block text-sm font-medium text-slate-700">
+                <div className="space-y-1.5">
+                  <label htmlFor="lead-stage-select" className="block text-sm font-semibold text-[#221933]">
                     Stage
                   </label>
                   <select
@@ -340,7 +449,7 @@ export function CrmPage() {
                     aria-label="Lead stage"
                     value={leadStage || stages[0]}
                     onChange={(e) => setLeadStage(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                    className="w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
                   >
                     {stages.map((s) => (
                       <option key={s} value={s}>
@@ -360,10 +469,11 @@ export function CrmPage() {
                 <div className="flex items-end">
                   <Button
                     type="submit"
+                    variant="teal"
                     disabled={createLeadMutation.isPending || !leadCustomerId}
                     className="w-full"
                   >
-                    <Plus className="mr-1.5 h-4 w-4" /> Add Lead
+                    <Plus className="h-4 w-4" /> Add Lead
                   </Button>
                 </div>
               </form>
@@ -399,56 +509,71 @@ export function CrmPage() {
           )}
 
           {leads.length === 0 ? (
-            <div className="rounded-xl border border-slate-200 bg-white p-8 text-center">
-              <p className="text-sm font-medium text-slate-900">No leads yet</p>
-              <p className="mt-1 text-xs text-slate-500">
-                Create a customer first, then add a lead or confirm one from Sales Copilot.
-              </p>
-            </div>
+            <EmptyState
+              icon={Briefcase}
+              title="No leads yet"
+              description="Create a customer first, then add a lead or confirm one from Sales Copilot."
+            />
           ) : (
-            <div className="grid gap-4 md:grid-cols-3 lg:grid-cols-4">
+            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {boardStages.map((stage) => {
                 const stageLeads = leads.filter((l) => l.stage === stage);
+                const style = STAGE_ACCENTS[stage] ?? {
+                  border: "border-t-[#6d28d9]",
+                  headerBg: "bg-[#f3efe8]",
+                  badgeTone: "neutral" as const,
+                };
                 return (
-                  <div key={stage} className="rounded-xl border border-slate-200 bg-white p-3">
-                    <div className="mb-3 flex items-center justify-between">
-                      <span className="text-xs font-semibold uppercase tracking-wide text-slate-700">
+                  <div
+                    key={stage}
+                    className={`min-w-0 overflow-hidden rounded-2xl border border-t-4 border-[#e5ded1] ${style.border} bg-[#fffdf9] shadow-2xs`}
+                  >
+                    <div className={`flex items-center justify-between border-b border-[#efe8dc] px-3.5 py-2.5 ${style.headerBg}`}>
+                      <span className="text-xs font-bold tracking-wider text-[#1c1726] uppercase">
                         {stage}
                       </span>
-                      <Badge tone="neutral">{stageLeads.length}</Badge>
+                      <Badge tone={style.badgeTone}>{stageLeads.length}</Badge>
                     </div>
-                    <div className="space-y-2">
-                      {stageLeads.map((lead) => (
-                        <div
-                          key={lead.id}
-                          className="rounded-md border border-slate-200 bg-slate-50 p-2.5 text-sm"
-                        >
-                          <div className="font-medium text-slate-900">{lead.title}</div>
-                          <div className="text-xs text-slate-600">
-                            {lead.customer_name || "Customer"} · Score {lead.score}
-                          </div>
-                          {canWrite && (
-                            <div className="mt-2">
-                              <select
-                                aria-label={`Move stage for ${lead.title}`}
-                                value={lead.stage}
-                                onChange={(e) => {
-                                  if (e.target.value !== lead.stage) {
-                                    setPendingStageLead({ lead, nextStage: e.target.value });
-                                  }
-                                }}
-                                className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs"
-                              >
-                                {Array.from(new Set([lead.stage, ...stages])).map((opt) => (
-                                  <option key={opt} value={opt}>
-                                    {opt}
-                                  </option>
-                                ))}
-                              </select>
+                    <div className="space-y-2.5 p-3">
+                      {stageLeads.length === 0 ? (
+                        <p className="py-4 text-center text-xs font-medium text-[#574f66]">
+                          No deals in {stage}
+                        </p>
+                      ) : (
+                        stageLeads.map((lead) => (
+                          <div
+                            key={lead.id}
+                            className="rounded-xl border border-[#e5ded1] bg-[#faf8f5] p-3 text-sm transition hover:border-[#d4cab9]"
+                          >
+                            <div className="font-bold text-[#1c1726]">{lead.title}</div>
+                            <div className="mt-1 text-xs font-medium text-[#554c66]">
+                              {lead.customer_name || "Customer"} · Score {lead.score}
                             </div>
-                          )}
-                        </div>
-                      ))}
+                            {canWrite && (
+                              <div className="mt-2.5">
+                                <select
+                                  id={`lead-stage-${lead.id}`}
+                                  name={`leadStage-${lead.id}`}
+                                  aria-label={`Move stage for ${lead.title}`}
+                                  value={lead.stage}
+                                  onChange={(e) => {
+                                    if (e.target.value !== lead.stage) {
+                                      setPendingStageLead({ lead, nextStage: e.target.value });
+                                    }
+                                  }}
+                                  className="w-full rounded-lg border border-[#d4cab9] bg-[#fffdf9] px-2.5 py-1.5 text-xs font-medium text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
+                                >
+                                  {Array.from(new Set([lead.stage, ...stages])).map((opt) => (
+                                    <option key={opt} value={opt}>
+                                      {opt}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            )}
+                          </div>
+                        ))
+                      )}
                     </div>
                   </div>
                 );
@@ -460,8 +585,8 @@ export function CrmPage() {
         <div className="grid gap-6 lg:grid-cols-3">
           <div className="space-y-4 lg:col-span-2">
             {canWrite && (
-              <div className="rounded-xl border border-slate-200 bg-white p-4">
-                <h2 className="mb-3 text-sm font-semibold text-slate-900">Add Customer</h2>
+              <div className="rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-5 shadow-2xs">
+                <h2 className="mb-3 text-sm font-bold text-[#1c1726]">Add Customer</h2>
                 <form
                   className="grid gap-3 sm:grid-cols-4"
                   onSubmit={(e) => {
@@ -493,17 +618,18 @@ export function CrmPage() {
                   <div className="flex items-end">
                     <Button
                       type="submit"
+                      variant="teal"
                       disabled={createCustomerMutation.isPending}
                       className="w-full"
                     >
-                      <UserPlus className="mr-1.5 h-4 w-4" /> Save
+                      <UserPlus className="h-4 w-4" /> Save
                     </Button>
                   </div>
                 </form>
               </div>
             )}
 
-            <div className="rounded-xl border border-slate-200 bg-white p-4">
+            <div className="rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-5 shadow-2xs">
               <div className="mb-3">
                 <Input
                   label="Search customers"
@@ -513,27 +639,27 @@ export function CrmPage() {
                 />
               </div>
               {customers.length === 0 ? (
-                <p className="py-6 text-center text-sm text-slate-500">
+                <p className="py-6 text-center text-sm text-[#716784]">
                   No customers found. Add a customer to start tracking leads and interactions.
                 </p>
               ) : (
-                <div className="divide-y divide-slate-200">
+                <div className="divide-y divide-[#efe8dc]">
                   {customers.map((c) => (
                     <button
                       key={c.id}
                       type="button"
                       onClick={() => setSelectedCustomerId(c.id)}
-                      className={`flex w-full items-center justify-between py-3 text-left transition hover:bg-slate-50 ${
-                        selectedCustomerId === c.id ? "bg-indigo-50/60 px-2" : "px-1"
+                      className={`flex w-full items-center justify-between gap-2 rounded-xl py-3 text-left transition hover:bg-[#faf8f5] ${
+                        selectedCustomerId === c.id ? "bg-[#f4efff] px-3" : "px-2"
                       }`}
                     >
-                      <div>
-                        <div className="font-medium text-slate-900">{c.full_name}</div>
-                        <div className="text-xs text-slate-500">
+                      <div className="min-w-0">
+                        <div className="font-bold text-[#1c1726]">{c.full_name}</div>
+                        <div className="truncate text-xs text-[#554c66]">
                           {c.email || "No email"} · {c.phone || "No phone"}
                         </div>
                       </div>
-                      <div className="flex gap-1">
+                      <div className="flex shrink-0 flex-wrap gap-1">
                         {c.tags.map((t) => (
                           <Badge key={t.id} tone="brand">
                             {t.name}
@@ -547,12 +673,12 @@ export function CrmPage() {
             </div>
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-white p-4">
-            <h2 className="mb-3 text-sm font-semibold text-slate-900">
-              Customer Profile & Timeline
+          <div className="rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-5 shadow-2xs">
+            <h2 className="mb-3 text-sm font-bold text-[#1c1726]">
+              Customer Profile &amp; Timeline
             </h2>
             {!selectedCustomerId ? (
-              <p className="text-sm text-slate-500">
+              <p className="text-sm text-[#716784]">
                 Select a customer to view their activity timeline, tags, and linked leads.
               </p>
             ) : customerDetailQuery.isLoading ? (
@@ -565,14 +691,74 @@ export function CrmPage() {
               />
             ) : customerDetailQuery.data ? (
               <div className="space-y-4">
-                <div>
-                  <div className="text-base font-semibold text-slate-900">
-                    {customerDetailQuery.data.customer.full_name}
+                <div className="rounded-xl bg-[#faf8f5] p-3.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-base font-bold text-[#1c1726]">
+                        {customerDetailQuery.data.customer.full_name}
+                      </div>
+                      <div className="mt-0.5 text-xs text-[#554c66]">
+                        {customerDetailQuery.data.customer.email || "No email"} ·{" "}
+                        {customerDetailQuery.data.customer.phone || "No phone"}
+                      </div>
+                    </div>
+                    {canWrite && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        aria-label="Edit customer"
+                        onClick={() => {
+                          setEditCustName(customerDetailQuery.data.customer.full_name);
+                          setEditCustEmail(customerDetailQuery.data.customer.email);
+                          setEditCustPhone(customerDetailQuery.data.customer.phone);
+                          setEditingCustomer((prev) => !prev);
+                        }}
+                      >
+                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                      </Button>
+                    )}
                   </div>
-                  <div className="text-xs text-slate-600">
-                    {customerDetailQuery.data.customer.email}{" "}
-                    {customerDetailQuery.data.customer.phone}
-                  </div>
+                  {editingCustomer && canWrite ? (
+                    <form
+                      aria-label="Edit customer form"
+                      className="mt-3 space-y-2 border-t border-[#e5ded1] pt-3"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (!editCustName.trim()) return;
+                        updateCustomerMutation.mutate();
+                      }}
+                    >
+                      <Input
+                        label="Edit full name"
+                        value={editCustName}
+                        onChange={(e) => setEditCustName(e.target.value)}
+                        required
+                      />
+                      <Input
+                        label="Edit email"
+                        type="email"
+                        value={editCustEmail}
+                        onChange={(e) => setEditCustEmail(e.target.value)}
+                      />
+                      <Input
+                        label="Edit phone"
+                        value={editCustPhone}
+                        onChange={(e) => setEditCustPhone(e.target.value)}
+                      />
+                      <div className="flex gap-2">
+                        <Button type="submit" isLoading={updateCustomerMutation.isPending}>
+                          Save changes
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          onClick={() => setEditingCustomer(false)}
+                        >
+                          Cancel
+                        </Button>
+                      </div>
+                    </form>
+                  ) : null}
                 </div>
 
                 {canWrite && (
@@ -592,26 +778,119 @@ export function CrmPage() {
                       />
                     </div>
                     <Button type="submit" variant="secondary">
-                      <Tags className="mr-1 h-3.5 w-3.5" /> Tag
+                      <Tags className="h-3.5 w-3.5" /> Tag
                     </Button>
                   </form>
                 )}
 
                 <div>
-                  <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-600">
+                  <h3 className="mb-2 text-xs font-bold tracking-wider text-[#5b21b6] uppercase">
+                    Linked Leads ({customerDetailQuery.data.leads.length})
+                  </h3>
+                  {customerDetailQuery.data.leads.length === 0 ? (
+                    <p className="text-xs text-[#716784]">No linked leads yet.</p>
+                  ) : (
+                    <ul className="space-y-1.5 text-xs">
+                      {customerDetailQuery.data.leads.map((l) => (
+                        <li
+                          key={l.id}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-[#e5ded1] bg-[#faf8f5] px-2.5 py-1.5"
+                        >
+                          <span className="truncate font-semibold text-[#1c1726]">{l.title}</span>
+                          <Badge tone="brand">{l.stage}</Badge>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
+                <div>
+                  <h3 className="mb-2 text-xs font-bold tracking-wider text-[#0f766e] uppercase">
+                    Follow-up Tasks ({customerDetailQuery.data.tasks.length})
+                  </h3>
+                  {customerDetailQuery.data.tasks.length === 0 ? (
+                    <p className="text-xs text-[#716784]">No tasks linked to this customer.</p>
+                  ) : (
+                    <ul className="space-y-1.5 text-xs">
+                      {customerDetailQuery.data.tasks.map((t) => (
+                        <li
+                          key={t.id}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-[#e5ded1] bg-[#faf8f5] px-2.5 py-1.5"
+                        >
+                          <span className="truncate font-semibold text-[#1c1726]">{t.title}</span>
+                          <Badge tone={t.status === "completed" ? "success" : "neutral"}>
+                            {t.status}
+                          </Badge>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
+                <div>
+                  <h3 className="mb-2 text-xs font-bold tracking-wider text-[#5b21b6] uppercase">
                     Activity Timeline
                   </h3>
-                  <ul className="space-y-2 text-xs">
-                    {customerDetailQuery.data.timeline.map((item) => (
-                      <li key={item.id} className="rounded border border-slate-200 p-2">
-                        <div className="font-medium text-slate-800">{item.summary}</div>
-                        <div className="text-slate-500">
-                          {item.interaction_type} · {new Date(item.created_at).toLocaleString()}
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
+                  {customerDetailQuery.data.timeline.length === 0 ? (
+                    <p className="text-xs text-[#716784]">No activity events recorded yet.</p>
+                  ) : (
+                    <ul className="space-y-2 text-xs">
+                      {customerDetailQuery.data.timeline.map((item) => (
+                        <li
+                          key={item.id}
+                          className="rounded-xl border border-[#e5ded1] bg-[#faf8f5] p-2.5"
+                        >
+                          <div className="font-semibold text-[#1c1726]">{item.summary}</div>
+                          <div className="mt-0.5 text-[#716784]">
+                            {item.interaction_type} · {new Date(item.created_at).toLocaleString()}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
+
+                {canManagePrivacy && (
+                  <div className="space-y-2 border-t border-[#e5ded1] pt-3">
+                    <p className="text-xs font-bold tracking-wider text-[#dc4a38] uppercase">
+                      Owner GDPR Privacy Controls
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        isLoading={exportingPrivacy}
+                        onClick={() =>
+                          void handleExportCustomerPrivacy(customerDetailQuery.data.customer.id)
+                        }
+                      >
+                        <Download className="h-3.5 w-3.5" aria-hidden="true" /> Export data JSON
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="danger"
+                        onClick={() => setConfirmPrivacyDelete(true)}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" /> Delete customer &amp; calls
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                <ConfirmDialog
+                  open={confirmPrivacyDelete}
+                  title={`Cascade Delete ${customerDetailQuery.data.customer.full_name}?`}
+                  description="This permanently removes this customer record, all linked conversations, transcript segments, consent trails, and stored audio objects."
+                  confirmLabel="Permanently delete"
+                  variant="danger"
+                  isBusy={privacyDeleteMutation.isPending}
+                  onCancel={() => setConfirmPrivacyDelete(false)}
+                  onConfirm={() => {
+                    if (customerDetailQuery.data?.customer.id) {
+                      privacyDeleteMutation.mutate(customerDetailQuery.data.customer.id);
+                    }
+                  }}
+                />
               </div>
             ) : null}
           </div>
@@ -619,8 +898,8 @@ export function CrmPage() {
       ) : (
         <div className="space-y-4">
           {canWrite && (
-            <div className="rounded-xl border border-slate-200 bg-white p-4">
-              <h2 className="mb-3 text-sm font-semibold text-slate-900">
+            <div className="rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-5 shadow-2xs">
+              <h2 className="mb-3 text-sm font-bold text-[#1c1726]">
                 Schedule Follow-up Task
               </h2>
               <form
@@ -638,8 +917,8 @@ export function CrmPage() {
                   onChange={(e) => setTaskTitle(e.target.value)}
                   required
                 />
-                <div className="space-y-1">
-                  <label htmlFor="task-customer-select" className="block text-sm font-medium text-slate-700">
+                <div className="space-y-1.5">
+                  <label htmlFor="task-customer-select" className="block text-sm font-semibold text-[#221933]">
                     Customer
                   </label>
                   <select
@@ -647,7 +926,7 @@ export function CrmPage() {
                     aria-label="Task customer"
                     value={taskCustomerId}
                     onChange={(e) => setTaskCustomerId(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                    className="w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
                   >
                     <option value="">Optional customer...</option>
                     {customers.map((c) => (
@@ -669,21 +948,23 @@ export function CrmPage() {
                     disabled={createTaskMutation.isPending}
                     className="w-full"
                   >
-                    <Plus className="mr-1.5 h-4 w-4" /> Add Task
+                    <Plus className="h-4 w-4" /> Add Task
                   </Button>
                 </div>
               </form>
             </div>
           )}
 
-          <div className="rounded-xl border border-slate-200 bg-white p-4">
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-slate-900">Follow-up Queue</h2>
+          <div className="rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-5 shadow-2xs">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-bold text-[#1c1726]">Follow-up Queue</h2>
               <select
+                id="crm-task-status-filter"
+                name="taskStatus"
                 aria-label="Filter tasks by status"
                 value={taskStatusFilter}
                 onChange={(e) => setTaskStatusFilter(e.target.value)}
-                className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs"
+                className="rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3 py-1.5 text-xs font-medium text-[#1c1726]"
               >
                 <option value="">All</option>
                 <option value="open">Open</option>
@@ -692,27 +973,35 @@ export function CrmPage() {
               </select>
             </div>
             {tasks.length === 0 ? (
-              <p className="py-6 text-center text-sm text-slate-500">
+              <p className="py-6 text-center text-sm text-[#716784]">
                 No follow-up tasks match the selected filter.
               </p>
             ) : (
-              <div className="divide-y divide-slate-200">
+              <div className="divide-y divide-[#efe8dc]">
                 {tasks.map((t) => {
                   const isOverdue =
                     Boolean(t.due_at) &&
                     t.status !== "completed" &&
-                    new Date(t.due_at!).getTime() < Date.now();
+                    new Date(t.due_at!).getTime() < nowMs;
                   return (
-                    <div key={t.id} className="flex items-center justify-between py-3">
-                      <div>
-                        <div className="flex items-center gap-2 font-medium text-slate-900">
+                    <div key={t.id} className="flex flex-wrap items-center justify-between gap-3 py-3.5">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2 font-semibold text-[#1c1726]">
                           <span>{t.title}</span>
-                          {isOverdue && <Badge tone="warning">Overdue</Badge>}
-                          <Badge tone={t.status === "completed" ? "success" : "neutral"}>
+                          {isOverdue && <Badge tone="coral">Overdue</Badge>}
+                          <Badge
+                            tone={
+                              t.status === "completed"
+                                ? "teal"
+                                : t.status === "open"
+                                  ? "warning"
+                                  : "neutral"
+                            }
+                          >
                             {t.status}
                           </Badge>
                         </div>
-                        <div className="text-xs text-slate-500">
+                        <div className="mt-0.5 text-xs text-[#716784]">
                           {t.due_at ? `Due ${new Date(t.due_at).toLocaleString()}` : "No due date"}
                         </div>
                       </div>
@@ -723,7 +1012,7 @@ export function CrmPage() {
                             updateTaskMutation.mutate({ taskId: t.id, status: "completed" })
                           }
                         >
-                          <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" /> Complete
+                          <CheckCircle2 className="h-3.5 w-3.5 text-[#0f766e]" /> Complete
                         </Button>
                       )}
                     </div>

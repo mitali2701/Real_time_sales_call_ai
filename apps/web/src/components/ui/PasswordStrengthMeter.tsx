@@ -4,7 +4,7 @@ interface PasswordStrengthMeterProps {
 
 function evaluateStrength(password: string): { score: number; label: string; barClass: string } {
   if (!password) {
-    return { score: 0, label: "Enter a password", barClass: "bg-slate-200" };
+    return { score: 0, label: "Enter a password", barClass: "bg-[#e5ded1]" };
   }
   let score = 0;
   if (password.length >= 12) score += 1;
@@ -13,15 +13,15 @@ function evaluateStrength(password: string): { score: number; label: string; bar
   if (/[^A-Za-z0-9]/.test(password) && password.length >= 16) score += 1;
 
   if (password.length < 12) {
-    return { score: 1, label: "Weak (minimum 12 characters required)", barClass: "bg-red-500" };
+    return { score: 1, label: "Weak (minimum 12 characters required)", barClass: "bg-[#dc4a38]" };
   }
   if (score <= 2) {
-    return { score: 2, label: "Fair", barClass: "bg-amber-500" };
+    return { score: 2, label: "Fair", barClass: "bg-[#d97706]" };
   }
   if (score === 3) {
-    return { score: 3, label: "Good", barClass: "bg-indigo-500" };
+    return { score: 3, label: "Good", barClass: "bg-[#6d28d9]" };
   }
-  return { score: 4, label: "Strong", barClass: "bg-emerald-600" };
+  return { score: 4, label: "Strong", barClass: "bg-[#0f766e]" };
 }
 
 export function PasswordStrengthMeter({ password }: PasswordStrengthMeterProps) {
@@ -34,13 +34,13 @@ export function PasswordStrengthMeter({ password }: PasswordStrengthMeterProps) 
           <div
             key={step}
             className={`h-1.5 rounded-full transition-colors ${
-              step <= score ? barClass : "bg-slate-200"
+              step <= score ? barClass : "bg-[#e5ded1]"
             }`}
           />
         ))}
       </div>
-      <p className="text-xs text-slate-600">
-        Password strength: <span className="font-medium text-slate-800">{label}</span>
+      <p className="text-xs text-[#554c66]">
+        Password strength: <span className="font-semibold text-[#1c1726]">{label}</span>
       </p>
     </div>
   );

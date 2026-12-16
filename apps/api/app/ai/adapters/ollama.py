@@ -16,6 +16,7 @@ from app.ai.adapters.base import (
     AdapterHealthStatus,
     LLMAdapter,
     LLMAdapterError,
+    LLMConfigurationError,
     LLMGenerateRequest,
     LLMGenerateResult,
     LLMStructuredOutputError,
@@ -23,6 +24,7 @@ from app.ai.adapters.base import (
     LLMUnavailableError,
     validate_private_ollama_url,
 )
+from app.ai.adapters.repository import normalize_llm_provider
 from app.config import Settings
 
 logger = logging.getLogger(__name__)
@@ -175,6 +177,7 @@ class OllamaHttpLLMAdapter(LLMAdapter):
         return LLMGenerateResult(
             text=full_text,
             model=resolved_model,
+            provider=self.provider_name,
             digest=digest,
             prompt_tokens=prompt_tokens,
             completion_tokens=completion_tokens,
@@ -294,6 +297,7 @@ class DeterministicStubLLMAdapter(LLMAdapter):
         return LLMGenerateResult(
             text=text_val,
             model=request.model,
+            provider=self.provider_name,
             digest=self._default_digest,
             prompt_tokens=12,
             completion_tokens=4,
@@ -330,9 +334,73 @@ class DeterministicStubLLMAdapter(LLMAdapter):
         )
 
 
+class MisconfiguredLLMAdapter(LLMAdapter):
+    """Fail-closed adapter used when provider config is invalid so ModelRouter falls back safely."""
+
+    def __init__(self, *, provider_name: str, detail: str) -> None:
+        self.provider_name = provider_name or "unknown"
+        self._detail = detail
+
+    async def generate(self, request: LLMGenerateRequest) -> LLMGenerateResult:
+        del request
+        raise LLMConfigurationError(self._detail)
+
+    async def health_check(
+        self,
+        *,
+        model: str,
+        connect_timeout_seconds: float = 3.0,
+        first_token_timeout_seconds: float = 10.0,
+        total_timeout_seconds: float = 15.0,
+    ) -> AdapterHealthStatus:
+        del connect_timeout_seconds, first_token_timeout_seconds, total_timeout_seconds
+        return AdapterHealthStatus(
+            healthy=False,
+            provider=self.provider_name,
+            model=model,
+            digest="",
+            latency_ms=0,
+            detail=self._detail,
+        )
+
+
 def build_llm_adapter(settings: Settings) -> LLMAdapter:
-    """Build primary LLMAdapter from Settings (never exposes public endpoints)."""
+    """Build primary LLMAdapter from Settings (Gemini, gated OpenAI-compat, or private Ollama)."""
+    provider = normalize_llm_provider(settings)
+    if provider == "gemini":
+        from app.ai.adapters.gemini import GeminiLLMAdapter
+
+        api_key = settings.gemini_api_key.get_secret_value() if settings.gemini_api_key else ""
+        return GeminiLLMAdapter(
+            api_key=api_key,
+            base_url=settings.gemini_api_base_url,
+            allow_cloud_inference=settings.allow_cloud_inference,
+        )
+    if provider == "openai_compatible":
+        from app.ai.adapters.openai_compat import OpenAICompatibleLLMAdapter
+
+        api_key = settings.llm_api_key.get_secret_value() if settings.llm_api_key else ""
+        return OpenAICompatibleLLMAdapter(
+            base_url=settings.llm_api_base_url,
+            api_key=api_key,
+            allow_cloud_inference=settings.allow_cloud_inference,
+        )
+    if not settings.ollama_enabled or not settings.ollama_base_url.strip():
+        raise LLMConfigurationError("Ollama provider is disabled or OLLAMA_BASE_URL is empty.")
     return OllamaHttpLLMAdapter(
         base_url=settings.ollama_base_url,
         allowed_service_hosts=settings.allowed_ollama_hosts,
     )
+
+
+def build_ollama_fallback_adapter(settings: Settings) -> LLMAdapter | None:
+    """Build optional private Ollama adapter for final fallback tier when enabled."""
+    if not settings.ollama_enabled or not settings.ollama_base_url.strip():
+        return None
+    try:
+        return OllamaHttpLLMAdapter(
+            base_url=settings.ollama_base_url,
+            allowed_service_hosts=settings.allowed_ollama_hosts,
+        )
+    except LLMConfigurationError:
+        return None

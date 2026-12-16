@@ -71,6 +71,10 @@ export interface RegisterIn {
   industry?: string;
 }
 
+export interface ResendVerificationIn {
+  email: string;
+}
+
 export interface LoginIn {
   email: string;
   password: string;
@@ -144,11 +148,33 @@ export interface InvitationOut {
   expires_at: string;
   accepted_at: string | null;
   created_at: string;
+  delivery_mode?: string;
+  invite_url?: string | null;
 }
 
 export interface InvitationCreateIn {
   email: string;
   role: SystemRole;
+  delivery_mode?: "email" | "link";
+}
+
+export interface AuthProvidersOut {
+  github_oauth_enabled: boolean;
+  max_orgs_per_user: number;
+  invite_links_enabled: boolean;
+}
+
+export interface LinkedOAuthIdentityOut {
+  provider: string;
+  provider_login: string;
+  verified_email: string;
+  linked_at: string;
+}
+
+export interface MeOAuthOut {
+  github_oauth_enabled: boolean;
+  has_password: boolean;
+  identities: LinkedOAuthIdentityOut[];
 }
 
 export interface InvitationAcceptIn {
@@ -702,6 +728,7 @@ export interface ConversationAnalysisV1Out {
     digest: string;
     tier: string;
     latency_ms: number;
+    provider?: string;
   };
 }
 
@@ -939,6 +966,7 @@ export interface SalesCopilotOut {
     digest: string;
     tier: string;
     latency_ms: number;
+    provider?: string;
   };
   sources: string[];
   lead_draft: LeadDraftOut;
@@ -1041,6 +1069,7 @@ export interface AssistantAskOut {
     digest: string;
     tier: string;
     latency_ms: number;
+    provider?: string;
   };
   injection_flagged: boolean;
 }
@@ -1139,6 +1168,101 @@ export interface ReadyStatusOut {
   status: string;
   database: string;
   model_adapter: string;
+}
+
+export interface SttHealthOut {
+  backend: string;
+  is_stub: boolean;
+  ready: boolean;
+  model: string;
+  max_audio_bytes: number;
+  max_audio_minutes: number;
+  ffmpeg_available?: boolean;
+  max_cloud_audio_bytes?: number | null;
+  detail: string;
+}
+
+export interface AiHealthOut {
+  status: string;
+  provider: string;
+  primary_model: string;
+  secondary_model: string;
+  fallback_model: string;
+  primary_healthy: boolean;
+  secondary_healthy: boolean;
+  fallback_healthy: boolean;
+  fallback_provider: string;
+  fallback_active: boolean;
+  latency_ms: number;
+}
+
+export interface PasswordChangeIn {
+  current_password: string;
+  new_password: string;
+}
+
+export interface MeExportMembershipOut {
+  org_id: string;
+  organization_name: string;
+  industry: string;
+  role: string;
+  membership_status: string;
+}
+
+export interface MeExportOut {
+  exported_at: string;
+  user_id: string;
+  email: string;
+  email_verified_at: string | null;
+  mfa_enabled: boolean;
+  active_org_id: string | null;
+  active_role: string | null;
+  memberships: MeExportMembershipOut[];
+}
+
+export interface CustomerPatchIn {
+  full_name?: string;
+  email?: string;
+  phone?: string;
+  source?: string;
+}
+
+export interface RetentionPurgeOut {
+  conversations_deleted: number;
+  audio_blobs_removed: number;
+}
+
+export interface PrivacyDeleteOut {
+  customer_id: string;
+  conversations_deleted: number;
+  audio_blobs_removed: number;
+}
+
+export interface PrivacyExportOut {
+  exported_at: string;
+  customer: {
+    id: string;
+    org_id: string;
+    full_name: string;
+    email: string;
+    phone: string;
+    source: string;
+    created_at: string;
+    updated_at: string;
+  };
+  conversations: Array<{
+    conversation: ConversationOut;
+    consent_history: ConsentOut[];
+    segments: Array<{
+      id: string;
+      segment_index: number;
+      speaker_label: string;
+      speaker_role: string;
+      start_ms: number;
+      end_ms: number;
+      text: string;
+    }>;
+  }>;
 }
 
 

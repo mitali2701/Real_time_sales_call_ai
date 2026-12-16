@@ -10,7 +10,7 @@ from urllib.parse import quote
 
 from sqlalchemy.exc import IntegrityError
 
-from app.auth.email import EmailDeliveryError, EmailSender
+from app.auth.email import EmailDeliveryError, EmailSandboxRestrictedError, EmailSender
 from app.auth.repository import AuditEventInput, AuthRepository, SessionRecord, UserRecord
 from app.auth.security import (
     PasswordService,
@@ -27,6 +27,10 @@ from app.errors import ProblemError
 _REGISTER_MESSAGE = (
     "Registration accepted. If the email is eligible, check your configured "
     "verification delivery channel to activate your account."
+)
+_RESEND_VERIFY_MESSAGE = (
+    "If an unverified account exists for this email address, a fresh "
+    "verification link has been dispatched via the configured email channel."
 )
 _RESET_REQUEST_MESSAGE = (
     "If an eligible account exists for this email address, password reset "
@@ -162,6 +166,17 @@ class AuthService:
                 verification_url=verification_url,
                 expires_at=expires_at,
             )
+        except EmailSandboxRestrictedError as exc:
+            raise ProblemError(
+                status=503,
+                title="External email delivery unavailable",
+                detail=(
+                    "Automated verification emails are limited to approved sandbox addresses "
+                    "during Free Public Beta. No account was created; explore the public "
+                    "interactive demo instead."
+                ),
+                problem_type="email-sandbox-restricted",
+            ) from exc
         except EmailDeliveryError as exc:
             raise ProblemError(
                 status=503,
@@ -172,6 +187,95 @@ class AuthService:
 
         await repo.commit()
         return _REGISTER_MESSAGE
+
+    async def resend_verification_email(
+        self,
+        *,
+        repo: AuthRepository,
+        email: str,
+        request_id: str,
+        client_ip: str | None,
+    ) -> str:
+        """Issue a fresh verification token for an unverified user without enumerating."""
+        normalized_email = normalize_email(email)
+        ip_hash = hash_metadata(client_ip, self._settings.validated_secret_key)
+        now = datetime.now(UTC)
+
+        user = await repo.get_user_by_email(normalized_email)
+        if user is None or user.email_verified_at is not None:
+            await asyncio.to_thread(self._password_service.dummy_verify, normalized_email)
+            org_id: uuid.UUID | None = None
+            if user is not None:
+                org_id, _ = await repo.resolve_default_org_and_role(user_id=user.id)
+            await self._record_audit(
+                repo,
+                AuditEventInput(
+                    org_id=org_id,
+                    actor_user_id=user.id if user is not None else None,
+                    action="auth.verify_email.resend",
+                    target_type="user",
+                    target_id=str(user.id) if user is not None else None,
+                    result="success",
+                    request_id=request_id,
+                    ip_hash=ip_hash,
+                    diff_summary={"eligible": False},
+                ),
+            )
+            await repo.commit()
+            return _RESEND_VERIFY_MESSAGE
+
+        raw_token = generate_opaque_token()
+        expires_at = now + timedelta(hours=self._settings.email_verification_ttl_hours)
+        await repo.replace_email_verification_token(
+            user_id=user.id,
+            token_hash=hash_token(raw_token),
+            expires_at=expires_at,
+            now=now,
+        )
+        org_id, _ = await repo.resolve_default_org_and_role(user_id=user.id)
+        await self._record_audit(
+            repo,
+            AuditEventInput(
+                org_id=org_id,
+                actor_user_id=user.id,
+                action="auth.verify_email.resend",
+                target_type="user",
+                target_id=str(user.id),
+                result="success",
+                request_id=request_id,
+                ip_hash=ip_hash,
+                diff_summary={"eligible": True},
+            ),
+        )
+
+        base_url = self._settings.app_base_url.rstrip("/")
+        verification_url = f"{base_url}/verify-email?token={quote(raw_token, safe='')}"
+        try:
+            await self._email_sender.send_verification_email(
+                to_email=user.email,
+                verification_url=verification_url,
+                expires_at=expires_at,
+            )
+        except EmailSandboxRestrictedError as exc:
+            raise ProblemError(
+                status=503,
+                title="External email delivery unavailable",
+                detail=(
+                    "Automated verification emails are limited to approved sandbox addresses "
+                    "during Free Public Beta."
+                ),
+                problem_type="email-sandbox-restricted",
+            ) from exc
+        except EmailDeliveryError as exc:
+            raise ProblemError(
+                status=503,
+                title="Verification delivery unavailable",
+                detail="Unable to dispatch verification message; please retry later.",
+                problem_type="email-delivery-failed",
+            ) from exc
+
+        await repo.commit()
+        return _RESEND_VERIFY_MESSAGE
 
     async def verify_email(
         self,
@@ -296,9 +400,10 @@ class AuthService:
             raise _auth_failed_error()
 
         if self._password_service.needs_rehash(user.password_hash):
+            rehashed = await asyncio.to_thread(self._password_service.hash_password, password)
             await repo.update_user_password_hash(
                 user.id,
-                self._password_service.hash_password(password),
+                rehashed,
             )
 
         # Mitigate session fixation (S-06): revoke any session presented on login and rotate ID.
@@ -468,7 +573,7 @@ class AuthService:
         user = await repo.get_user_by_email(normalized_email)
         if user is None:
             # Equalize hashing/lookup timing and never dispatch email for unknown addresses.
-            self._password_service.dummy_verify(normalized_email)
+            await asyncio.to_thread(self._password_service.dummy_verify, normalized_email)
             await self._record_audit(
                 repo,
                 AuditEventInput(
@@ -518,6 +623,16 @@ class AuthService:
                 reset_url=reset_url,
                 expires_at=expires_at,
             )
+        except EmailSandboxRestrictedError as exc:
+            raise ProblemError(
+                status=503,
+                title="External email delivery unavailable",
+                detail=(
+                    "Automated password reset emails are limited to approved sandbox addresses "
+                    "during Free Public Beta."
+                ),
+                problem_type="email-sandbox-restricted",
+            ) from exc
         except EmailDeliveryError as exc:
             raise ProblemError(
                 status=503,
@@ -544,7 +659,9 @@ class AuthService:
         ip_hash = hash_metadata(client_ip, self._settings.validated_secret_key)
         now = datetime.now(UTC)
 
-        new_password_hash = self._password_service.hash_password(new_password)
+        new_password_hash = await asyncio.to_thread(
+            self._password_service.hash_password, new_password
+        )
         user_id: uuid.UUID | None = None
         if cleaned_token:
             user_id = await repo.claim_password_reset_token_and_update_password(
@@ -592,3 +709,73 @@ class AuthService:
             )
         )
         await repo.commit()
+
+    async def change_password(
+        self,
+        *,
+        repo: AuthRepository,
+        auth: AuthenticatedSession,
+        current_password: str,
+        new_password: str,
+        request_id: str,
+        client_ip: str | None,
+    ) -> int:
+        """Verify current password, enforce policy, update Argon2id hash, and revoke sessions."""
+        ip_hash = hash_metadata(client_ip, self._settings.validated_secret_key)
+        now = datetime.now(UTC)
+        verified = await asyncio.to_thread(
+            self._password_service.verify_password,
+            auth.user.password_hash,
+            current_password,
+        )
+        if not verified:
+            await self._record_audit(
+                repo,
+                AuditEventInput(
+                    org_id=auth.active_org_id,
+                    actor_user_id=auth.user.id,
+                    action="auth.password_change",
+                    target_type="user",
+                    target_id=str(auth.user.id),
+                    result="failure",
+                    request_id=request_id,
+                    ip_hash=ip_hash,
+                    diff_summary={"reason": "invalid_current_password"},
+                ),
+            )
+            await repo.commit()
+            raise ProblemError(
+                status=400,
+                title="Invalid current password",
+                detail="Current password is incorrect.",
+                problem_type="auth/invalid-current-password",
+            )
+
+        validate_password_policy(new_password)
+        if new_password == current_password:
+            raise ProblemError(
+                status=422,
+                title="Validation failed",
+                detail="new_password: must differ from current password",
+                problem_type="validation",
+            )
+
+        new_hash = await asyncio.to_thread(self._password_service.hash_password, new_password)
+        await repo.update_user_password_hash(auth.user.id, new_hash)
+        revoked_count = await repo.revoke_all_user_sessions(user_id=auth.user.id, now=now)
+        await self._record_audit(
+            repo,
+            AuditEventInput(
+                org_id=auth.active_org_id,
+                actor_user_id=auth.user.id,
+                action="auth.password_change",
+                target_type="user",
+                target_id=str(auth.user.id),
+                result="success",
+                request_id=request_id,
+                ip_hash=ip_hash,
+                diff_summary={"revoked_sessions": revoked_count},
+            ),
+        )
+        await repo.commit()
+        return revoked_count

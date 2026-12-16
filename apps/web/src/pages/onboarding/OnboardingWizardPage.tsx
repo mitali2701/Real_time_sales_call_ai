@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Circle, UploadCloud } from "lucide-react";
+import { CheckCircle2, Circle, Sparkles, UploadCloud } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -27,6 +27,7 @@ import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
 import { LoadingState } from "../../components/ui/LoadingState";
+import { PageHeader } from "../../components/ui/PageHeader";
 import { useAuth } from "../../features/auth/auth-context";
 import { hasPermission } from "../../lib/permissions";
 
@@ -176,7 +177,9 @@ export function OnboardingWizardPage() {
   const [consentNotice, setConsentNotice] = useState("");
 
   const activeOrgRef = useRef(orgId);
-  activeOrgRef.current = orgId;
+  useEffect(() => {
+    activeOrgRef.current = orgId;
+  }, [orgId]);
   const prevOrgRef = useRef(orgId);
   const initializedForOrgRef = useRef("");
   const pendingStepOrgRef = useRef(orgId);
@@ -347,7 +350,11 @@ export function OnboardingWizardPage() {
     setAiLanguage(data.ai_settings.response_language || "en");
     setEscalationText((data.ai_settings.escalation_rules || []).join("\n"));
     setCloudOptIn(Boolean(data.ai_settings.cloud_opt_in));
-    setCloudConfirmPhrase("");
+    setCloudConfirmPhrase(
+      data.ai_settings.cloud_opt_in
+        ? (data.ai_settings.required_confirmation_phrase ?? "ENABLE CLOUD INFERENCE")
+        : "",
+    );
 
     setTranscriptDays(data.retention.transcript_days);
     setAuditDays(data.retention.audit_days);
@@ -463,13 +470,28 @@ export function OnboardingWizardPage() {
         setLocalError("Caller consent notice must be at least 10 characters.");
         return;
       }
+      if (!Number.isFinite(transcriptDays) || transcriptDays < 7 || transcriptDays > 3650) {
+        setLocalError("Transcript retention must be between 7 and 3650 days.");
+        return;
+      }
+      if (!Number.isFinite(auditDays) || auditDays < 30 || auditDays > 3650) {
+        setLocalError("Audit log retention must be between 30 and 3650 days.");
+        return;
+      }
+      if (
+        audioRetentionEnabled &&
+        (!Number.isFinite(audioDays) || audioDays < 1 || audioDays > 365)
+      ) {
+        setLocalError("Audio retention must be between 1 and 365 days.");
+        return;
+      }
       stepMutation.mutate({
         step: "privacy",
         retention: {
-          transcript_days: Number(transcriptDays),
-          audit_days: Number(auditDays),
+          transcript_days: Math.trunc(transcriptDays),
+          audit_days: Math.trunc(auditDays),
           audio_retention_enabled: audioRetentionEnabled,
-          audio_days: Number(audioDays),
+          audio_days: Math.trunc(audioDays),
           consent_notice: consentNotice.trim(),
         },
       });
@@ -478,26 +500,28 @@ export function OnboardingWizardPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Organization Onboarding Wizard</h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Resumable 7-step configuration for {setup?.organization_name ?? "your workspace"}.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Badge tone={setup?.is_completed ? "success" : "brand"}>
-            {setup?.completed_steps.length ?? 0} / {STEP_META.length} completed
-          </Badge>
-          {setup?.is_completed ? <Badge tone="success">Setup Complete</Badge> : null}
-        </div>
-      </div>
+      <PageHeader
+        eyebrow="Workspace Setup"
+        title="Organization Onboarding Wizard"
+        subtitle={`Resumable 7-step configuration for ${setup?.organization_name ?? "your workspace"}.`}
+        icon={Sparkles}
+        tone="amber"
+        breadcrumbs={[{ label: "Workspace", to: "/dashboard" }, { label: "Onboarding Wizard" }]}
+        badges={
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone={setup?.is_completed ? "teal" : "brand"}>
+              {setup?.completed_steps.length ?? 0} / {STEP_META.length} completed
+            </Badge>
+            {setup?.is_completed ? <Badge tone="teal">Setup Complete</Badge> : null}
+          </div>
+        }
+      />
 
       {setupQuery.error ? (
         <Alert error={setupQuery.error} onRetry={() => void setupQuery.refetch()} />
       ) : null}
 
-      <nav aria-label="Onboarding steps" className="grid gap-2 sm:grid-cols-2 lg:grid-cols-7">
+      <nav aria-label="Onboarding steps" className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
         {STEP_META.map((step, index) => {
           const isCurrent = step.key === activeStep;
           const isDone = completedSet.has(step.key);
@@ -511,26 +535,29 @@ export function OnboardingWizardPage() {
                 setLocalError(null);
                 setActiveStep(step.key);
               }}
-              className={`flex flex-col rounded-xl border p-3 text-left transition focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
+              className={`flex flex-col rounded-2xl border p-3.5 text-left transition focus:outline-none focus:ring-2 focus:ring-[#6d28d9] ${
                 isCurrent
-                  ? "border-indigo-600 bg-indigo-50/70"
+                  ? "border-[#6d28d9] bg-[#f4efff] shadow-xs"
                   : isDone
-                    ? "border-emerald-200 bg-white hover:bg-emerald-50/40"
-                    : "border-slate-200 bg-white hover:bg-slate-50"
+                    ? "border-[#a7e9d7] bg-[#e9fbf6]/55 hover:bg-[#e9fbf6]"
+                    : "border-[#e5ded1] bg-[#fffdf9] hover:bg-[#f3efe8]"
               }`}
             >
-              <div className="flex items-center justify-between gap-2 text-xs font-semibold">
-                <span className={isCurrent ? "text-indigo-700" : "text-slate-600"}>
+              <div className="flex items-center justify-between gap-2 text-xs font-bold">
+                <span className={isCurrent ? "text-[#5b21b6]" : isDone ? "text-[#0f766e]" : "text-[#716784]"}>
                   Step {index + 1}
                 </span>
                 {isDone ? (
-                  <CheckCircle2 className="h-4 w-4 text-emerald-600" aria-hidden="true" />
+                  <CheckCircle2 className="h-4 w-4 text-[#0f766e]" aria-hidden="true" />
                 ) : (
-                  <Circle className="h-4 w-4 text-slate-300" aria-hidden="true" />
+                  <Circle
+                    className={`h-4 w-4 ${isCurrent ? "text-[#6d28d9]" : "text-[#d4cab9]"}`}
+                    aria-hidden="true"
+                  />
                 )}
               </div>
-              <span className="mt-1 text-sm font-semibold text-slate-900">{step.title}</span>
-              <span className="text-[11px] text-slate-600">{step.summary}</span>
+              <span className="mt-1.5 text-sm font-bold text-[#1c1726]">{step.title}</span>
+              <span className="mt-0.5 text-[11px] leading-snug text-[#554c66]">{step.summary}</span>
             </button>
           );
         })}
@@ -548,10 +575,10 @@ export function OnboardingWizardPage() {
       ) : null}
       {stepMutation.error ? <Alert error={stepMutation.error} /> : null}
 
-      <section className="rounded-xl border border-slate-200 bg-white p-6 space-y-5">
+      <section className="space-y-5 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs">
         {activeStep === "organization" ? (
           <div className="space-y-4">
-            <h2 className="text-lg font-semibold text-slate-900">
+            <h2 className="text-lg font-bold text-[#1c1726]">
               Step 1 — Organization &amp; Industry Template
             </h2>
             <Input
@@ -564,7 +591,7 @@ export function OnboardingWizardPage() {
             <div>
               <label
                 htmlFor="wiz-template"
-                className="block text-sm font-medium text-slate-700 mb-1"
+                className="mb-1.5 block text-sm font-semibold text-[#221933]"
               >
                 Industry Template
               </label>
@@ -573,7 +600,7 @@ export function OnboardingWizardPage() {
                 value={templateSlug}
                 onChange={(e) => setTemplateSlug(e.target.value)}
                 disabled={!canEditOrg}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                className="w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9] disabled:bg-[#f3efe8]"
               >
                 {(templatesQuery.data ?? []).map((tpl) => (
                   <option key={tpl.slug} value={tpl.slug}>
@@ -583,12 +610,15 @@ export function OnboardingWizardPage() {
                 ))}
               </select>
             </div>
-            <label className="flex items-center gap-2 text-sm text-slate-700">
+            <label className="flex items-center gap-2 text-sm text-[#3c344a]">
               <input
+                id="wiz-preserve-overrides"
+                name="preserveOverrides"
                 type="checkbox"
                 checked={preserveOverrides}
                 onChange={(e) => setPreserveOverrides(e.target.checked)}
                 disabled={!canEditOrg}
+                className="h-4 w-4 rounded border-[#d4cab9] accent-[#6d28d9]"
               />
               Preserve existing organization custom attribute overrides
             </label>
@@ -597,7 +627,7 @@ export function OnboardingWizardPage() {
 
         {activeStep === "business_profile" ? (
           <div className="space-y-5">
-            <h2 className="text-lg font-semibold text-slate-900">
+            <h2 className="text-lg font-bold text-[#1c1726]">
               Step 2 — Business Profile &amp; Branches
             </h2>
             <div className="grid gap-4 sm:grid-cols-2">
@@ -650,8 +680,8 @@ export function OnboardingWizardPage() {
               />
             </div>
 
-            <div className="border-t border-slate-200 pt-4 space-y-3">
-              <h3 className="text-sm font-semibold text-slate-900">
+            <div className="space-y-3 border-t border-[#efe8dc] pt-4">
+              <h3 className="text-sm font-bold text-[#1c1726]">
                 Branches ({branchesQuery.data?.length ?? setup?.branches_count ?? 0})
               </h3>
               {branchMutation.error ? <Alert error={branchMutation.error} /> : null}
@@ -700,9 +730,9 @@ export function OnboardingWizardPage() {
                   {branchesQuery.data.map((br) => (
                     <li
                       key={br.id}
-                      className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                      className="rounded-xl border border-[#e5ded1] bg-[#faf8f5] px-3 py-2 text-xs text-[#3c344a]"
                     >
-                      <span className="font-semibold text-slate-900">{br.name}</span>
+                      <span className="font-semibold text-[#1c1726]">{br.name}</span>
                       {br.city ? ` • ${br.city}` : ""} {br.phone ? `(${br.phone})` : ""}
                     </li>
                   ))}
@@ -715,10 +745,10 @@ export function OnboardingWizardPage() {
         {activeStep === "products" ? (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-lg font-semibold text-slate-900">
+              <h2 className="text-lg font-bold text-[#1c1726]">
                 Step 3 — Products &amp; Services ({setup?.products_count ?? 0})
               </h2>
-              <Link to="/products" className="text-sm font-medium text-indigo-600 hover:underline">
+              <Link to="/products" className="text-sm font-semibold text-[#6d28d9] hover:text-[#5b21b6] hover:underline">
                 Open Full Catalogue
               </Link>
             </div>
@@ -778,24 +808,26 @@ export function OnboardingWizardPage() {
               </div>
             ) : null}
             {canWriteCatalog && Object.keys(wizSchemaProps).length > 0 ? (
-              <div className="grid gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="grid gap-3 rounded-xl border border-[#e5ded1] bg-[#faf8f5] p-3.5 sm:grid-cols-2 lg:grid-cols-3">
                 {Object.entries(wizSchemaProps).map(([attrKey, attrSpec]) => {
                   const isReq = wizRequiredAttrs.includes(attrKey);
                   const rawVal = prodAttributes[attrKey];
                   if (attrSpec.enum?.length) {
                     return (
-                      <label key={attrKey} className="block text-xs font-medium text-slate-700">
+                      <label key={attrKey} className="block text-xs font-semibold text-[#221933]">
                         <span>
                           {attrSpec.title}
                           {isReq ? " *" : ""}
                         </span>
                         <select
+                          id={`wiz-attr-${attrKey}`}
+                          name={`wiz-attr-${attrKey}`}
                           aria-label={attrSpec.title}
                           value={String(rawVal ?? "")}
                           onChange={(e) =>
                             setProdAttributes((prev) => ({ ...prev, [attrKey]: e.target.value }))
                           }
-                          className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                          className="mt-1 block w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-2.5 py-2 text-xs text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
                         >
                           <option value="">Select {attrSpec.title}...</option>
                           {attrSpec.enum.map((opt) => (
@@ -811,14 +843,17 @@ export function OnboardingWizardPage() {
                     return (
                       <label
                         key={attrKey}
-                        className="flex items-center gap-2 pt-4 text-xs font-medium text-slate-700"
+                        className="flex items-center gap-2 pt-4 text-xs font-medium text-[#3c344a]"
                       >
                         <input
+                          id={`wiz-attr-${attrKey}`}
+                          name={`wiz-attr-${attrKey}`}
                           type="checkbox"
                           checked={Boolean(rawVal)}
                           onChange={(e) =>
                             setProdAttributes((prev) => ({ ...prev, [attrKey]: e.target.checked }))
                           }
+                          className="h-4 w-4 rounded border-[#d4cab9] accent-[#6d28d9]"
                         />
                         <span>
                           {attrSpec.title}
@@ -843,15 +878,15 @@ export function OnboardingWizardPage() {
               </div>
             ) : null}
             {productsQuery.data?.items.length ? (
-              <ul className="space-y-1 text-xs text-slate-700">
+              <ul className="space-y-1.5 text-xs text-[#3c344a]">
                 {productsQuery.data.items.map((p) => (
-                  <li key={p.id} className="rounded border border-slate-200 px-3 py-1.5">
-                    <strong>{p.sku}</strong> — {p.name} ({p.currency} {p.price})
+                  <li key={p.id} className="rounded-xl border border-[#e5ded1] bg-[#faf8f5] px-3 py-2">
+                    <strong className="text-[#1c1726]">{p.sku}</strong> — {p.name} ({p.currency} {p.price})
                   </li>
                 ))}
               </ul>
             ) : (
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-[#554c66]">
                 No catalogue entries added yet. Add an item above or click Save &amp; Continue.
               </p>
             )}
@@ -860,7 +895,7 @@ export function OnboardingWizardPage() {
 
         {activeStep === "knowledge" ? (
           <div className="space-y-4">
-            <h2 className="text-lg font-semibold text-slate-900">
+            <h2 className="text-lg font-bold text-[#1c1726]">
               Step 4 — Knowledge Base Documents ({setup?.knowledge_documents_count ?? 0})
             </h2>
             {uploadMutation.error ? <Alert error={uploadMutation.error} /> : null}
@@ -882,18 +917,23 @@ export function OnboardingWizardPage() {
                     setDragActive(false);
                     const dropped = e.dataTransfer.files?.[0];
                     if (dropped) {
+                      if (!/\.(pdf|txt|docx|csv)$/i.test(dropped.name) || dropped.size === 0 || dropped.size > 10 * 1024 * 1024) {
+                        setLocalError("Choose a non-empty .pdf, .txt, .docx, or .csv file up to 10 MB.");
+                        return;
+                      }
+                      setLocalError(null);
                       setKbFile(dropped);
                       if (!kbTitle) {
                         setKbTitle(dropped.name.replace(/\.[^.]+$/, ""));
                       }
                     }
                   }}
-                  className={`rounded-xl border-2 border-dashed p-5 text-center transition ${
-                    dragActive ? "border-indigo-500 bg-indigo-50/60" : "border-slate-300 bg-slate-50"
+                  className={`rounded-2xl border-2 border-dashed p-5 text-center transition ${
+                    dragActive ? "border-[#6d28d9] bg-[#f4efff]/75" : "border-[#d4cab9] bg-[#faf8f5]"
                   }`}
                 >
-                  <UploadCloud className="mx-auto h-7 w-7 text-slate-400" aria-hidden="true" />
-                  <p className="mt-2 text-sm text-slate-700">
+                  <UploadCloud className="mx-auto h-7 w-7 text-[#6d28d9]" aria-hidden="true" />
+                  <p className="mt-2 text-sm text-[#3c344a]">
                     Drag and drop a <code>.pdf</code>, <code>.txt</code>, <code>.docx</code>, or{" "}
                     <code>.csv</code> knowledge file here, or choose a file below.
                   </p>
@@ -903,9 +943,21 @@ export function OnboardingWizardPage() {
                     aria-label="Choose knowledge document file"
                     type="file"
                     accept=".pdf,.txt,.docx,.csv"
-                    className="mt-3 text-xs text-slate-700"
+                    className="mt-3 text-xs text-[#3c344a]"
                     onChange={(e) => {
                       const picked = e.target.files?.[0] ?? null;
+                      if (
+                        picked &&
+                        (!/\.(pdf|txt|docx|csv)$/i.test(picked.name) ||
+                          picked.size === 0 ||
+                          picked.size > 10 * 1024 * 1024)
+                      ) {
+                        setLocalError("Choose a non-empty .pdf, .txt, .docx, or .csv file up to 10 MB.");
+                        e.target.value = "";
+                        setKbFile(null);
+                        return;
+                      }
+                      setLocalError(null);
                       setKbFile(picked);
                       if (picked && !kbTitle) {
                         setKbTitle(picked.name.replace(/\.[^.]+$/, ""));
@@ -922,14 +974,14 @@ export function OnboardingWizardPage() {
                     onChange={(e) => setKbTitle(e.target.value)}
                   />
                   <div>
-                    <label htmlFor="wiz-kb-kind" className="block text-sm font-medium text-slate-700 mb-1">
+                    <label htmlFor="wiz-kb-kind" className="mb-1.5 block text-sm font-semibold text-[#221933]">
                       Document Kind
                     </label>
                     <select
                       id="wiz-kb-kind"
                       value={kbKind}
                       onChange={(e) => setKbKind(e.target.value as KnowledgeKind)}
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                      className="w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
                     >
                       <option value="faq">FAQ</option>
                       <option value="policy">Policy</option>
@@ -940,6 +992,7 @@ export function OnboardingWizardPage() {
                   <Button
                     type="button"
                     variant="secondary"
+                    isLoading={uploadMutation.isPending}
                     disabled={!kbFile || kbTitle.trim().length < 2 || uploadMutation.isPending}
                     onClick={() => {
                       if (kbFile) {
@@ -961,10 +1014,10 @@ export function OnboardingWizardPage() {
                 {docsQuery.data.map((doc) => (
                   <li
                     key={doc.id}
-                    className="flex items-center justify-between rounded border border-slate-200 px-3 py-1.5"
+                    className="flex items-center justify-between rounded-xl border border-[#e5ded1] bg-[#faf8f5] px-3 py-2"
                   >
-                    <span className="font-medium text-slate-900">{doc.title}</span>
-                    <Badge tone={doc.status === "indexed" ? "success" : "neutral"}>
+                    <span className="font-semibold text-[#1c1726]">{doc.title}</span>
+                    <Badge tone={doc.status === "indexed" ? "teal" : "neutral"}>
                       {doc.status}
                     </Badge>
                   </li>
@@ -977,22 +1030,27 @@ export function OnboardingWizardPage() {
         {activeStep === "team" ? (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-lg font-semibold text-slate-900">
+              <h2 className="text-lg font-bold text-[#1c1726]">
                 Step 5 — Team Members &amp; Invitations ({setup?.members_and_invites_count ?? 1})
               </h2>
               <Link
                 to="/settings/team"
-                className="text-sm font-medium text-indigo-600 hover:underline"
+                className="text-sm font-semibold text-[#6d28d9] hover:text-[#5b21b6] hover:underline"
               >
                 Open Full Team Console
               </Link>
             </div>
             {inviteMutation.error ? <Alert error={inviteMutation.error} /> : null}
             {inviteMutation.isSuccess ? (
-              <Alert variant="success" title="Invitation queued">
+              <Alert variant="success" title="Invitation sent">
                 {`Invited ${inviteMutation.data.email} (${inviteMutation.data.role}).`}
               </Alert>
             ) : null}
+            <p className="text-xs text-[#554c66]">
+              During Free Public Beta, invitation emails use Resend sandbox (
+              <code>onboarding@resend.dev</code>) and only reach permitted test addresses. If
+              external delivery is unavailable, no invitation is created or sent.
+            </p>
             {canInviteTeam ? (
               <div className="grid gap-3 sm:grid-cols-3 items-end">
                 <Input
@@ -1006,7 +1064,7 @@ export function OnboardingWizardPage() {
                 <div>
                   <label
                     htmlFor="wiz-invite-role"
-                    className="block text-sm font-medium text-slate-700 mb-1"
+                    className="mb-1.5 block text-sm font-semibold text-[#221933]"
                   >
                     Role
                   </label>
@@ -1014,7 +1072,7 @@ export function OnboardingWizardPage() {
                     id="wiz-invite-role"
                     value={inviteRole}
                     onChange={(e) => setInviteRole(e.target.value as SystemRole)}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                    className="w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
                   >
                     {INVITE_ROLES.map((r) => (
                       <option key={r} value={r}>
@@ -1040,12 +1098,12 @@ export function OnboardingWizardPage() {
 
         {activeStep === "ai_settings" ? (
           <div className="space-y-4">
-            <h2 className="text-lg font-semibold text-slate-900">
+            <h2 className="text-lg font-bold text-[#1c1726]">
               Step 6 — AI Assistant &amp; Cloud Opt-In Policy
             </h2>
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <label htmlFor="wiz-ai-tone" className="block text-sm font-medium text-slate-700 mb-1">
+                <label htmlFor="wiz-ai-tone" className="mb-1.5 block text-sm font-semibold text-[#221933]">
                   Assistant Tone
                 </label>
                 <select
@@ -1053,7 +1111,7 @@ export function OnboardingWizardPage() {
                   value={aiTone}
                   onChange={(e) => setAiTone(e.target.value as AiToneName)}
                   disabled={!canEditOrg}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  className="w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9] disabled:bg-[#f3efe8]"
                 >
                   <option value="professional">Professional</option>
                   <option value="friendly">Friendly</option>
@@ -1070,7 +1128,7 @@ export function OnboardingWizardPage() {
               />
             </div>
             <div>
-              <label htmlFor="wiz-ai-rules" className="block text-sm font-medium text-slate-700 mb-1">
+              <label htmlFor="wiz-ai-rules" className="mb-1.5 block text-sm font-semibold text-[#221933]">
                 Human Escalation Rules (one per line)
               </label>
               <textarea
@@ -1080,12 +1138,12 @@ export function OnboardingWizardPage() {
                 onChange={(e) => setEscalationText(e.target.value)}
                 disabled={!canEditOrg}
                 placeholder="Customer asks for a supervisor&#10;Custom bulk discount request"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                className="w-full rounded-xl border border-[#d4cab9] bg-[#faf8f5] px-3.5 py-2.5 text-sm text-[#1c1726] placeholder:text-[#716784] focus:border-[#6d28d9] focus:bg-[#fffdf9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9] disabled:bg-[#f3efe8]"
               />
             </div>
 
-            <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 space-y-3">
-              <label className="flex items-start gap-2.5 text-sm font-medium text-amber-950">
+            <div className="space-y-3 rounded-xl border border-[#f7dca2] bg-[#fef6e4] p-4">
+              <label className="flex items-start gap-2.5 text-sm font-semibold text-[#78350f]">
                 <input
                   id="wiz-cloud-optin"
                   type="checkbox"
@@ -1097,10 +1155,11 @@ export function OnboardingWizardPage() {
                       setCloudConfirmPhrase("");
                     }
                   }}
-                  className="mt-1"
+                  className="mt-1 h-4 w-4 rounded border-[#d97706] accent-[#b45309]"
                 />
                 <span>
-                  Enable optional Cloud LLM Fallback (OFF by default — local Ollama remains default)
+                  Enable optional Cloud LLM Fallback (required for Google Gemini and
+                  configured cloud AI providers)
                 </span>
               </label>
               {cloudOptIn ? (
@@ -1113,8 +1172,9 @@ export function OnboardingWizardPage() {
                   disabled={!canEditOrg}
                 />
               ) : (
-                <p className="text-xs text-amber-800">
-                  Local-only inference stays enforced unless explicitly confirmed with the phrase above.
+                <p className="text-xs text-[#92400e]">
+                  Cloud AI opt-in is unchecked; opt in above and enter the confirmation phrase to
+                  permit workspace cloud model requests.
                 </p>
               )}
             </div>
@@ -1123,7 +1183,7 @@ export function OnboardingWizardPage() {
 
         {activeStep === "privacy" ? (
           <div className="space-y-4">
-            <h2 className="text-lg font-semibold text-slate-900">
+            <h2 className="text-lg font-bold text-[#1c1726]">
               Step 7 — Privacy, Data Retention &amp; Consent Copy
             </h2>
             {!canEditOrg ? (
@@ -1158,18 +1218,19 @@ export function OnboardingWizardPage() {
                 disabled={!canEditOrg || !audioRetentionEnabled}
               />
             </div>
-            <label className="flex items-center gap-2 text-sm text-slate-800">
+            <label className="flex items-center gap-2 text-sm text-[#1c1726]">
               <input
                 id="wiz-audio-retention"
                 type="checkbox"
                 checked={audioRetentionEnabled}
                 onChange={(e) => setAudioRetentionEnabled(e.target.checked)}
                 disabled={!canEditOrg}
+                className="h-4 w-4 rounded border-[#d4cab9] accent-[#6d28d9]"
               />
               Retain call audio recordings (disabled by default)
             </label>
             <div>
-              <label htmlFor="wiz-consent-copy" className="block text-sm font-medium text-slate-700 mb-1">
+              <label htmlFor="wiz-consent-copy" className="mb-1.5 block text-sm font-semibold text-[#221933]">
                 Caller Disclosure / Consent Notice
               </label>
               <textarea
@@ -1178,13 +1239,13 @@ export function OnboardingWizardPage() {
                 value={consentNotice}
                 onChange={(e) => setConsentNotice(e.target.value)}
                 disabled={!canEditOrg}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                className="w-full rounded-xl border border-[#d4cab9] bg-[#faf8f5] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:bg-[#fffdf9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9] disabled:bg-[#f3efe8]"
               />
             </div>
           </div>
         ) : null}
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#efe8dc] pt-4">
           <Button
             type="button"
             variant="secondary"
@@ -1195,6 +1256,7 @@ export function OnboardingWizardPage() {
           </Button>
           <Button
             type="button"
+            isLoading={stepMutation.isPending}
             disabled={stepMutation.isPending || !canEditOrg}
             onClick={handleSaveCurrentStep}
           >

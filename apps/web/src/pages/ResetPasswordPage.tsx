@@ -73,7 +73,7 @@ export function ResetPasswordPage() {
           </Alert>
           <Link
             to="/login"
-            className="inline-flex w-full items-center justify-center rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+            className="inline-flex w-full items-center justify-center rounded-xl bg-[#6d28d9] px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-[#5b21b6]"
           >
             Sign in with new password
           </Link>

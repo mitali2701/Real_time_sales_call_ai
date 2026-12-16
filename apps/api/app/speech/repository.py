@@ -8,12 +8,14 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any, Protocol
 
+from fastapi import Depends
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import set_tenant_context
 from app.core.models import Conversation, ConversationSegment, FileObject
 from app.core.tenancy import TenantScopedRepository
+from app.deps import get_db_session
 from app.knowledge.repository import FileObjectRecord
 from app.speech.transcriber import TranscribedSegment
 
@@ -294,3 +296,10 @@ class SqlSpeechRepository:
     async def commit(self) -> None:
         """Commit active transaction for HTTP request durability."""
         await self._session.commit()
+
+
+def get_speech_repository(
+    session: AsyncSession = Depends(get_db_session),
+) -> SpeechRepository:
+    """Provide SQL-backed SpeechRepository scoped to active DB session."""
+    return SqlSpeechRepository(session)

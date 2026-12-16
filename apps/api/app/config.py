@@ -27,24 +27,24 @@ class Settings(BaseSettings):
     api_v1_prefix: str = "/api/v1"
     app_base_url: str = "http://localhost:5173"
     allowed_origins: str = "http://127.0.0.1:5173,http://localhost:5173"
-    database_url: str = ""
-    database_url_migrations: str = ""
+    database_url: SecretStr = SecretStr("")
+    database_url_migrations: SecretStr = SecretStr("")
     db_echo: bool = False
-    secret_key: str = ""
+    secret_key: SecretStr = SecretStr("")
     session_idle_minutes: int = 60
     session_absolute_hours: int = 12
     session_cookie_secure: bool | None = None
     email_transport: str = "console"
     email_console_outbox_path: str = ""
     email_api_url: str = ""
-    email_api_key: str = ""
+    email_api_key: SecretStr = SecretStr("")
     email_from: str = "noreply@convora.example"
     email_verification_ttl_hours: int = 24
     email_reset_ttl_minutes: int = 15
     invitation_ttl_hours: int = 168
-    data_encryption_key: str = ""
+    data_encryption_key: SecretStr = SecretStr("")
     data_encryption_key_id: str = "dek-v1"
-    data_encryption_previous_keys: str = ""
+    data_encryption_previous_keys: SecretStr = SecretStr("")
     mfa_issuer: str = "CONVORA AI"
     mfa_step_up_ttl_seconds: int = 300
     rate_limit_mfa_limit: int = 5
@@ -63,10 +63,27 @@ class Settings(BaseSettings):
     rate_limit_reset_request_window_seconds: int = 900
     rate_limit_reset_confirm_limit: int = 5
     rate_limit_reset_confirm_window_seconds: int = 900
+    rate_limit_verify_resend_limit: int = 3
+    rate_limit_verify_resend_window_seconds: int = 900
     rate_limit_upload_limit: int = 20
     rate_limit_upload_window_seconds: int = 60
     rate_limit_ai_limit: int = 30
     rate_limit_ai_window_seconds: int = 60
+    github_oauth_enabled: bool = False
+    github_oauth_client_id: str = ""
+    github_oauth_client_secret: SecretStr = SecretStr("")
+    github_oauth_authorize_url: str = Field(
+        default="https://github.com/login/oauth/authorize"
+    )
+    github_oauth_token_url: str = Field(
+        default="https://github.com/login/oauth/access_token"
+    )
+    github_oauth_api_base_url: str = Field(default="https://api.github.com")
+    max_orgs_per_user: int = 3
+    rate_limit_oauth_limit: int = 20
+    rate_limit_oauth_window_seconds: int = 300
+    rate_limit_org_create_limit: int = 5
+    rate_limit_org_create_window_seconds: int = 3600
     argon2_time_cost: int = 2
     argon2_memory_cost: int = 19456
     argon2_parallelism: int = 1
@@ -83,11 +100,26 @@ class Settings(BaseSettings):
     audio_temp_ttl_seconds: int = 3600
     whisper_model_size: str = "small"
     whisper_fallback_model_size: str = "tiny"
+    whisper_device: str = "cpu"
+    whisper_compute_type: str = "int8"
     stt_backend: str = "auto"
+    stt_api_url: str = ""
+    stt_api_key: SecretStr | None = None
+    stt_api_model: str = "whisper-large-v3-turbo"
+    stt_timeout_seconds: float = 60.0
     speech_process_inline: bool = True
     ffmpeg_timeout_seconds: float = 30.0
     ollama_base_url: str = "http://127.0.0.1:11434"
     ollama_allowed_private_hosts: str = "ollama,ollama-local"
+    ollama_enabled: bool = True
+    ollama_model: str = ""
+    llm_provider: str = "ollama"
+    llm_api_base_url: str = ""
+    llm_api_key: SecretStr | None = None
+    gemini_api_base_url: str = "https://generativelanguage.googleapis.com"
+    gemini_api_key: SecretStr | None = None
+    gemini_primary_model: str = "gemini-3.8-flash"
+    gemini_secondary_model: str = "gemini-3.5-flash-lite"
     llm_primary_model: str = "qwen3:8b"
     llm_secondary_model: str = "gemma4:e4b"
     llm_fallback_model: str = "phi3:mini"
@@ -159,9 +191,24 @@ class Settings(BaseSettings):
         return "__Host-convora_sid" if self.effective_cookie_secure else "convora_sid"
 
     @property
+    def oauth_cookie_name(self) -> str:
+        """Return __Host-prefixed OAuth transient state cookie name when Secure is active."""
+        return "__Host-convora_gh_oauth" if self.effective_cookie_secure else "convora_gh_oauth"
+
+    @property
+    def github_oauth_configured(self) -> bool:
+        """Return True only when GitHub OAuth is explicitly enabled with client credentials."""
+        return bool(
+            self.github_oauth_enabled
+            and self.github_oauth_client_id.strip()
+            and self.github_oauth_client_secret.get_secret_value().strip()
+        )
+
+    @property
     def validated_secret_key(self) -> str:
         """Return signing secret, rejecting missing or placeholder keys outside local/test."""
-        cleaned = self.secret_key.strip()
+        raw = self.secret_key.get_secret_value()
+        cleaned = raw.strip()
         lowered = cleaned.lower()
         is_placeholder = (
             len(cleaned) < 32
@@ -174,14 +221,14 @@ class Settings(BaseSettings):
             )
         if not cleaned:
             ephemeral = secrets.token_hex(32)
-            self.secret_key = ephemeral
+            self.secret_key = SecretStr(ephemeral)
             return ephemeral
-        return self.secret_key
+        return raw
 
     @property
     def validated_data_encryption_key(self) -> str:
         """Return envelope encryption key, rejecting missing/short keys outside local/test."""
-        cleaned = self.data_encryption_key.strip()
+        cleaned = self.data_encryption_key.get_secret_value().strip()
         if not self.is_local_or_test and len(cleaned) < 32:
             raise ValueError("DATA_ENCRYPTION_KEY (>= 32 chars) is required outside local/test.")
         return cleaned or self.validated_secret_key
@@ -190,7 +237,7 @@ class Settings(BaseSettings):
     def parsed_previous_data_encryption_keys(self) -> tuple[str, ...]:
         """Return validated retired DEK materials accepted during key rotation windows."""
         keys: list[str] = []
-        for entry in self.data_encryption_previous_keys.split(","):
+        for entry in self.data_encryption_previous_keys.get_secret_value().split(","):
             cleaned = entry.strip()
             if not cleaned:
                 continue
@@ -202,9 +249,11 @@ class Settings(BaseSettings):
         return tuple(keys)
 
     def model_post_init(self, __context: Any) -> None:
-        """Populate an ephemeral signing secret for unconfigured local/test runs."""
-        if self.is_local_or_test and not self.secret_key.strip():
-            self.secret_key = secrets.token_hex(32)
+        """Enforce safe environment defaults and forbid SQL echo logging outside local/test."""
+        if not self.is_local_or_test and self.db_echo:
+            raise ValueError("DB_ECHO cannot be enabled outside local/test environments.")
+        if self.is_local_or_test and not self.secret_key.get_secret_value().strip():
+            self.secret_key = SecretStr(secrets.token_hex(32))
 
 
 @lru_cache

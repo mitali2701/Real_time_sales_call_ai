@@ -30,7 +30,10 @@ jobs:
       EMAIL_TRANSPORT: console
       EMAIL_CONSOLE_OUTBOX_PATH: /tmp/convora-outbox/outbox.jsonl
       CONVORA_OUTBOX_HOST_DIR: /tmp/convora-e2e-outbox
-      LLM_CONNECT_TIMEOUT_SECONDS: "0.2"
+      OLLAMA_BASE_URL: http://ollama:11434
+      OLLAMA_ALLOWED_PRIVATE_HOSTS: ollama,ollama-local
+      OLLAMA_ENABLED: "true"
+      LLM_CONNECT_TIMEOUT_SECONDS: "1.0"
 
     steps:
       - name: Checkout repository
@@ -46,6 +49,12 @@ jobs:
           touch /tmp/convora-e2e-outbox/outbox.jsonl
           chmod 0666 /tmp/convora-e2e-outbox/outbox.jsonl
           docker compose -f infra/docker-compose.yml up -d db
+          COMPOSE_NET=$(docker inspect --format '{{range $k,$v := .NetworkSettings.Networks}}{{$k}}{{end}}' "$(docker compose -f infra/docker-compose.yml ps -q db)")
+          docker run -d --rm --name ci-mock-ollama \
+            --network "$COMPOSE_NET" \
+            --network-alias ollama \
+            -v "$PWD/infra/scripts/ci_mock_ollama.py:/ci_mock_ollama.py:ro" \
+            python:3.12-slim python /ci_mock_ollama.py
           docker compose -f infra/docker-compose.yml build api
 
       - name: Run Alembic migrations and configure convora_app RLS role
@@ -99,7 +108,7 @@ jobs:
 
       - name: Upload Playwright failure artifacts
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-e2e-results
           path: apps/web/test-results/

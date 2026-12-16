@@ -322,3 +322,175 @@ def test_b15_extra_fields_and_idle_timeout_revocation(auth_harness: AuthTestHarn
         last_seen_at=datetime.now(UTC) - timedelta(minutes=65),
     )
     assert auth_harness.client.get("/api/v1/me").status_code == 401
+
+
+def test_resend_verification_flow_non_enumerating_cooldown_and_audit(
+    auth_harness: AuthTestHarness,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Resend verification is non-enumerating, rotates prior tokens, rate-limits, and audits."""
+    caplog.set_level(logging.DEBUG)
+    passphrase = f"resend-pass-{secrets.token_hex(8)}"
+    auth_harness.client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "pending@acme.example",
+            "password": passphrase,
+            "organization_name": "Pending Org",
+        },
+    )
+    first_token = _extract_verification_token(auth_harness.email_sink.outbox[0].verification_url)
+
+    # Unknown and unverified accounts receive identical 202 payload
+    r_unknown = auth_harness.client.post(
+        "/api/v1/auth/verify/resend",
+        json={"email": "doesnotexist@acme.example"},
+    )
+    r_resend = auth_harness.client.post(
+        "/api/v1/auth/verify/resend",
+        json={"email": "PENDING@ACME.EXAMPLE"},
+    )
+    assert r_unknown.status_code == 202
+    assert r_resend.status_code == 202
+    assert r_unknown.json() == r_resend.json()
+    assert len(auth_harness.email_sink.outbox) == 2
+
+    second_token = _extract_verification_token(auth_harness.email_sink.outbox[1].verification_url)
+    assert second_token != first_token
+
+    # Prior verification token was invalidated upon resend; new token verifies account
+    bad_first = auth_harness.client.get("/api/v1/auth/verify", params={"token": first_token})
+    ok_second = auth_harness.client.get("/api/v1/auth/verify", params={"token": second_token})
+    assert bad_first.status_code == 400
+    assert ok_second.status_code == 204
+
+    # Already-verified account returns identical 202 and sends zero emails
+    r_verified = auth_harness.client.post(
+        "/api/v1/auth/verify/resend",
+        json={"email": "pending@acme.example"},
+    )
+    assert r_verified.status_code == 202
+    assert r_verified.json() == r_unknown.json()
+    assert len(auth_harness.email_sink.outbox) == 2
+
+    # 3rd resend attempt hits rate limit -> 429 and emits auth.rate_limited audit event
+    r_429 = auth_harness.client.post(
+        "/api/v1/auth/verify/resend",
+        json={"email": "pending@acme.example"},
+    )
+    assert r_429.status_code == 429
+    assert any(
+        a.action == "auth.rate_limited" and a.target_id == "auth_verify_resend"
+        for a in auth_harness.repo.audit_logs
+    )
+
+    # GET /api/v1/auth/verify rate limit also emits auth.rate_limited audit event
+    for _ in range(30):
+        auth_harness.client.get("/api/v1/auth/verify", params={"token": "bad-token"})
+    v_429 = auth_harness.client.get("/api/v1/auth/verify", params={"token": "bad-token"})
+    assert v_429.status_code == 429
+    assert any(
+        a.action == "auth.rate_limited" and a.target_id == "auth_verify"
+        for a in auth_harness.repo.audit_logs
+    )
+
+    logs = _server_log_text(caplog)
+    assert first_token not in logs
+    assert second_token not in logs
+    assert passphrase not in logs
+
+
+def test_resend_verification_delivery_outage_returns_503(
+    auth_harness: AuthTestHarness,
+) -> None:
+    """Resend fails closed with HTTP 503 when upstream email delivery fails."""
+    from app.auth.email import EmailDeliveryError
+
+    passphrase = f"outage-pass-{secrets.token_hex(8)}"
+    assert (
+        auth_harness.client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": "outage@acme.example",
+                "password": passphrase,
+                "organization_name": "Outage Org",
+            },
+        ).status_code
+        == 202
+    )
+
+    async def _fail_send(**_kwargs: object) -> None:
+        raise EmailDeliveryError("upstream 503")
+
+    orig_send = auth_harness.email_sink.send_verification_email
+    auth_harness.email_sink.send_verification_email = _fail_send  # type: ignore[method-assign]
+    try:
+        r_503 = auth_harness.client.post(
+            "/api/v1/auth/verify/resend",
+            json={"email": "outage@acme.example"},
+        )
+        assert r_503.status_code == 503
+    finally:
+        auth_harness.email_sink.send_verification_email = orig_send  # type: ignore[method-assign]
+
+
+def test_register_and_auth_emails_fail_closed_on_sandbox_restriction(
+    auth_harness: AuthTestHarness,
+) -> None:
+    """Sandbox 403 restriction returns honest 503 email-sandbox-restricted with no false commit."""
+    from app.auth.email import EmailSandboxRestrictedError
+
+    async def _sandbox_fail_verify(**_kwargs: object) -> None:
+        raise EmailSandboxRestrictedError("HTTPS email API returned status 403 (validation_error).")
+
+    orig_verify = auth_harness.email_sink.send_verification_email
+    auth_harness.email_sink.send_verification_email = _sandbox_fail_verify  # type: ignore[method-assign]
+    try:
+        r_reg = auth_harness.client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": "external@company.example",
+                "password": f"sandbox-pass-{secrets.token_hex(8)}",
+                "organization_name": "External Co",
+            },
+        )
+        assert r_reg.status_code == 503
+        reg_body = r_reg.json()
+        assert "email-sandbox-restricted" in reg_body["type"]
+        assert "403" not in reg_body["detail"]
+        assert "sandbox" in reg_body["detail"].lower()
+        assert "demo" in reg_body["detail"].lower()
+        assert auth_harness.repo.commits == 0
+    finally:
+        auth_harness.email_sink.send_verification_email = orig_verify  # type: ignore[method-assign]
+
+    # Verified account hitting password reset sandbox restriction also gets honest 503
+    passphrase = f"reset-sandbox-{secrets.token_hex(8)}"
+    ok_reg = auth_harness.client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "verified-owner@acme.example",
+            "password": passphrase,
+            "organization_name": "Sandbox Org",
+        },
+    )
+    assert ok_reg.status_code == 202
+    v_tok = _extract_verification_token(auth_harness.email_sink.outbox[-1].verification_url)
+    verify_res = auth_harness.client.get("/api/v1/auth/verify", params={"token": v_tok})
+    assert verify_res.status_code == 204
+
+    async def _sandbox_fail_reset(**_kwargs: object) -> None:
+        raise EmailSandboxRestrictedError("HTTPS email API returned status 403 (validation_error).")
+
+    orig_reset = auth_harness.email_sink.send_password_reset_email
+    auth_harness.email_sink.send_password_reset_email = _sandbox_fail_reset  # type: ignore[method-assign]
+    try:
+        r_reset = auth_harness.client.post(
+            "/api/v1/auth/password-reset/request",
+            json={"email": "verified-owner@acme.example"},
+        )
+        assert r_reset.status_code == 503
+        assert "email-sandbox-restricted" in r_reset.json()["type"]
+        assert "403" not in r_reset.json()["detail"]
+    finally:
+        auth_harness.email_sink.send_password_reset_email = orig_reset  # type: ignore[method-assign]

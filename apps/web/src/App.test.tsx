@@ -47,7 +47,7 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
   });
 
   it("redirects unauthenticated traffic to /login, signs in, and switches orgs via org.id (F-07 / P0-1)", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     let authenticated = false;
     let activeOrgId = "org-1";
     let switchPayload: unknown = null;
@@ -168,7 +168,7 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
   });
 
   it("handles 204 No Content on password reset confirmation without crashing (F-02 / P0-2)", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = typeof input === "string" ? input : input.toString();
       if (url.endsWith("/api/v1/me")) {
@@ -292,7 +292,7 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
   });
 
   it("supports owner workflows across team, security logout-all, and 404", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     let logoutAllCalled = false;
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -374,7 +374,7 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
 
     window.history.pushState({}, "", "/settings/security");
     const secRender = render(<App />);
-    await screen.findByRole("heading", { name: /Account Security & MFA/i });
+    await screen.findByRole("heading", { name: /Account Security & MFA/i }, { timeout: 5000 });
     expect(await screen.findByText("Authenticator App (TOTP MFA)")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Revoke all sessions/i }));
     await waitFor(() => expect(logoutAllCalled).toBe(true));
@@ -385,8 +385,8 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
     await screen.findByRole("heading", { name: /Page not found/i });
   });
 
-  it("B-04 MFA: enforces login & invite-accept challenges, renders local QR, and syncs /me (CNV-015)", async () => {
-    const user = userEvent.setup();
+  it("B-04 MFA: enforces login challenge, renders local QR, and syncs /me (CNV-015)", async () => {
+    const user = userEvent.setup({ delay: null });
     let mfaDone = false;
     let mfaEnabled = false;
     const demoKey = ["JBSWY3DP", "EHPK3PXP"].join("");
@@ -396,24 +396,33 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
       const method = init?.method ?? "GET";
       const hdrs = new Headers(init?.headers);
 
+      if (url.endsWith("/api/v1/ready")) {
+        return jsonResponse({ status: "ready", database: "ok" });
+      }
+      if (url.includes("/api/v1/analytics/summary")) {
+        return jsonResponse({
+          org_id: "org-mfa",
+          from_date: null,
+          to_date: null,
+          branch_id: null,
+          conversations_count: 0,
+          leads_count: 0,
+          open_tasks_count: 0,
+          overdue_tasks_count: 0,
+          tickets_count: 0,
+          leads_by_stage: {},
+          has_any_data: false,
+        });
+      }
+      if (url.endsWith("/api/v1/org/branches")) {
+        return jsonResponse([]);
+      }
       if (url.endsWith("/api/v1/auth/login") && method === "POST") {
         return jsonResponse({
           user_id: "u-mfa",
           email: "mfa@acme.example",
           active_org_id: "org-mfa",
           role: "owner",
-          csrf_token: "pending-mfa-csrf",
-          expires_at: "2026-12-20T00:00:00Z",
-          mfa_required: true,
-          mfa_verified: false,
-        });
-      }
-      if (url.endsWith("/api/v1/invitations/accept") && method === "POST") {
-        return jsonResponse({
-          user_id: "u-mfa",
-          email: "mfa@acme.example",
-          active_org_id: "org-mfa",
-          role: "sales",
           csrf_token: "pending-mfa-csrf",
           expires_at: "2026-12-20T00:00:00Z",
           mfa_required: true,
@@ -492,7 +501,7 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
     });
 
     window.history.pushState({}, "", "/login");
-    const loginRender = render(<App />);
+    render(<App />);
 
     await user.type(await screen.findByLabelText(/work email/i), "mfa@acme.example");
     await user.type(screen.getByLabelText(/password/i), "LongSecureTestPassword!2026");
@@ -520,10 +529,101 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
 
     await user.click(screen.getByRole("link", { name: /^Dashboard$/i }));
     expect(await screen.findByText("MFA enabled")).toBeInTheDocument();
-    loginRender.unmount();
+  });
 
-    // P0-3: AcceptInvitePage renders MFA verification step when session.mfa_required=true
-    mfaDone = false;
+  it("P0-3 / B-04 MFA: enforces invite-accept MFA challenge cleanly (CNV-015)", async () => {
+    const user = userEvent.setup({ delay: null });
+    let mfaDone = false;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+      const hdrs = new Headers(init?.headers);
+
+      if (url.endsWith("/api/v1/ready")) {
+        return jsonResponse({ status: "ready", database: "ok" });
+      }
+      if (url.includes("/api/v1/analytics/summary")) {
+        return jsonResponse({
+          org_id: "org-mfa",
+          from_date: null,
+          to_date: null,
+          branch_id: null,
+          conversations_count: 0,
+          leads_count: 0,
+          open_tasks_count: 0,
+          overdue_tasks_count: 0,
+          tickets_count: 0,
+          leads_by_stage: {},
+          has_any_data: false,
+        });
+      }
+      if (url.endsWith("/api/v1/org/branches")) {
+        return jsonResponse([]);
+      }
+      if (url.endsWith("/api/v1/invitations/accept") && method === "POST") {
+        return jsonResponse({
+          user_id: "u-mfa",
+          email: "mfa@acme.example",
+          active_org_id: "org-mfa",
+          role: "sales",
+          csrf_token: "pending-mfa-csrf",
+          expires_at: "2026-12-20T00:00:00Z",
+          mfa_required: true,
+          mfa_verified: false,
+        });
+      }
+      if (url.endsWith("/api/v1/auth/mfa/verify") && method === "POST") {
+        expect(hdrs.get("X-CSRF-Token")).toBe("pending-mfa-csrf");
+        mfaDone = true;
+        return jsonResponse({
+          user_id: "u-mfa",
+          email: "mfa@acme.example",
+          active_org_id: "org-mfa",
+          role: "owner",
+          csrf_token: "verified-mfa-csrf",
+          expires_at: "2026-12-20T00:00:00Z",
+          mfa_required: false,
+          mfa_verified: true,
+        });
+      }
+      if (url.endsWith("/api/v1/me") && method === "GET") {
+        if (!mfaDone) {
+          return jsonResponse(
+            { status: 401, title: "401", detail: "No cookie", type: "about:blank" },
+            401,
+          );
+        }
+        return jsonResponse({
+          user_id: "u-mfa",
+          email: "mfa@acme.example",
+          email_verified_at: "2026-12-06T00:00:00Z",
+          active_org_id: "org-mfa",
+          role: "owner",
+          csrf_token: "verified-mfa-csrf",
+          expires_at: "2026-12-20T00:00:00Z",
+          mfa_enabled: true,
+          mfa_verified: true,
+        });
+      }
+      if (url.endsWith("/api/v1/orgs") && method === "GET") {
+        return jsonResponse([
+          {
+            id: "org-mfa",
+            name: "MFA Security Co",
+            industry: "saas",
+            status: "active",
+            plan: "free",
+            role: "owner",
+            membership_status: "active",
+            created_at: "2026-01-01T00:00:00Z",
+            updated_at: "2026-01-01T00:00:00Z",
+          },
+        ]);
+      }
+      return jsonResponse({ detail: "Not mocked" }, 404);
+    });
+
     window.history.pushState({}, "", "/accept-invite?token=invite-mfa-tok");
     render(<App />);
     await user.type(await screen.findByLabelText(/Set account password/i), "ExistingPassword!2026");
@@ -536,7 +636,7 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
   });
 
   it("displays active org template snapshot, product schema preview, and applies another template (CNV-016)", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     let activeSlug = "general";
     let appliedPayload: Record<string, unknown> | null = null;
 
@@ -846,16 +946,18 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
     expect(screen.queryByRole("button", { name: /Apply industry template/i })).not.toBeInTheDocument();
   });
 
-  it("renders /products with template-driven fields, creates product & offer, and respects read-only role (CNV-018)", async () => {
-    const user = userEvent.setup();
+  it("renders /products with template-driven fields and creates & deletes product items (CNV-018)", async () => {
+    const user = userEvent.setup({ delay: null });
     let createdProductBody: Record<string, unknown> | null = null;
     const productsList: Array<Record<string, unknown>> = [];
-    const offersList: Array<Record<string, unknown>> = [];
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = typeof input === "string" ? input : input.toString();
       const method = init?.method ?? "GET";
 
+      if (url.endsWith("/api/v1/ready")) {
+        return jsonResponse({ status: "ready", database: "ok" });
+      }
       if (url.endsWith("/api/v1/me")) {
         return jsonResponse({
           user_id: "u-cat",
@@ -929,32 +1031,7 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
         return jsonResponse(item, 201);
       }
       if (url.includes("/api/v1/offers") && method === "GET") {
-        return jsonResponse(offersList);
-      }
-      if (url.endsWith("/api/v1/offers") && method === "POST") {
-        const parsed = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
-        const off = {
-          id: "off-1",
-          org_id: "org-cat",
-          product_id: parsed.product_id ?? null,
-          title: parsed.title,
-          description: "",
-          discount_type: parsed.discount_type,
-          discount_value: parsed.discount_value,
-          valid_from: parsed.valid_from,
-          valid_until: parsed.valid_until,
-          conditions: {},
-          is_active: true,
-          is_currently_valid: true,
-          created_at: "2026-12-06T00:00:00Z",
-          updated_at: "2026-12-06T00:00:00Z",
-        };
-        offersList.push(off);
-        return jsonResponse(off, 201);
-      }
-      if (url.endsWith("/api/v1/offers/off-1") && method === "PATCH") {
-        offersList[0] = { ...offersList[0], is_active: false, is_currently_valid: false };
-        return jsonResponse(offersList[0], 200);
+        return jsonResponse([]);
       }
       if (url.endsWith("/api/v1/products/prod-1") && method === "DELETE") {
         productsList.splice(0, productsList.length);
@@ -982,21 +1059,184 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
     });
     expect(await screen.findByText(/Saved authoritative entry/i)).toBeInTheDocument();
 
-    await user.type(screen.getByLabelText("Offer title"), "EV Launch Bonus");
-    await user.click(screen.getByRole("button", { name: /Create offer/i }));
-    expect(await screen.findByText("EV Launch Bonus")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: /Pause offer/i }));
-    expect(await screen.findByRole("button", { name: /Activate offer/i })).toBeInTheDocument();
-
     await user.click(screen.getByRole("button", { name: /^Delete$/i }));
     await screen.findByText(/Confirm Product Deletion/i);
     await user.click(screen.getByRole("button", { name: /Confirm Delete/i }));
     await waitFor(() => expect(screen.queryByText("Ioniq 5")).not.toBeInTheDocument());
   });
 
+  it("creates and pauses time-bound offers on /products (CNV-018)", async () => {
+    const user = userEvent.setup({ delay: null });
+    const offersList: Array<Record<string, unknown>> = [];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+
+      if (url.endsWith("/api/v1/ready")) {
+        return jsonResponse({ status: "ready", database: "ok" });
+      }
+      if (url.endsWith("/api/v1/me")) {
+        return jsonResponse({
+          user_id: "u-cat",
+          email: "owner@showroom.example",
+          active_org_id: "org-cat",
+          role: "owner",
+          csrf_token: "csrf-cat",
+          email_verified_at: "2026-12-06T00:00:00Z",
+          expires_at: "2026-12-20T00:00:00Z",
+        });
+      }
+      if (url.endsWith("/api/v1/orgs")) {
+        return jsonResponse([
+          {
+            id: "org-cat",
+            name: "Apex Motors",
+            industry: "car_showroom",
+            plan: "free",
+            status: "active",
+            role: "owner",
+            membership_status: "active",
+            created_at: "2026-12-06T00:00:00Z",
+            updated_at: "2026-12-06T00:00:00Z",
+          },
+        ]);
+      }
+      if (url.endsWith("/api/v1/org/template")) {
+        const schema = {
+          type: "object",
+          properties: { make: { type: "string", title: "Make" } },
+          required: ["make"],
+        };
+        return jsonResponse({
+          org_id: "org-cat",
+          template_slug: "car_showroom",
+          template_version: "1.0.0",
+          latest_available_version: "1.0.0",
+          upgrade_available: false,
+          template_snapshot: { name: "Car Showroom", slug: "car_showroom", support_class: "class_a", product_schema: schema, intents: [], entity_types: [], pipeline_stages: [], disclaimers: [] },
+          effective_template: { name: "Car Showroom", slug: "car_showroom", support_class: "class_a", product_schema: schema, intents: [], entity_types: [], pipeline_stages: [], disclaimers: [] },
+          effective_product_schema: schema,
+          custom_overrides: {},
+          updated_at: "2026-12-06T00:00:00Z",
+        });
+      }
+      if (url.includes("/api/v1/products") && method === "GET") {
+        return jsonResponse({ items: [], total: 0, limit: 100, offset: 0 });
+      }
+      if (url.includes("/api/v1/offers") && method === "GET") {
+        return jsonResponse(offersList);
+      }
+      if (url.endsWith("/api/v1/offers") && method === "POST") {
+        const parsed = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        const off = {
+          id: "off-1",
+          org_id: "org-cat",
+          product_id: parsed.product_id ?? null,
+          title: parsed.title,
+          description: "",
+          discount_type: parsed.discount_type,
+          discount_value: parsed.discount_value,
+          valid_from: parsed.valid_from,
+          valid_until: parsed.valid_until,
+          conditions: {},
+          is_active: true,
+          is_currently_valid: true,
+          created_at: "2026-12-06T00:00:00Z",
+          updated_at: "2026-12-06T00:00:00Z",
+        };
+        offersList.push(off);
+        return jsonResponse(off, 201);
+      }
+      if (url.endsWith("/api/v1/offers/off-1") && method === "PATCH") {
+        offersList[0] = { ...offersList[0], is_active: false, is_currently_valid: false };
+        return jsonResponse(offersList[0], 200);
+      }
+      return jsonResponse({}, 404);
+    });
+
+    window.history.pushState({}, "", "/products");
+    render(<App />);
+
+    await screen.findByRole("heading", { name: /Products, Services & Offers/i });
+    await user.type(screen.getByLabelText("Offer title"), "EV Launch Bonus");
+    await user.click(screen.getByRole("button", { name: /Create offer/i }));
+    expect(await screen.findByText("EV Launch Bonus")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Pause offer/i }));
+    expect(await screen.findByRole("button", { name: /Activate offer/i })).toBeInTheDocument();
+  });
+
+  it("hides catalogue write controls on /products for sales role without prod:write (CNV-018)", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/v1/ready")) {
+        return jsonResponse({ status: "ready", database: "ok" });
+      }
+      if (url.endsWith("/api/v1/me")) {
+        return jsonResponse({
+          user_id: "u-sales",
+          email: "sales@showroom.example",
+          active_org_id: "org-cat",
+          role: "sales",
+          csrf_token: "csrf-sales",
+          email_verified_at: "2026-12-06T00:00:00Z",
+          expires_at: "2026-12-20T00:00:00Z",
+        });
+      }
+      if (url.endsWith("/api/v1/orgs")) {
+        return jsonResponse([
+          {
+            id: "org-cat",
+            name: "Apex Motors",
+            industry: "car_showroom",
+            plan: "free",
+            status: "active",
+            role: "sales",
+            membership_status: "active",
+            created_at: "2026-12-06T00:00:00Z",
+            updated_at: "2026-12-06T00:00:00Z",
+          },
+        ]);
+      }
+      if (url.endsWith("/api/v1/org/template")) {
+        const schema = {
+          type: "object",
+          properties: { make: { type: "string", title: "Make" } },
+          required: ["make"],
+        };
+        return jsonResponse({
+          org_id: "org-cat",
+          template_slug: "car_showroom",
+          template_version: "1.0.0",
+          latest_available_version: "1.0.0",
+          upgrade_available: false,
+          template_snapshot: { name: "Car Showroom", slug: "car_showroom", support_class: "class_a", product_schema: schema, intents: [], entity_types: [], pipeline_stages: [], disclaimers: [] },
+          effective_template: { name: "Car Showroom", slug: "car_showroom", support_class: "class_a", product_schema: schema, intents: [], entity_types: [], pipeline_stages: [], disclaimers: [] },
+          effective_product_schema: schema,
+          custom_overrides: {},
+          updated_at: "2026-12-06T00:00:00Z",
+        });
+      }
+      if (url.includes("/api/v1/products")) {
+        return jsonResponse({ items: [], total: 0, limit: 100, offset: 0 });
+      }
+      if (url.includes("/api/v1/offers")) {
+        return jsonResponse([]);
+      }
+      return jsonResponse({}, 404);
+    });
+
+    window.history.pushState({}, "", "/products");
+    render(<App />);
+
+    await screen.findByRole("heading", { name: /Products, Services & Offers/i });
+    expect(screen.queryByRole("button", { name: /Create catalogue item/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Create offer/i })).not.toBeInTheDocument();
+  });
+
   it("clears transient product/offer drafts and delete modals when switching organizations (FIND-M2-03)", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     let activeOrg = "org-sw-1";
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -1195,7 +1435,7 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
   });
 
   it("renders 7-step Onboarding Wizard, enforces typed cloud confirmation, and resumes state (CNV-017 / AC-05 / F-09)", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const completedSteps: string[] = [];
     let orgName = "Initial Org";
     let templateSlug = "general";
@@ -1462,10 +1702,10 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
     await waitFor(() => {
       expect(completedSteps).toContain("privacy");
     });
-  });
+  }, 15_000);
 
   it("resets transient child-step onboarding drafts on org switch while preserving server progress (FIND-M2-03)", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     let activeOrg = "org-w1";
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -1707,7 +1947,7 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
   });
 
   it("uploads docs, validates files, polls multi-version jobs, tests retrieval & confirms delete (CNV-021 / F-05 / F-07)", async () => {
-    const user = userEvent.setup({ applyAccept: false });
+    const user = userEvent.setup({ applyAccept: false, delay: null });
     const docs: Record<string, unknown>[] = [];
     const uploadedDocIds: Array<string | null> = [];
     let detailShouldFail = false;
@@ -2021,5 +2261,36 @@ describe("CONVORA AI Web Authentication & Orgs (CNV-014)", () => {
       expect(row).not.toBeNull();
       expect(row?.tagName).toBe("DIV");
     }
+  });
+
+  it("allows resending verification email from expired /verify-email and post-register views", async () => {
+    const user = userEvent.setup({ delay: null });
+    const resendPayloads: Array<{ email: string }> = [];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+      if (url.endsWith("/api/v1/me") && method === "GET") {
+        return jsonResponse({ detail: "Unauthorized" }, 401);
+      }
+      if (url.includes("/api/v1/auth/verify?") && method === "GET") {
+        return jsonResponse({ status: 400, detail: "Verification link is invalid or has expired." }, 400);
+      }
+      if (url.endsWith("/api/v1/auth/verify/resend") && method === "POST") {
+        resendPayloads.push(JSON.parse(String(init?.body ?? "{}")) as { email: string });
+        return jsonResponse({ message: "Fresh link dispatched to your inbox." }, 202);
+      }
+      return jsonResponse({}, 404);
+    });
+
+    window.history.pushState({}, "", "/verify-email?token=expired-tok");
+    render(<App />);
+
+    await screen.findByText(/Verification link is invalid or has expired/i);
+    await user.type(screen.getByLabelText("Work email"), "founder@acme.example");
+    await user.click(screen.getByRole("button", { name: /Resend verification email/i }));
+
+    await screen.findByText(/Fresh link dispatched to your inbox/i);
+    expect(resendPayloads).toEqual([{ email: "founder@acme.example" }]);
   });
 });

@@ -14,9 +14,11 @@ from app.auth.schemas import (
     LoginIn,
     MeOut,
     MessageOut,
+    PasswordChangeIn,
     PasswordResetConfirmIn,
     PasswordResetRequestIn,
     RegisterIn,
+    ResendVerificationIn,
     SessionOut,
 )
 from app.auth.security import (
@@ -230,6 +232,50 @@ async def register(
     return MessageOut(message=message)
 
 
+@auth_router.post(
+    "/verify/resend",
+    status_code=202,
+    response_model=MessageOut,
+    responses={
+        422: {"description": "Validation failed"},
+        429: {"description": "Rate limit exceeded"},
+        503: {"description": "Email delivery unavailable"},
+    },
+)
+async def resend_verification(
+    payload: ResendVerificationIn,
+    request: Request,
+    response: Response,
+    repo: AuthRepository = Depends(get_auth_repository),
+    service: AuthService = Depends(get_auth_service),
+    limiter: RateLimitService = Depends(get_rate_limit_service),
+    settings: Settings = Depends(get_app_settings),
+) -> MessageOut:
+    """Issue a replacement verification link for unverified accounts with cooldown & rate limits."""
+    normalized_email = normalize_email(payload.email)
+    client_ip = _resolved_ip(request, settings)
+    decision = await _enforce_or_audit(
+        checks=[
+            ("auth_verify_resend_ip", "ip", client_ip),
+            ("auth_verify_resend_account", "account", normalized_email),
+        ],
+        policy_group="auth_verify_resend",
+        request=request,
+        settings=settings,
+        limiter=limiter,
+        repo=repo,
+        client_ip=client_ip,
+    )
+    message = await service.resend_verification_email(
+        repo=repo,
+        email=normalized_email,
+        request_id=get_request_id(request),
+        client_ip=client_ip,
+    )
+    apply_rate_limit_headers(response, decision)
+    return MessageOut(message=message)
+
+
 @auth_router.get("/verify", status_code=204)
 async def verify_email(
     request: Request,
@@ -242,7 +288,15 @@ async def verify_email(
 ) -> Response:
     """Consume single-use email verification token and verify account."""
     client_ip = _resolved_ip(request, settings)
-    decision = await limiter.enforce([("auth_verify", "ip", client_ip)])
+    decision = await _enforce_or_audit(
+        checks=[("auth_verify", "ip", client_ip)],
+        policy_group="auth_verify",
+        request=request,
+        settings=settings,
+        limiter=limiter,
+        repo=repo,
+        client_ip=client_ip,
+    )
     await service.verify_email(
         repo=repo,
         token=token,
@@ -508,4 +562,43 @@ async def read_me(
         expires_at=auth.session.expires_at,
         mfa_enabled=mfa_enabled,
         mfa_verified=auth.session.mfa_verified_at is not None,
+    )
+
+
+@me_router.post(
+    "/me/password",
+    response_model=MessageOut,
+    responses={
+        400: {"description": "Current password incorrect"},
+        401: {"description": "Authentication required"},
+        403: {"description": "CSRF validation failed"},
+        422: {"description": "Password policy validation failed"},
+    },
+)
+async def change_my_password(
+    payload: PasswordChangeIn,
+    request: Request,
+    response: Response,
+    auth: AuthenticatedSession = Depends(get_current_session),
+    repo: AuthRepository = Depends(get_auth_repository),
+    service: AuthService = Depends(get_auth_service),
+    settings: Settings = Depends(get_app_settings),
+) -> MessageOut:
+    """Verify current password, update Argon2id hash, and revoke all active sessions."""
+    verify_csrf_and_origin(
+        request,
+        expected_csrf_hash=auth.session.csrf_token_hash,
+        settings=settings,
+    )
+    await service.change_password(
+        repo=repo,
+        auth=auth,
+        current_password=payload.current_password,
+        new_password=payload.new_password,
+        request_id=get_request_id(request),
+        client_ip=_resolved_ip(request, settings),
+    )
+    _clear_session_cookie(response, settings=settings)
+    return MessageOut(
+        message="Password updated. All active sessions were revoked; please sign in again."
     )

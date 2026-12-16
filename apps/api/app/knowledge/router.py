@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from functools import lru_cache
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, Request, Response, UploadFile, status
@@ -38,11 +37,8 @@ from app.knowledge.retrieval import (
     get_retrieval_repository,
 )
 from app.knowledge.service import KnowledgeIngestionService
-from app.knowledge.storage import (
-    FileStorageBackend,
-    LocalFileStorageBackend,
-    resolve_local_storage_root,
-)
+from app.knowledge.storage import FileStorageBackend
+from app.knowledge.storage import get_file_storage_backend as get_file_storage_backend
 from app.orgs.setup import SetupRepository, get_setup_repository
 
 knowledge_router = APIRouter(prefix="/knowledge", tags=["knowledge"])
@@ -139,16 +135,7 @@ def get_knowledge_repository(
     return SqlKnowledgeRepository(session)
 
 
-@lru_cache(maxsize=4)
-def _cached_local_storage(storage_url: str) -> LocalFileStorageBackend:
-    return LocalFileStorageBackend(resolve_local_storage_root(storage_url))
-
-
-def get_file_storage_backend(
-    settings: Settings = Depends(get_app_settings),
-) -> FileStorageBackend:
-    """Provide private FileStorageBackend rooted at configured STORAGE_URL."""
-    return _cached_local_storage(settings.storage_url)
+# get_file_storage_backend is imported from app.knowledge.storage and re-exported here.
 
 
 def get_knowledge_service(

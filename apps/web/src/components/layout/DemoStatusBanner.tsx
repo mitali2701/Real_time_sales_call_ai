@@ -13,12 +13,22 @@ const DEFAULT_READY_RETRY_MS = 6_000;
 
 function describeAiMode(modelAdapter: string): string {
   switch (modelAdapter) {
+    case "gemini_primary":
+      return "AI mode: Gemini primary live model active";
+    case "gemini_secondary":
+      return "AI mode: Gemini secondary fallback model active";
+    case "ollama_fallback":
+      return "AI mode: Ollama final fallback model active";
     case "ollama_primary":
       return "AI mode: Primary local/tunneled model active";
     case "ollama_secondary":
       return "AI mode: Secondary fallback model active";
-    case "deterministic_fallback":
-      return "AI mode: Deterministic rule-based fallback active (Ollama offline)";
+    case "openai_compatible_primary":
+      return "AI mode: Cloud OpenAI-compatible model active";
+    case "openai_compatible_secondary":
+      return "AI mode: Cloud secondary fallback model active";
+    case "unavailable":
+      return "AI mode: Live AI providers unavailable (fail-closed)";
     case "not_configured":
       return "AI mode: Standby (database not yet connected)";
     default:
@@ -35,7 +45,6 @@ export function DemoStatusBanner({
 
   useEffect(() => {
     if (initialStatus !== undefined) {
-      setReadyStatus(initialStatus);
       return;
     }
     const controller = new AbortController();
@@ -68,42 +77,60 @@ export function DemoStatusBanner({
     };
   }, [demoMode, initialStatus, retryIntervalMs]);
 
+  const effectiveStatus = initialStatus !== undefined ? initialStatus : readyStatus;
+
   const isFallbackOrDegraded =
-    readyStatus !== null &&
-    (readyStatus.model_adapter === "deterministic_fallback" ||
-      readyStatus.model_adapter === "ollama_secondary" ||
-      readyStatus.status !== "ready");
+    effectiveStatus !== null &&
+    (effectiveStatus.model_adapter === "unavailable" ||
+      effectiveStatus.model_adapter === "gemini_secondary" ||
+      effectiveStatus.model_adapter === "ollama_fallback" ||
+      effectiveStatus.model_adapter === "ollama_secondary" ||
+      effectiveStatus.model_adapter === "openai_compatible_secondary" ||
+      effectiveStatus.status !== "ready");
 
   if (!demoMode && !isFallbackOrDegraded) {
     return null;
   }
 
-  const aiLabel = readyStatus
-    ? describeAiMode(readyStatus.model_adapter)
+  const aiLabel = effectiveStatus
+    ? describeAiMode(effectiveStatus.model_adapter)
     : "AI mode: Waking free-tier backend";
 
+  const isHealthyPrimary =
+    effectiveStatus !== null &&
+    effectiveStatus.status === "ready" &&
+    !isFallbackOrDegraded;
+
+  const bannerClasses = isHealthyPrimary
+    ? "border-b border-[#3a2c52] bg-[#1e1629] px-4 py-2 text-xs text-[#ece5f7]"
+    : "border-b border-[#f7dca2] bg-[#fef6e4] px-4 py-2 text-xs text-[#663607]";
+
+  const pillClasses = isHealthyPrimary
+    ? "inline-flex items-center gap-1.5 rounded-full bg-[#0f766e]/25 px-2.5 py-0.5 font-mono text-[11px] text-[#86efdb] ring-1 ring-[#14b8a6]/35"
+    : "inline-flex items-center gap-1.5 rounded-full bg-[#fde9c2] px-2.5 py-0.5 font-mono text-[11px] text-[#7c3c07]";
+
   return (
-    <aside
-      aria-label="Environment status notice"
-      className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-950"
-    >
+    <aside aria-label="Environment status notice" className={bannerClasses}>
       <div
         role="status"
         aria-live="polite"
         className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2"
       >
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           {demoMode ? (
             <span>
-              <strong>Demo environment:</strong> Hosted on free-tier infrastructure that may sleep
-              when idle (first request can take 30–50s to wake).
+              <strong className={isHealthyPrimary ? "text-white" : "text-[#4a2604]"}>
+                Demo environment:
+              </strong>{" "}
+              Hosted on free-tier infrastructure that may sleep when idle (first request can take
+              30–50s to wake).
             </span>
           ) : null}
           <span>{aiLabel}.</span>
         </div>
-        {readyStatus ? (
-          <span className="rounded bg-amber-100 px-2 py-0.5 font-mono text-[11px] text-amber-900">
-            /ready: {readyStatus.status} · db: {readyStatus.database}
+        {effectiveStatus ? (
+          <span className={pillClasses}>
+            /ready: {effectiveStatus.status} · db: {effectiveStatus.database}
           </span>
         ) : null}
       </div>

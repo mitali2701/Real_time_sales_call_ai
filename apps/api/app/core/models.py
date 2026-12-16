@@ -144,6 +144,87 @@ class User(Base):
     )
 
 
+class OAuthIdentity(Base):
+    """Verified external OAuth provider identity linked explicitly to a CONVORA user."""
+
+    __tablename__ = "oauth_identities"
+    __table_args__ = (
+        CheckConstraint("provider IN ('github')", name="ck_oauth_identities_provider_valid"),
+        CheckConstraint(
+            "verified_email = lower(verified_email)",
+            name="ck_oauth_identities_email_lowercase",
+        ),
+        UniqueConstraint(
+            "provider",
+            "provider_user_id",
+            name="uq_oauth_identities_provider_subject",
+        ),
+        UniqueConstraint(
+            "user_id",
+            "provider",
+            name="uq_oauth_identities_user_provider",
+        ),
+        Index("ix_oauth_identities_user_id", "user_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    provider: Mapped[str] = mapped_column(String(32), nullable=False)
+    provider_user_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    provider_login: Mapped[str] = mapped_column(
+        String(128), nullable=False, server_default=text("''")
+    )
+    verified_email: Mapped[str] = mapped_column(String(320), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class OAuthState(Base):
+    """Short-lived single-use server-side OAuth PKCE transaction binding."""
+
+    __tablename__ = "oauth_states"
+    __table_args__ = (
+        CheckConstraint("mode IN ('login', 'link')", name="ck_oauth_states_mode_valid"),
+        UniqueConstraint("cookie_hash", name="uq_oauth_states_cookie_hash"),
+        Index("ix_oauth_states_expires_at", "expires_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+        server_default=text("gen_random_uuid()"),
+    )
+    cookie_hash: Mapped[str] = mapped_column(String(128), nullable=False)
+    state_hash: Mapped[str] = mapped_column(String(128), nullable=False)
+    code_verifier: Mapped[str] = mapped_column(String(128), nullable=False)
+    next_path: Mapped[str] = mapped_column(String(512), nullable=False)
+    mode: Mapped[str] = mapped_column(String(16), nullable=False)
+    link_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=True,
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
 class Role(Base):
     """Seeded system role identifier referenced by organization memberships."""
 

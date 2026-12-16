@@ -313,14 +313,11 @@ def test_sales_copilot_offline_fallback_and_cross_tenant_isolation(
         )
     )
 
-    # Default offline adapter triggers deterministic fallback
+    # Offline adapter fails closed with 503 (never fabricates copilot recommendations)
     res = client_a.get(f"/api/v1/conversations/{conv_id}/suggestions")
-    assert res.status_code == 200, res.text
-    body = res.json()
-    assert body["provenance"]["tier"] == "fallback"
-    assert body["suggestions"]["product_recommendation"][0]["product_id"] == prod_id
-    assert body["suggestions"]["product_recommendation"][0]["verified_price"] == "USD 28000.00"
-    assert body["lead_draft"]["draft_only"] is True
+    assert res.status_code == 503, res.text
+    assert "ai/provider-unavailable" in res.json()["type"]
+    _ = prod_id
 
     # Tenant B gets 404
     client_b, _csrf_b, _uid_b, _org_b = _register_and_login(
@@ -389,7 +386,28 @@ def test_def_m3_06_same_org_sales_rep_cannot_read_other_reps_suggestions(
     )
     assert rep_client.get(f"/api/v1/conversations/{conv_id}/suggestions").status_code == 403
 
-    # DEF-M3-REV-01 regression: GET /suggestions enforces AI rate limiting
-    owner_sug = owner_client.get(f"/api/v1/conversations/{conv_id}/suggestions")
-    assert owner_sug.status_code == 200, owner_sug.text
-    assert "x-ratelimit-limit" in {k.lower() for k in owner_sug.headers}
+    # DEF-M3-REV-01 regression: GET /suggestions enforces AI rate limiting when router responds
+    owner_sug_adapter = _ScriptedCopilotAdapter(
+        [
+            {
+                "ai_reply": "Let us review enterprise plan features.",
+                "next_questions": ["What team size are you planning for?"],
+                "objection_handling": "",
+                "product_recommendation": [],
+                "escalation_note": "",
+            }
+        ]
+    )
+    owner_client.app.state.model_router = ModelRouter(  # type: ignore[union-attr]
+        settings=auth_harness.settings,
+        primary_adapter=owner_sug_adapter,
+        secondary_adapter=owner_sug_adapter,
+        config_repo=StaticModelConfigRepository(settings=auth_harness.settings),
+        usage_repo=auth_harness.ai_usage_repo,
+    )
+    try:
+        owner_sug = owner_client.get(f"/api/v1/conversations/{conv_id}/suggestions")
+        assert owner_sug.status_code == 200, owner_sug.text
+        assert "x-ratelimit-limit" in {k.lower() for k in owner_sug.headers}
+    finally:
+        owner_client.app.state.model_router = None  # type: ignore[union-attr]

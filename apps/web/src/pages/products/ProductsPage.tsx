@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Package } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
   createOffer,
@@ -13,6 +14,7 @@ import {
 } from "../../api/endpoints";
 import type {
   DiscountType,
+  OfferOut,
   ProductKind,
   ProductOut,
   ProductPropertySchemaSpec,
@@ -22,8 +24,10 @@ import type {
 import { Alert } from "../../components/ui/Alert";
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
+import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { Input } from "../../components/ui/Input";
 import { LoadingState } from "../../components/ui/LoadingState";
+import { PageHeader } from "../../components/ui/PageHeader";
 import { useAuth } from "../../features/auth/auth-context";
 import { hasPermission } from "../../lib/permissions";
 
@@ -96,10 +100,14 @@ export function ProductsPage() {
   );
   const [activeOnlyOffers, setActiveOnlyOffers] = useState(false);
   const [confirmDeleteProd, setConfirmDeleteProd] = useState<ProductOut | null>(null);
+  const [confirmDeleteOffer, setConfirmDeleteOffer] = useState<OfferOut | null>(null);
+  const [pendingOfferActionId, setPendingOfferActionId] = useState<string | null>(null);
   const [offerFormError, setOfferFormError] = useState<string | null>(null);
 
   const activeOrgRef = useRef(orgId);
-  activeOrgRef.current = orgId;
+  useEffect(() => {
+    activeOrgRef.current = orgId;
+  }, [orgId]);
   const prevOrgRef = useRef(orgId);
   const pendingSaveOrgRef = useRef(orgId);
   const pendingDeleteOrgRef = useRef(orgId);
@@ -285,22 +293,28 @@ export function ProductsPage() {
   });
 
   const toggleOfferMutation = useMutation({
-    mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) =>
-      updateOffer(id, { is_active: isActive }),
+    mutationFn: ({ id, isActive }: { id: string; isActive: boolean }) => {
+      setPendingOfferActionId(id);
+      return updateOffer(id, { is_active: isActive });
+    },
     onSuccess: async (updated) => {
       await queryClient.invalidateQueries({ queryKey: ["org", updated.org_id, "offers"] });
     },
+    onSettled: () => setPendingOfferActionId(null),
   });
 
   const deleteOfferMutation = useMutation({
     mutationFn: async (offerId: string) => {
+      setPendingOfferActionId(offerId);
       const requestOrgId = orgId;
       await deleteOffer(offerId);
       return requestOrgId;
     },
     onSuccess: async (requestOrgId) => {
+      setConfirmDeleteOffer(null);
       await queryClient.invalidateQueries({ queryKey: ["org", requestOrgId, "offers"] });
     },
+    onSettled: () => setPendingOfferActionId(null),
   });
 
   const { reset: resetSaveProduct } = saveProductMutation;
@@ -335,6 +349,8 @@ export function ProductsPage() {
     setOfferValue("10");
     setActiveOnlyOffers(false);
     setConfirmDeleteProd(null);
+    setConfirmDeleteOffer(null);
+    setPendingOfferActionId(null);
     setOfferFormError(null);
     resetSaveProduct();
     resetDeleteProduct();
@@ -353,13 +369,13 @@ export function ProductsPage() {
   useEffect(() => {
     if (!confirmDeleteProd) return;
     function onKeyDown(evt: KeyboardEvent) {
-      if (evt.key === "Escape") {
+      if (evt.key === "Escape" && !deleteProductMutation.isPending) {
         setConfirmDeleteProd(null);
       }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [confirmDeleteProd]);
+  }, [confirmDeleteProd, deleteProductMutation.isPending]);
 
   if (productsQuery.isLoading) {
     return <LoadingState label="Loading product catalogue and offers..." />;
@@ -367,20 +383,20 @@ export function ProductsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900">Products, Services &amp; Offers</h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Authoritative organization catalogue validated by your active industry template schema.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Badge tone="neutral">
-            Total items: {productsQuery.data?.total ?? 0}
-          </Badge>
-          <Badge tone="muted">CSV Bulk Import: Not yet available (Class B)</Badge>
-        </div>
-      </div>
+      <PageHeader
+        eyebrow="Authoritative Catalogue"
+        title="Products, Services & Offers"
+        subtitle="Authoritative organization catalogue validated by your active industry template schema."
+        icon={Package}
+        tone="teal"
+        breadcrumbs={[{ label: "Workspace", to: "/dashboard" }, { label: "Products & Offers" }]}
+        badges={
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone="plum">Total items: {productsQuery.data?.total ?? 0}</Badge>
+            <Badge tone="muted">CSV Bulk Import: Not yet available (Class B)</Badge>
+          </div>
+        }
+      />
 
       {productsQuery.error ? (
         <Alert error={productsQuery.error} onRetry={() => void productsQuery.refetch()} />
@@ -392,7 +408,7 @@ export function ProductsPage() {
         </Alert>
       ) : null}
 
-      <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-6">
+      <section className="space-y-4 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-5 shadow-2xs sm:p-6">
         <div className="grid gap-3 md:grid-cols-4">
           <Input
             label="Search catalogue"
@@ -400,26 +416,30 @@ export function ProductsPage() {
             value={searchQ}
             onChange={(e) => setSearchQ(e.target.value)}
           />
-          <label className="block text-sm font-medium text-slate-700">
+          <label className="block text-sm font-semibold text-[#221933]">
             <span>Kind</span>
             <select
+              id="products-filter-kind"
+              name="filterKind"
               aria-label="Filter by kind"
               value={kindFilter}
               onChange={(e) => setKindFilter(e.target.value as "" | ProductKind)}
-              className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+              className="mt-1.5 block w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
             >
               <option value="">All kinds</option>
               <option value="product">Product</option>
               <option value="service">Service</option>
             </select>
           </label>
-          <label className="block text-sm font-medium text-slate-700">
+          <label className="block text-sm font-semibold text-[#221933]">
             <span>Status</span>
             <select
+              id="products-filter-status"
+              name="filterStatus"
               aria-label="Filter by status"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as "" | ProductStatus)}
-              className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+              className="mt-1.5 block w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
             >
               <option value="">All statuses</option>
               <option value="active">Active</option>
@@ -427,13 +447,15 @@ export function ProductsPage() {
               <option value="archived">Archived</option>
             </select>
           </label>
-          <label className="block text-sm font-medium text-slate-700">
+          <label className="block text-sm font-semibold text-[#221933]">
             <span>Sort</span>
             <select
+              id="products-sort"
+              name="sort"
               aria-label="Sort products"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as ProductSort)}
-              className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+              className="mt-1.5 block w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
             >
               <option value="newest">Newest first</option>
               <option value="name_asc">Name (A–Z)</option>
@@ -444,38 +466,43 @@ export function ProductsPage() {
         </div>
 
         {(productsQuery.data?.items ?? []).length === 0 ? (
-          <div className="rounded-lg border border-dashed border-slate-200 p-6 text-center text-sm text-slate-600">
+          <div className="rounded-xl border border-dashed border-[#d4cab9] bg-[#faf8f5] p-6 text-center text-sm text-[#554c66]">
             No products or services match your current filters.{" "}
             {canWrite ? "Add your first authoritative item below." : ""}
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
-              <thead className="bg-slate-50 text-xs font-semibold uppercase text-slate-600">
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label="Catalogue items table"
+            className="overflow-x-auto rounded-xl border border-[#e5ded1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6d28d9]"
+          >
+            <table className="min-w-full divide-y divide-[#e5ded1] text-left text-sm">
+              <thead className="bg-[#f3efe8] text-xs font-bold uppercase text-[#4e465c]">
                 <tr>
-                  <th className="px-3 py-2">SKU</th>
-                  <th className="px-3 py-2">Name</th>
-                  <th className="px-3 py-2">Kind</th>
-                  <th className="px-3 py-2">Price</th>
-                  <th className="px-3 py-2">Status</th>
-                  <th className="px-3 py-2">Attributes</th>
-                  {canWrite ? <th className="px-3 py-2 text-right">Actions</th> : null}
+                  <th className="px-3.5 py-3">SKU</th>
+                  <th className="px-3.5 py-3">Name</th>
+                  <th className="px-3.5 py-3">Kind</th>
+                  <th className="px-3.5 py-3">Price</th>
+                  <th className="px-3.5 py-3">Status</th>
+                  <th className="px-3.5 py-3">Attributes</th>
+                  {canWrite ? <th className="px-3.5 py-3 text-right">Actions</th> : null}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-[#efe8dc] bg-[#fffdf9]">
                 {(productsQuery.data?.items ?? []).map((item) => (
-                  <tr key={item.id}>
-                    <td className="px-3 py-2 font-mono text-xs text-slate-800">{item.sku}</td>
-                    <td className="px-3 py-2 font-medium text-slate-900">{item.name}</td>
-                    <td className="px-3 py-2 capitalize text-slate-600">{item.kind}</td>
-                    <td className="px-3 py-2 font-medium text-slate-900">
+                  <tr key={item.id} className="transition hover:bg-[#faf8f5]">
+                    <td className="px-3.5 py-2.5 font-mono text-xs text-[#3c344a]">{item.sku}</td>
+                    <td className="px-3.5 py-2.5 font-semibold text-[#1c1726]">{item.name}</td>
+                    <td className="px-3.5 py-2.5 capitalize text-[#554c66]">{item.kind}</td>
+                    <td className="px-3.5 py-2.5 font-semibold text-[#1c1726] tabular-nums">
                       {item.currency} {item.price.toFixed(2)}
                     </td>
-                    <td className="px-3 py-2">
+                    <td className="px-3.5 py-2.5">
                       <Badge
                         tone={
                           item.status === "active"
-                            ? "success"
+                            ? "teal"
                             : item.status === "draft"
                               ? "warning"
                               : "muted"
@@ -484,7 +511,7 @@ export function ProductsPage() {
                         {item.status}
                       </Badge>
                     </td>
-                    <td className="px-3 py-2 text-xs text-slate-600">
+                    <td className="px-3.5 py-2.5 text-xs text-[#554c66]">
                       {Object.entries(item.attributes)
                         .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(", ") : String(v)}`)
                         .join(" • ") || "—"}
@@ -513,9 +540,9 @@ export function ProductsPage() {
       </section>
 
       {canWrite ? (
-        <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-6">
+        <section className="space-y-4 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-5 shadow-2xs sm:p-6">
           <div className="flex items-center justify-between">
-            <h2 className="text-lg font-semibold text-slate-900">
+            <h2 className="text-lg font-bold text-[#1c1726]">
               {editingProduct ? `Edit Item (${editingProduct.sku})` : "Add Product or Service"}
             </h2>
             {editingProduct ? (
@@ -546,25 +573,29 @@ export function ProductsPage() {
               placeholder="e.g. Ioniq 5 Long Range"
             />
             <div className="grid grid-cols-2 gap-2">
-              <label className="block text-sm font-medium text-slate-700">
+              <label className="block text-sm font-semibold text-[#221933]">
                 <span>Kind</span>
                 <select
+                  id="product-form-kind"
+                  name="formKind"
                   aria-label="Item kind"
                   value={formKind}
                   onChange={(e) => setFormKind(e.target.value as ProductKind)}
-                  className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  className="mt-1.5 block w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
                 >
                   <option value="product">Product</option>
                   <option value="service">Service</option>
                 </select>
               </label>
-              <label className="block text-sm font-medium text-slate-700">
+              <label className="block text-sm font-semibold text-[#221933]">
                 <span>Status</span>
                 <select
+                  id="product-form-status"
+                  name="formStatus"
                   aria-label="Item status"
                   value={formStatus}
                   onChange={(e) => setFormStatus(e.target.value as ProductStatus)}
-                  className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  className="mt-1.5 block w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
                 >
                   <option value="active">Active</option>
                   <option value="draft">Draft</option>
@@ -594,8 +625,8 @@ export function ProductsPage() {
           </div>
 
           {Object.keys(schemaProps).length > 0 ? (
-            <div className="space-y-3 border-t border-slate-100 pt-4">
-              <h3 className="text-sm font-semibold text-slate-800">
+            <div className="space-y-3 border-t border-[#efe8dc] pt-4">
+              <h3 className="text-sm font-bold text-[#221933]">
                 Template Attributes ({orgTemplateQuery.data?.effective_template.name})
               </h3>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -604,18 +635,20 @@ export function ProductsPage() {
                   const val = formAttributes[key];
                   if (spec.enum?.length) {
                     return (
-                      <label key={key} className="block text-sm font-medium text-slate-700">
+                      <label key={key} className="block text-sm font-semibold text-[#221933]">
                         <span>
                           {spec.title}
                           {isReq ? " *" : ""}
                         </span>
                         <select
+                          id={`product-attr-${key}`}
+                          name={`product-attr-${key}`}
                           aria-label={spec.title}
                           value={String(val ?? "")}
                           onChange={(e) =>
                             setFormAttributes((prev) => ({ ...prev, [key]: e.target.value }))
                           }
-                          className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                          className="mt-1.5 block w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
                         >
                           <option value="">Select {spec.title}...</option>
                           {spec.enum.map((opt) => (
@@ -631,15 +664,17 @@ export function ProductsPage() {
                     return (
                       <label
                         key={key}
-                        className="flex items-center gap-2 pt-6 text-sm font-medium text-slate-700"
+                        className="flex items-center gap-2 pt-6 text-sm font-medium text-[#3c344a]"
                       >
                         <input
+                          id={`product-attr-${key}`}
+                          name={`product-attr-${key}`}
                           type="checkbox"
                           checked={Boolean(val)}
                           onChange={(e) =>
                             setFormAttributes((prev) => ({ ...prev, [key]: e.target.checked }))
                           }
-                          className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                          className="h-4 w-4 rounded border-[#d4cab9] accent-[#6d28d9]"
                         />
                         <span>
                           {spec.title}
@@ -679,42 +714,46 @@ export function ProductsPage() {
         </Alert>
       )}
 
-      <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-6">
+      <section className="space-y-4 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-5 shadow-2xs sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-lg font-semibold text-slate-900">Time-Bound Offers</h2>
-          <label className="inline-flex items-center gap-2 text-xs text-slate-700">
+          <h2 className="text-lg font-bold text-[#1c1726]">Time-Bound Offers</h2>
+          <label className="inline-flex items-center gap-2 text-xs font-medium text-[#3c344a]">
             <input
+              id="offers-active-only"
+              name="activeOnlyOffers"
               type="checkbox"
               checked={activeOnlyOffers}
               onChange={(e) => setActiveOnlyOffers(e.target.checked)}
-              className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+              className="h-4 w-4 rounded border-[#d4cab9] accent-[#6d28d9]"
             />
             Show currently valid offers only
           </label>
         </div>
 
-        {offersQuery.error ? (
+        {offersQuery.isLoading ? (
+          <LoadingState label="Loading promotional offers..." />
+        ) : offersQuery.error ? (
           <Alert error={offersQuery.error} onRetry={() => void offersQuery.refetch()} />
         ) : null}
         {deleteOfferMutation.error ? <Alert error={deleteOfferMutation.error} /> : null}
         {toggleOfferMutation.error ? <Alert error={toggleOfferMutation.error} /> : null}
-        {(offersQuery.data ?? []).length === 0 ? (
-          <p className="text-sm text-slate-600">No promotional offers configured yet.</p>
-        ) : (
-          <ul className="space-y-2">
+        {!offersQuery.isLoading && (offersQuery.data ?? []).length === 0 ? (
+          <p className="text-sm text-[#716784]">No promotional offers configured yet.</p>
+        ) : !offersQuery.isLoading ? (
+          <ul className="space-y-2.5">
             {(offersQuery.data ?? []).map((offer) => (
               <li
                 key={offer.id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 px-4 py-3 text-sm"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#e5ded1] bg-[#faf8f5] px-4 py-3 text-sm"
               >
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="font-semibold text-slate-900">{offer.title}</span>
-                    <Badge tone={offer.is_currently_valid ? "success" : "muted"}>
+                    <span className="font-bold text-[#1c1726]">{offer.title}</span>
+                    <Badge tone={offer.is_currently_valid ? "teal" : "muted"}>
                       {offer.is_currently_valid ? "Currently valid" : "Inactive / Expired"}
                     </Badge>
                   </div>
-                  <p className="mt-1 text-xs text-slate-600">
+                  <p className="mt-1 text-xs text-[#554c66]">
                     {offer.discount_type === "percent"
                       ? `${offer.discount_value}% off`
                       : `${offer.discount_value} (${offer.discount_type})`}{" "}
@@ -723,10 +762,11 @@ export function ProductsPage() {
                   </p>
                 </div>
                 {canWrite ? (
-                  <div className="inline-flex gap-2">
+                  <div className="inline-flex flex-wrap gap-2">
                     <Button
                       variant="secondary"
-                      isLoading={toggleOfferMutation.isPending}
+                      disabled={toggleOfferMutation.isPending || deleteOfferMutation.isPending}
+                      isLoading={toggleOfferMutation.isPending && pendingOfferActionId === offer.id}
                       onClick={() =>
                         toggleOfferMutation.mutate({
                           id: offer.id,
@@ -738,8 +778,12 @@ export function ProductsPage() {
                     </Button>
                     <Button
                       variant="danger"
-                      isLoading={deleteOfferMutation.isPending}
-                      onClick={() => deleteOfferMutation.mutate(offer.id)}
+                      disabled={deleteOfferMutation.isPending || toggleOfferMutation.isPending}
+                      isLoading={deleteOfferMutation.isPending && pendingOfferActionId === offer.id}
+                      onClick={() => {
+                        resetDeleteOffer();
+                        setConfirmDeleteOffer(offer);
+                      }}
                     >
                       Remove offer
                     </Button>
@@ -748,10 +792,10 @@ export function ProductsPage() {
               </li>
             ))}
           </ul>
-        )}
+        ) : null}
 
         {canWrite ? (
-          <div className="grid gap-3 border-t border-slate-100 pt-4 md:grid-cols-3">
+          <div className="grid gap-3 border-t border-[#efe8dc] pt-4 md:grid-cols-3">
             {createOfferMutation.error ? (
               <div className="md:col-span-3">
                 <Alert error={createOfferMutation.error} />
@@ -770,13 +814,15 @@ export function ProductsPage() {
               onChange={(e) => setOfferTitle(e.target.value)}
               placeholder="e.g. Festive Exchange Bonus"
             />
-            <label className="block text-sm font-medium text-slate-700">
+            <label className="block text-sm font-semibold text-[#221933]">
               <span>Target product (optional)</span>
               <select
+                id="offer-target-product"
+                name="offerProductId"
                 aria-label="Target product"
                 value={offerProductId}
                 onChange={(e) => setOfferProductId(e.target.value)}
-                className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                className="mt-1.5 block w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
               >
                 <option value="">All products in org</option>
                 {(productsQuery.data?.items ?? []).map((p) => (
@@ -787,13 +833,15 @@ export function ProductsPage() {
               </select>
             </label>
             <div className="grid grid-cols-2 gap-2">
-              <label className="block text-sm font-medium text-slate-700">
+              <label className="block text-sm font-semibold text-[#221933]">
                 <span>Discount type</span>
                 <select
+                  id="offer-discount-type"
+                  name="offerType"
                   aria-label="Discount type"
                   value={offerType}
                   onChange={(e) => setOfferType(e.target.value as DiscountType)}
-                  className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  className="mt-1.5 block w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
                 >
                   <option value="percent">Percent (%)</option>
                   <option value="fixed_amount">Fixed amount</option>
@@ -839,22 +887,26 @@ export function ProductsPage() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="prod-delete-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#181224]/60 p-4 backdrop-blur-xs"
         >
-          <div className="w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-xl">
-            <h2 id="prod-delete-title" className="text-lg font-bold text-slate-900">
+          <div className="w-full max-w-md space-y-4 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-xl">
+            <h2 id="prod-delete-title" className="text-lg font-bold text-[#1c1726]">
               Confirm Product Deletion
             </h2>
-            <p className="text-sm text-slate-700">
+            <p className="text-sm text-[#554c66]">
               Delete <strong>{confirmDeleteProd.name}</strong> ({confirmDeleteProd.sku}) and its
               linked product offers? This action cannot be undone.
             </p>
+            {deleteProductMutation.error ? <Alert error={deleteProductMutation.error} /> : null}
             <div className="flex justify-end gap-2">
               <Button
                 type="button"
                 variant="secondary"
                 disabled={deleteProductMutation.isPending}
-                onClick={() => setConfirmDeleteProd(null)}
+                onClick={() => {
+                  resetDeleteProduct();
+                  setConfirmDeleteProd(null);
+                }}
               >
                 Cancel
               </Button>
@@ -870,6 +922,28 @@ export function ProductsPage() {
           </div>
         </div>
       ) : null}
+
+      <ConfirmDialog
+        open={confirmDeleteOffer !== null}
+        title="Remove Promotional Offer?"
+        description={
+          confirmDeleteOffer
+            ? `Remove "${confirmDeleteOffer.title}" from active customer promotions?`
+            : ""
+        }
+        confirmLabel="Remove offer"
+        variant="danger"
+        isBusy={deleteOfferMutation.isPending}
+        onCancel={() => {
+          resetDeleteOffer();
+          setConfirmDeleteOffer(null);
+        }}
+        onConfirm={() => {
+          if (confirmDeleteOffer) {
+            deleteOfferMutation.mutate(confirmDeleteOffer.id);
+          }
+        }}
+      />
     </div>
   );
 }

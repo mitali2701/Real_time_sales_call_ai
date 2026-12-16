@@ -37,6 +37,14 @@ services:
         sync: false
       - key: EMAIL_FROM
         sync: false
+      - key: GITHUB_OAUTH_ENABLED
+        value: "false"
+      - key: GITHUB_OAUTH_CLIENT_ID
+        sync: false
+      - key: GITHUB_OAUTH_CLIENT_SECRET
+        sync: false
+      - key: MAX_ORGS_PER_USER
+        value: "3"
       - key: APP_BASE_URL
         sync: false
       - key: ALLOWED_ORIGINS
@@ -49,9 +57,23 @@ services:
         sync: false
       - key: DATA_ENCRYPTION_KEY
         sync: false
+      - key: OLLAMA_ENABLED
+        value: "false"
       - key: OLLAMA_BASE_URL
         value: http://127.0.0.1:11434
+      - key: OLLAMA_MODEL
+        value: ""
       - key: OLLAMA_ALLOWED_PRIVATE_HOSTS
         value: ollama,ollama-local
+      - key: LLM_PROVIDER
+        value: gemini
+      - key: GEMINI_API_BASE_URL
+        value: https://generativelanguage.googleapis.com
+      - key: GEMINI_PRIMARY_MODEL
+        value: gemini-3.8-flash
+      - key: GEMINI_SECONDARY_MODEL
+        value: gemini-3.5-flash-lite
+      - key: GEMINI_API_KEY
+        sync: false
       - key: TRUSTED_PROXIES
         sync: false

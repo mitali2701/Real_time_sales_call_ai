@@ -6,9 +6,15 @@ import hashlib
 import tempfile
 import uuid
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Protocol
 from urllib.parse import unquote, urlparse
+
+from fastapi import Depends
+
+from app.config import Settings
+from app.deps import get_app_settings
 
 
 class FileStorageError(Exception):
@@ -117,3 +123,15 @@ class InMemoryFileStorageBackend:
     def delete_object(self, *, org_id: uuid.UUID, storage_key: str) -> None:
         _validate_org_key(org_id=org_id, storage_key=storage_key)
         self.objects.pop(storage_key, None)
+
+
+@lru_cache(maxsize=4)
+def _cached_local_storage(storage_url: str) -> LocalFileStorageBackend:
+    return LocalFileStorageBackend(resolve_local_storage_root(storage_url))
+
+
+def get_file_storage_backend(
+    settings: Settings = Depends(get_app_settings),
+) -> FileStorageBackend:
+    """Provide private FileStorageBackend rooted at configured STORAGE_URL."""
+    return _cached_local_storage(settings.storage_url)

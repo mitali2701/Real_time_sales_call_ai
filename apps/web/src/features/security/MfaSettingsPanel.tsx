@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Copy, Download } from "lucide-react";
 import QRCode from "qrcode";
 import { type FormEvent, useState } from "react";
 import {
@@ -13,6 +14,7 @@ import type { MfaEnrollOut } from "../../api/types";
 import { Alert } from "../../components/ui/Alert";
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
+import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { Input } from "../../components/ui/Input";
 import { LoadingState } from "../../components/ui/LoadingState";
 import { useAuth } from "../auth/auth-context";
@@ -28,6 +30,8 @@ export function MfaSettingsPanel() {
   const [stepUpCode, setStepUpCode] = useState("");
   const [stepUpFieldError, setStepUpFieldError] = useState<string | undefined>(undefined);
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
+  const [confirmAction, setConfirmAction] = useState<"regen" | "disable" | null>(null);
+  const [copiedCodes, setCopiedCodes] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -137,17 +141,17 @@ export function MfaSettingsPanel() {
   }
 
   return (
-    <div className="space-y-6 rounded-xl border border-slate-200 bg-white p-6">
+    <div className="space-y-6 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-base font-semibold text-slate-900">
+          <h2 className="text-base font-bold text-[#1c1726]">
             Authenticator App (TOTP MFA)
           </h2>
-          <p className="mt-1 text-sm text-slate-600">
+          <p className="mt-1 text-sm text-[#554c66]">
             Protect your account with a time-based 6-digit code and single-use recovery codes.
           </p>
         </div>
-        <Badge tone={mfa?.enabled ? "success" : "neutral"}>
+        <Badge tone={mfa?.enabled ? "teal" : "neutral"}>
           {mfa?.enabled ? "Enabled" : "Not enabled"}
         </Badge>
       </div>
@@ -163,16 +167,50 @@ export function MfaSettingsPanel() {
       ) : null}
 
       {recoveryCodes ? (
-        <div className="rounded-lg border border-amber-200 bg-amber-50 p-4">
-          <p className="text-sm font-semibold text-amber-950">
-            Single-use recovery codes (shown once)
-          </p>
-          <p className="mt-1 text-xs text-amber-900">
-            Store these codes safely offline. Each code works only one time.
-          </p>
-          <ul className="mt-3 grid grid-cols-2 gap-2 font-mono text-xs text-slate-900 sm:grid-cols-5">
+        <div className="rounded-xl border border-[#f7dca2] bg-[#fef6e4] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-sm font-bold text-[#92400e]">
+                Single-use recovery codes (shown once)
+              </p>
+              <p className="mt-1 text-xs text-[#92400e]">
+                Store these codes safely offline. Each code works only one time.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => {
+                  if (navigator.clipboard?.writeText) {
+                    void navigator.clipboard.writeText(recoveryCodes.join("\n"));
+                    setCopiedCodes(true);
+                  }
+                }}
+              >
+                <Copy className="h-3.5 w-3.5" aria-hidden="true" />{" "}
+                {copiedCodes ? "Copied" : "Copy codes"}
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => {
+                  const blob = new Blob([recoveryCodes.join("\n") + "\n"], { type: "text/plain" });
+                  const url = URL.createObjectURL(blob);
+                  const anchor = document.createElement("a");
+                  anchor.href = url;
+                  anchor.download = "convora-recovery-codes.txt";
+                  anchor.click();
+                  URL.revokeObjectURL(url);
+                }}
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" /> Download .txt
+              </Button>
+            </div>
+          </div>
+          <ul className="mt-3 grid grid-cols-2 gap-2 font-mono text-xs text-[#1c1726] sm:grid-cols-5">
             {recoveryCodes.map((code) => (
-              <li key={code} className="rounded bg-white px-2 py-1 text-center shadow-2xs">
+              <li key={code} className="rounded-lg border border-[#f7dca2] bg-[#fffdf9] px-2 py-1 text-center shadow-2xs">
                 {code}
               </li>
             ))}
@@ -187,14 +225,14 @@ export function MfaSettingsPanel() {
               Set up authenticator app
             </Button>
           ) : (
-            <div className="space-y-4 rounded-lg border border-slate-200 bg-slate-50 p-4">
-              <p className="text-sm font-medium text-slate-900">
+            <div className="space-y-4 rounded-xl border border-[#e5ded1] bg-[#faf8f5] p-4">
+              <p className="text-sm font-semibold text-[#1c1726]">
                 1. Scan this QR code or enter the setup key in your authenticator app
               </p>
               {qrDataUrl ? (
                 <div
                   data-testid="mfa-qr-code"
-                  className="inline-block rounded-lg border border-slate-200 bg-white p-3"
+                  className="inline-block rounded-xl border border-[#e5ded1] bg-white p-3 shadow-2xs"
                 >
                   <img
                     src={qrDataUrl}
@@ -205,10 +243,10 @@ export function MfaSettingsPanel() {
                   />
                 </div>
               ) : null}
-              <p className="font-mono text-sm font-semibold break-all text-indigo-700">
+              <p className="font-mono text-sm font-semibold break-all text-[#5b21b6]">
                 {enrollment.secret}
               </p>
-              <p className="font-mono text-xs break-all text-slate-500">
+              <p className="font-mono text-xs break-all text-[#554c66]">
                 {enrollment.otpauth_uri}
               </p>
               <form onSubmit={handleConfirm} className="flex flex-wrap items-end gap-3">
@@ -230,14 +268,14 @@ export function MfaSettingsPanel() {
         </div>
       ) : (
         <div className="space-y-5">
-          <div className="flex flex-wrap items-center gap-4 text-sm text-slate-700">
+          <div className="flex flex-wrap items-center gap-4 text-sm text-[#554c66]">
             <span>
               Remaining recovery codes:{" "}
-              <strong className="font-semibold text-slate-900">
+              <strong className="font-semibold text-[#1c1726]">
                 {mfa.recovery_codes_remaining}
               </strong>
             </span>
-            <Badge tone={mfa.step_up_verified ? "success" : "warning"}>
+            <Badge tone={mfa.step_up_verified ? "teal" : "warning"}>
               {mfa.step_up_verified ? "Step-up verified" : "Step-up needed for sensitive actions"}
             </Badge>
           </div>
@@ -262,7 +300,7 @@ export function MfaSettingsPanel() {
           <div className="flex flex-wrap gap-3">
             <Button
               variant="secondary"
-              onClick={() => regenMutation.mutate()}
+              onClick={() => setConfirmAction("regen")}
               isLoading={regenMutation.isPending}
               disabled={!mfa.step_up_verified}
             >
@@ -270,7 +308,7 @@ export function MfaSettingsPanel() {
             </Button>
             <Button
               variant="danger"
-              onClick={() => disableMutation.mutate()}
+              onClick={() => setConfirmAction("disable")}
               isLoading={disableMutation.isPending}
               disabled={!mfa.step_up_verified}
             >
@@ -279,6 +317,32 @@ export function MfaSettingsPanel() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={confirmAction !== null}
+        title={
+          confirmAction === "disable"
+            ? "Disable Two-Factor Authentication?"
+            : "Regenerate Recovery Codes?"
+        }
+        description={
+          confirmAction === "disable"
+            ? "Disabling authenticator MFA lowers account security and removes all stored recovery codes."
+            : "All unused recovery codes will be permanently invalidated and replaced by 10 new single-use codes."
+        }
+        confirmLabel={confirmAction === "disable" ? "Disable MFA" : "Regenerate codes"}
+        variant={confirmAction === "disable" ? "danger" : "primary"}
+        isBusy={regenMutation.isPending || disableMutation.isPending}
+        onCancel={() => setConfirmAction(null)}
+        onConfirm={() => {
+          if (confirmAction === "disable") {
+            disableMutation.mutate(undefined, { onSettled: () => setConfirmAction(null) });
+          } else if (confirmAction === "regen") {
+            setCopiedCodes(false);
+            regenMutation.mutate(undefined, { onSettled: () => setConfirmAction(null) });
+          }
+        }}
+      />
     </div>
   );
 }

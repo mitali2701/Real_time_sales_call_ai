@@ -1,0 +1,122 @@
+name: deploy-production
+
+on:
+  workflow_dispatch:
+    inputs:
+      wait_seconds:
+        description: "Maximum seconds to wait for /ready cold-start wake-up"
+        required: false
+        default: "90"
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy-production:
+    name: Migrate and verify production
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+    env:
+      WAIT_SECONDS: ${{ inputs.wait_seconds || '90' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e86cf38b85af677262 # v4
+
+      - name: Verify production environment configuration
+        id: preflight
+        env:
+          PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
+          DATABASE_URL_MIGRATIONS: ${{ secrets.DATABASE_URL_MIGRATIONS }}
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "${PRODUCTION_URL:-}" ]; then
+            echo "ERROR: Production environment variable PRODUCTION_URL is not set." >&2
+            exit 1
+          fi
+          if [ -z "${DATABASE_URL_MIGRATIONS:-}" ]; then
+            echo "ERROR: Production environment secret DATABASE_URL_MIGRATIONS is not set." >&2
+            exit 1
+          fi
+          if [ -n "${RENDER_DEPLOY_HOOK_URL:-}" ]; then
+            echo "has_render_hook=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_render_hook=false" >> "$GITHUB_OUTPUT"
+          fi
+          if [ -n "${CLOUDFLARE_API_TOKEN:-}" ] && [ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
+            echo "has_cloudflare=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_cloudflare=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: apps/api/requirements.lock
+
+      - name: Install API migration dependencies
+        working-directory: apps/api
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          pip install -r requirements.lock
+
+      - name: Apply Alembic migrations (expand-before-deploy)
+        working-directory: apps/api
+        env:
+          APP_ENV: production
+          DATABASE_URL: ${{ secrets.DATABASE_URL_MIGRATIONS }}
+          DATABASE_URL_MIGRATIONS: ${{ secrets.DATABASE_URL_MIGRATIONS }}
+        run: |
+          set -euo pipefail
+          alembic upgrade head
+          alembic current
+
+      - name: Trigger Render API production deployment
+        if: steps.preflight.outputs.has_render_hook == 'true'
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          set -euo pipefail
+          curl --silent --show-error --fail --request POST "$RENDER_DEPLOY_HOOK_URL" >/dev/null
+          echo "Triggered Render production deploy hook."
+
+      - name: Set up Node 22 for Cloudflare Pages production deploy
+        if: steps.preflight.outputs.has_cloudflare == 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: Build and publish Cloudflare Pages production bundle
+        if: steps.preflight.outputs.has_cloudflare == 'true'
+        working-directory: apps/web
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PAGES_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT || 'convora-ai-web' }}
+          VITE_API_BASE_URL: /api/v1
+          VITE_DEMO_MODE: "true"
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run build
+          npx --yes wrangler@4.14.0 pages deploy dist --project-name="$PAGES_PROJECT" --branch=main
+
+      - name: Wait for /ready and run production smoke tests
+        env:
+          PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
+        run: |
+          set -euo pipefail
+          python infra/scripts/smoke_check.py --base-url "$PRODUCTION_URL" --wait-seconds "$WAIT_SECONDS"

@@ -28,6 +28,7 @@ const STRIPPED_REQUEST_HEADERS = new Set([
   "x-forwarded-proto",
   "x-real-ip",
   "x-org-id",
+  "x-tenant-id",
 ]);
 
 // Render Free tier cold starts typically take 35-55s; waiting inside fetch() consumes 0 Worker CPU.
@@ -71,7 +72,13 @@ function problemResponse(status: number, problemType: string, title: string, det
     }),
     {
       status,
-      headers: { "content-type": "application/problem+json" },
+      headers: {
+        "content-type": "application/problem+json",
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+        "x-frame-options": "DENY",
+        "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      },
     },
   );
 }

@@ -37,8 +37,8 @@ Confirm the exact upstream model card before pinning model digests in `model_con
 
 ## Consequences
 
-- Automated CI runs deterministic stub adapters (`A-01`–`A-12`) without GPU or Ollama dependencies, while manual staging evaluations benchmark real models.
-- UI demos running without a live Ollama host must display an explicit fallback banner (`"AI model offline: showing rule-based suggestions"`).
+- Automated CI runs mock HTTP adapters without GPU or live quota consumption, while manual staging evaluations benchmark real Gemini and local Ollama models.
+- Live AI endpoints (`assistant`, `copilot`, `conversations/{id}/analyze`) follow the fail-closed provider chain (`Gemini Primary -> Gemini Secondary -> Optional Ollama Fallback -> HTTP 503 Unavailable`) and never fabricate canned text as an AI response (`PR #197`); UI demos without live providers remain explicitly isolated on read-only `/demo` (`DemoStatusBanner` reports `"AI unavailable"` honestly).
 
 ## Security Considerations
 

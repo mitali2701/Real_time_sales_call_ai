@@ -8,21 +8,28 @@ Interactive OpenAPI schema documentation for implemented endpoints is served at 
 
 | Method | Path (Alias) | Auth / Guards | Success | Notes |
 |---|---|---|---|---|
-| `GET` | `/health` (`/api/v1/health`) | Public | `200` | Liveness probe returning `service`, `version`, and `environment`. |
-| `GET` | `/ready` (`/api/v1/ready`) | Public | `200` / `503` | Verifies PostgreSQL `SELECT 1` (`503` if unconfigured/unavailable) and probes LLM adapter (`ollama_primary`, `ollama_secondary`, or `deterministic_fallback`). |
+| `GET` | `/health` (`/api/v1/health`) | Public | `200` | Liveness probe returning `service`, `version`, and `environment` (`Cache-Control: no-store`). |
+| `GET` | `/ready` (`/api/v1/ready`) | Public | `200` / `503` | Verifies PostgreSQL `SELECT 1` (`503` if unconfigured/unavailable) and probes LLM adapter (`gemini_primary`, `gemini_secondary`, `ollama_fallback`, `ollama_primary`, `ollama_secondary`, `openai_compatible_*`, or `unavailable`) with `Cache-Control: no-store`. |
 
 ## Implemented Authentication Endpoints (`CNV-009` + `CNV-010`)
 
 | Method | Path (Alias) | Auth / Guards | Success | Notes |
 |---|---|---|---|---|
 | `POST` | `/api/v1/auth/register` | Public + `auth_register` rate limit | `202 MessageOut` | Creates org, owner user, `verify_email` token (24 h TTL), audit event; non-enumerating on duplicates (`B-01`, `B-02`). |
-| `GET` | `/api/v1/auth/verify` | Public + single-use query `token` | `204` | Marks `email_verified_at`, rejects expired/reused/wrong-purpose tokens (`400`). |
+| `GET` | `/api/v1/auth/verify` | Public + `auth_verify` rate limit + single-use query `token` | `204` | Marks `email_verified_at`, rejects expired/reused/wrong-purpose tokens (`400`). |
+| `POST` | `/api/v1/auth/verify/resend` | Public + `auth_verify_resend_ip` & `auth_verify_resend_account` | `202 MessageOut` | Issues replacement `verify_email` token (invalidates prior unused tokens) for unverified accounts; non-enumerating `202` regardless. |
 | `POST` | `/api/v1/auth/login` | Public + `auth_login_ip` & `auth_login_account` limits/backoff | `200 SessionOut` | Argon2id check, generic `401`, session rotation (`S-06`), sets `__Host-convora_sid` cookie. |
 | `POST` | `/api/v1/auth/password-reset/request` (`/api/v1/auth/forgot-password`) | Public + `auth_reset_request_ip` & `auth_reset_request_account` | `202 MessageOut` | Issues 15 min single-use `password_reset` token if user exists; identical `202` response regardless (`FR-AUTH-04`). |
 | `POST` | `/api/v1/auth/password-reset/confirm` (`/api/v1/auth/reset-password`) | Public + `auth_reset_confirm_ip` & `auth_reset_confirm_token` | `204` | Atomically consumes token, sets Argon2id hash, revokes **all** user sessions, clears cookie (`B-06`). |
 | `POST` | `/api/v1/auth/logout` | Cookie session + CSRF/Origin | `204` | Immediately revokes current session (`B-05`) and clears cookie. |
 | `POST` | `/api/v1/auth/logout-all` | Cookie session + CSRF/Origin | `204` | Revokes all active sessions for caller's `user_id` (`auth.logout_all`) and clears cookie. |
+| `GET` | `/api/v1/auth/providers` | Public | `200 AuthProvidersOut` | Non-secret auth capabilities (`github_oauth_enabled`, `max_orgs_per_user`, `invite_links_enabled`). |
+| `GET` | `/api/v1/auth/github/start` | Public (or Cookie session for `mode=link`) + `auth_oauth_start` limit | `302` | Starts GitHub OAuth 2.0 + PKCE `S256` flow with AES-GCM encrypted `HttpOnly` state cookie. |
+| `GET` | `/api/v1/auth/github/callback` | Public + `auth_oauth_callback` limit | `302` | Verifies state/PKCE, GitHub primary verified email, prevents silent password-account takeover, enforces MFA, sets session cookie. |
 | `GET` | `/api/v1/me` | Cookie session | `200 MeOut` | Returns user, active org, role, CSRF token (`B-07`). |
+| `GET` | `/api/v1/me/oauth` | Cookie session | `200 MeOAuthOut` | Lists linked external OAuth identities and `has_password` flag without exposing OAuth tokens. |
+| `POST` | `/api/v1/me/password` | Cookie session + CSRF | `200 MessageOut` | Verifies current password, enforces policy, updates Argon2id hash, and revokes all user sessions. |
+| `GET` | `/api/v1/me/export` | Cookie session | `200 MeExportOut` | Exports authenticated user profile & org memberships without hashes, tokens, or MFA secrets. |
 
 ### Error & Rate-Limit Response Contract (`RFC 9457 application/problem+json`)
 Rate-limited endpoints include `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset` (UNIX epoch seconds). Blocked requests return HTTP `429` with `Retry-After` and no internal keys, account indicators, or stack traces:
@@ -56,6 +63,7 @@ Database errors on `rate_limit_buckets` fail closed with HTTP `503` (`rate-limit
 | `auth_login_ip` | `RATE_LIMIT_LOGIN_IP_*` | `20` | `300 s` | IP |
 | `auth_login_account` | `RATE_LIMIT_LOGIN_FAILURE_*`, `RATE_LIMIT_LOGIN_LOCKOUT_SECONDS`, `RATE_LIMIT_LOGIN_DELAY_*` | `5` failures (`0, 0.25, 0.5, 1.0, 2.0 s` progressive delay) | `900 s` window / `60 s` lockout | Normalized account email HMAC |
 | `auth_reset_request_*` | `RATE_LIMIT_RESET_REQUEST_*` | `3` | `900 s` | IP + account email HMAC |
+| `auth_verify_resend_*` | `RATE_LIMIT_VERIFY_RESEND_*` | `3` | `900 s` | IP + account email HMAC |
 | `auth_reset_confirm_*` | `RATE_LIMIT_RESET_CONFIRM_*` | `5` | `900 s` | IP + token hash HMAC |
 | `upload` | `RATE_LIMIT_UPLOAD_*` | `20` | `60 s` | IP + org (when authenticated) |
 | `ai` | `RATE_LIMIT_AI_*` | `30` | `60 s` | IP + org (when authenticated) |
@@ -83,7 +91,7 @@ Canonical system roles (`roles` table & [`apps/api/app/core/permissions.py`](../
 ## Tenant Isolation Guarantees (`CNV-012` + `CNV-016`)
 
 - [`apps/api/app/core/tenancy.py`](../../apps/api/app/core/tenancy.py) enforces server-derived `TenantContext` strictly from authenticated session memberships (`TenantContextMiddleware`, `resolve_tenant_context`, `require_tenant_context`) and rejects conflicting client `X-Org-Id`, `X-Tenant-Id`, or `?org_id=` overrides with `403 tenant-context-invalid`.
-- All tables carrying `org_id` (`organization_memberships`, `invitations`, `audit_logs`, `organization_settings`, `products`, `offers`, `file_objects`, `knowledge_documents`, `document_versions`, `document_chunks`, `jobs`, `branches`, `retention_policies`) are registered in `TENANT_TABLE_CATALOGUE`, enforce `ENABLE` + `FORCE ROW LEVEL SECURITY` in PostgreSQL via migrations `0001`, `0005`, `0008`, `0009`, `0010`, and `0011`, and return 0 rows when `app.org_id` is unset.
+- All `31` tenant tables carrying `org_id` are registered in `TENANT_TABLE_CATALOGUE` (`apps/api/app/core/tenancy.py`), enforce `ENABLE` + `FORCE ROW LEVEL SECURITY` in PostgreSQL across migrations `0001`–`0022`, and return 0 rows when `app.org_id` is unset.
 - `TenantScopedRepository` and AST check `find_raw_tenant_text_queries()` ban un-scoped queries and raw SQL `text()` calls on tenant tables.
 
 ## Audit Logging Endpoints (`CNV-013`)
@@ -100,6 +108,7 @@ TOTP secrets are envelope-encrypted at rest (`AES-256-GCM` with `DATA_ENCRYPTION
 
 | Method | Path | Auth | Success | Notes |
 |---|---|---|---|---|
+| `GET` | `/api/v1/auth/mfa/session` | MFA-pending or active cookie session | `200 SessionOut` | Returns derived CSRF token and session metadata for OAuth MFA challenges. |
 | `POST` | `/api/v1/auth/mfa/verify` | MFA-pending cookie + CSRF | `200 SessionOut` | Verifies TOTP or single-use recovery code; rotates session ID & CSRF. |
 | `GET` | `/api/v1/me/mfa` | Cookie session | `200 MfaStatusOut` | Returns enrollment state, recovery count, and step-up freshness. |
 | `POST` | `/api/v1/me/mfa/enroll` | Cookie session + CSRF | `200 MfaEnrollOut` | Generates encrypted pending TOTP secret + `otpauth://` URI. |
@@ -165,14 +174,15 @@ Persisted resumable 7-step setup ([`apps/api/app/orgs/setup.py`](../../apps/api/
 | `PUT` | `/api/v1/org/ai-settings` | `org:write` + CSRF | `200 AiSettingsOut` | Enforces exact typed confirmation phrase when enabling cloud opt-in (`422` otherwise). |
 | `GET` | `/api/v1/org/retention` | `org:read` | `200 RetentionPolicyOut` | Reads tenant retention bounds and caller disclosure copy. |
 | `PUT` | `/api/v1/org/retention` | `privacy:manage` (`owner`) + CSRF | `200 RetentionPolicyOut` | Updates transcript/audit/audio retention days within bounds (`403` for admin/manager). |
+| `POST` | `/api/v1/org/retention/purge` | `privacy:manage` (`owner`) + CSRF | `200 RetentionPurgeOut` | Owner-only immediate trigger for tenant retention cleanup of expired conversations and temp audio blobs. |
 
 ## AI Adapters & Model Health (`CNV-023`)
 
-Provider-neutral [`LLMAdapter`](../../apps/api/app/ai/adapters/base.py) protocol with streaming [`OllamaHttpLLMAdapter`](../../apps/api/app/ai/adapters/ollama.py) enforcing private/loopback URL allow-listing, connect/first-token/total timeouts, structured JSON output, and database-backed [`model_configs`](../../apps/api/alembic/versions/0013_model_configs.py).
+Provider-neutral [`LLMAdapter`](../../apps/api/app/ai/adapters/base.py) protocol supporting Google Gemini free-tier primary/secondary chain ([`GeminiLLMAdapter`](../../apps/api/app/ai/adapters/gemini.py)), private/tunneled [`OllamaHttpLLMAdapter`](../../apps/api/app/ai/adapters/ollama.py) (optional final fallback), and opt-in [`OpenAICompatibleLLMAdapter`](../../apps/api/app/ai/adapters/openai_compat.py) behind `ALLOW_CLOUD_INFERENCE=true`, failing closed with HTTP `503` when every configured provider is unavailable.
 
 | Method | Path | Auth / Permission | Success | Notes |
 |---|---|---|---|---|
-| `GET` | `/api/v1/ai/health` | `org:read` | `200 AiHealthOut` | Runs lightweight generation probe against primary & secondary models; degrades cleanly to fallback state if Ollama is offline. |
+| `GET` | `/api/v1/ai/health` | `org:read` | `200 AiHealthOut` | Probes primary, secondary, and optional Ollama fallback models; reports real availability without fabricating AI responses. |
 
 ## Consent, Speech, Conversation Analysis, Copilot & Diarization (`CNV-026`–`CNV-030`)
 
@@ -187,10 +197,12 @@ Provider-neutral [`LLMAdapter`](../../apps/api/app/ai/adapters/base.py) protocol
 | `POST` | `/api/v1/conversations/{conversation_id}/consent` | `conv:write` + CSRF | `201 ConsentRecordOut` | Appends immutable consent record; withdrawal cascades audio/transcript deletion. |
 | `GET` | `/api/v1/conversations/{conversation_id}/consent` | `conv:read` | `200 ConsentRecordOut[]` | Lists append-only consent history for the conversation. |
 | `POST` | `/api/v1/conversations/{conversation_id}/live-gate` | `conv:write` + CSRF | `200 LiveGateOut` | Verifies active consent before starting live capture (`409` if missing). |
+| `GET` | `/api/v1/privacy/export` | `privacy:manage` | `200 PrivacyExportOut` | Owner-only audited GDPR customer data export (profile, consent trail, segments). |
 | `POST` | `/api/v1/privacy/delete` | `privacy:manage` + CSRF | `200 PrivacyDeleteOut` | Purges customer conversations, audio, and transcript data within active org. |
 | `POST` | `/api/v1/conversations/{conversation_id}/audio` | `conv:write` + CSRF + `upload` rate limit | `202 AudioUploadOut` | Consent-gated magic-byte validated audio upload/chunk transcription (`CNV-026`). |
 | `GET` | `/api/v1/conversations/{conversation_id}/segments` | `conv:read` | `200 TranscriptSegmentOut[]` | Returns ordered timestamped transcript segments. |
-| `POST` | `/api/v1/conversations/{conversation_id}/analyze` | `conv:write` + CSRF + `ai` rate limit | `200 ConversationAnalysisV1Out` | Runs template-constrained, PII-masked v1 analysis with deterministic fallback (`CNV-028`). |
+| `GET` | `/api/v1/speech/health` | `conv:read` | `200 SttHealthOut` | Reports configured STT backend (`stub`, `faster_whisper`, or `http_whisper`), readiness, `ffmpeg_available`, and audio limits without loading Whisper weights. |
+| `POST` | `/api/v1/conversations/{conversation_id}/analyze` | `conv:write` + CSRF + `ai` rate limit | `200 ConversationAnalysisV1Out` | Runs template-constrained, PII-masked v1 analysis failing closed with `503` when providers are unavailable (`CNV-028`). |
 | `GET` | `/api/v1/conversations/{conversation_id}/suggestions` | `conv:read` + `catalog:read` + `kb:read` | `200 SalesCopilotOut` | Returns SQL-grounded, KB-cited, draft-only Sales Copilot suggestions (`CNV-029`). |
 | `GET` | `/api/v1/conversations/{conversation_id}/speakers` | `conv:read` | `200 SpeakersResponseOut` | Lists diarized speaker labels and roles (`CNV-030`). |
 | `PATCH` | `/api/v1/conversations/{conversation_id}/speakers` | `conv:write` + CSRF | `200 SpeakersResponseOut` | Confirms or reassigns speaker roles (`salesperson`/`customer`) and syncs segments (`CNV-030`). |
@@ -251,6 +263,6 @@ Provider-neutral [`LLMAdapter`](../../apps/api/app/ai/adapters/base.py) protocol
 
 ## Migrations (`apps/api/`)
 ```powershell
-alembic upgrade head   # applies 0001 -> 0002 -> ... -> 0021
+alembic upgrade head   # applies 0001 -> 0002 -> ... -> 0022
 alembic check          # verifies zero ORM/schema drift
 ```

@@ -1,5 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Building2, ShieldAlert, Sparkles, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -7,14 +8,23 @@ import {
   applyOrgTemplate,
   getActiveOrganization,
   getActiveOrgTemplate,
+  getAiHealth,
+  getOrgAiSettings,
+  getOrgRetentionPolicy,
   listIndustryTemplates,
+  runOrgRetentionPurge,
   updateActiveOrganization,
+  updateOrgAiSettings,
+  updateOrgRetentionPolicy,
 } from "../api/endpoints";
+import type { AiToneName } from "../api/types";
 import { Alert } from "../components/ui/Alert";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
+import { ConfirmDialog } from "../components/ui/ConfirmDialog";
 import { Input } from "../components/ui/Input";
 import { LoadingState } from "../components/ui/LoadingState";
+import { PageHeader } from "../components/ui/PageHeader";
 import { Link } from "react-router-dom";
 import { useAuth } from "../features/auth/auth-context";
 import { hasPermission } from "../lib/permissions";
@@ -31,10 +41,27 @@ export function OrgSettingsPage() {
   const queryClient = useQueryClient();
   const orgId = user?.active_org_id ?? "";
   const canEdit = hasPermission(user?.role, "org:write");
+  const canManagePrivacy = hasPermission(user?.role, "privacy:manage");
   const [saved, setSaved] = useState(false);
   const [templateSaved, setTemplateSaved] = useState<string | null>(null);
   const [selectedSlug, setSelectedSlug] = useState("");
   const [preserveOverrides, setPreserveOverrides] = useState(true);
+
+  const [aiTone, setAiTone] = useState<AiToneName>("professional");
+  const [aiLang, setAiLang] = useState("en");
+  const [aiRulesText, setAiRulesText] = useState("");
+  const [cloudOptIn, setCloudOptIn] = useState(false);
+  const [cloudPhrase, setCloudPhrase] = useState("");
+  const [aiSavedNotice, setAiSavedNotice] = useState<string | null>(null);
+
+  const [transcriptDays, setTranscriptDays] = useState(365);
+  const [auditDays, setAuditDays] = useState(730);
+  const [audioRetentionEnabled, setAudioRetentionEnabled] = useState(false);
+  const [audioDays, setAudioDays] = useState(30);
+  const [consentNotice, setConsentNotice] = useState("");
+  const [retentionNotice, setRetentionNotice] = useState<string | null>(null);
+  const [confirmPurgeOpen, setConfirmPurgeOpen] = useState(false);
+  const [purgeResult, setPurgeResult] = useState<string | null>(null);
 
   const orgQuery = useQuery({
     queryKey: ["org", orgId, "profile"],
@@ -54,6 +81,50 @@ export function OrgSettingsPage() {
     enabled: Boolean(orgId),
   });
 
+  const aiSettingsQuery = useQuery({
+    queryKey: ["org", orgId, "ai-settings"],
+    queryFn: getOrgAiSettings,
+    enabled: Boolean(orgId),
+    retry: false,
+  });
+
+  const aiHealthQuery = useQuery({
+    queryKey: ["ai", "health"],
+    queryFn: getAiHealth,
+    enabled: Boolean(orgId),
+    retry: false,
+  });
+
+  const retentionQuery = useQuery({
+    queryKey: ["org", orgId, "retention"],
+    queryFn: getOrgRetentionPolicy,
+    enabled: Boolean(orgId),
+    retry: false,
+  });
+
+  const [syncedAiData, setSyncedAiData] = useState<typeof aiSettingsQuery.data>(undefined);
+  if (aiSettingsQuery.data && aiSettingsQuery.data !== syncedAiData) {
+    setSyncedAiData(aiSettingsQuery.data);
+    const a = aiSettingsQuery.data;
+    setAiTone((a.tone as AiToneName) || "professional");
+    setAiLang(a.response_language || "en");
+    setAiRulesText(a.escalation_rules.join("\n"));
+    setCloudOptIn(a.cloud_opt_in);
+    setCloudPhrase(a.cloud_opt_in ? a.required_confirmation_phrase : "");
+  }
+
+  const [syncedRetentionData, setSyncedRetentionData] =
+    useState<typeof retentionQuery.data>(undefined);
+  if (retentionQuery.data && retentionQuery.data !== syncedRetentionData) {
+    setSyncedRetentionData(retentionQuery.data);
+    const r = retentionQuery.data;
+    setTranscriptDays(r.transcript_days);
+    setAuditDays(r.audit_days);
+    setAudioRetentionEnabled(r.audio_retention_enabled);
+    setAudioDays(r.audio_days);
+    setConsentNotice(r.consent_notice);
+  }
+
   const {
     register,
     reset,
@@ -70,16 +141,21 @@ export function OrgSettingsPage() {
     }
   }, [orgQuery.data, reset]);
 
-  useEffect(() => {
+  const [prevOrgId, setPrevOrgId] = useState(orgId);
+  if (prevOrgId !== orgId) {
+    setPrevOrgId(orgId);
     setSaved(false);
     setTemplateSaved(null);
-  }, [orgId]);
+  }
 
-  useEffect(() => {
-    if (orgTemplateQuery.data) {
-      setSelectedSlug(orgTemplateQuery.data.template_slug);
+  const templateSlugFromServer = orgTemplateQuery.data?.template_slug ?? null;
+  const [prevTemplateSlug, setPrevTemplateSlug] = useState(templateSlugFromServer);
+  if (prevTemplateSlug !== templateSlugFromServer) {
+    setPrevTemplateSlug(templateSlugFromServer);
+    if (templateSlugFromServer) {
+      setSelectedSlug(templateSlugFromServer);
     }
-  }, [orgTemplateQuery.data]);
+  }
 
   const updateMutation = useMutation({
     mutationFn: updateActiveOrganization,
@@ -100,6 +176,49 @@ export function OrgSettingsPage() {
     },
   });
 
+  const saveAiMutation = useMutation({
+    mutationFn: () =>
+      updateOrgAiSettings({
+        tone: aiTone,
+        response_language: aiLang.trim() || "en",
+        escalation_rules: aiRulesText
+          .split(/\r?\n/)
+          .map((s) => s.trim())
+          .filter(Boolean),
+        cloud_opt_in: cloudOptIn,
+        cloud_opt_in_confirmation: cloudOptIn ? cloudPhrase.trim() : null,
+      }),
+    onSuccess: async () => {
+      setAiSavedNotice("AI policy & inference settings saved.");
+      await queryClient.invalidateQueries({ queryKey: ["org", orgId, "ai-settings"] });
+    },
+  });
+
+  const saveRetentionMutation = useMutation({
+    mutationFn: () =>
+      updateOrgRetentionPolicy({
+        transcript_days: transcriptDays,
+        audit_days: auditDays,
+        audio_retention_enabled: audioRetentionEnabled,
+        audio_days: audioDays,
+        consent_notice: consentNotice.trim(),
+      }),
+    onSuccess: async () => {
+      setRetentionNotice("Retention & call consent policy updated.");
+      await queryClient.invalidateQueries({ queryKey: ["org", orgId, "retention"] });
+    },
+  });
+
+  const purgeMutation = useMutation({
+    mutationFn: runOrgRetentionPurge,
+    onSuccess: (summary) => {
+      setConfirmPurgeOpen(false);
+      setPurgeResult(
+        `Purge complete: ${summary.conversations_deleted} expired conversation(s) and ${summary.audio_blobs_removed} audio object(s) removed.`,
+      );
+    },
+  });
+
   if (orgQuery.isLoading) {
     return <LoadingState label="Loading organization profile..." />;
   }
@@ -111,20 +230,22 @@ export function OrgSettingsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900">Organization Settings</h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Configure organization details scoped to the active tenant.
-          </p>
-        </div>
-        {orgQuery.data ? (
-          <div className="flex items-center gap-2">
-            <Badge tone="success">{orgQuery.data.status}</Badge>
-            <Badge tone="neutral">Plan: {orgQuery.data.plan}</Badge>
-          </div>
-        ) : null}
-      </div>
+      <PageHeader
+        eyebrow="Workspace Governance"
+        title="Organization Settings"
+        subtitle="Configure organization details scoped to the active tenant."
+        icon={Building2}
+        tone="plum"
+        breadcrumbs={[{ label: "Workspace", to: "/dashboard" }, { label: "Organization" }]}
+        badges={
+          orgQuery.data ? (
+            <div className="flex items-center gap-2">
+              <Badge tone="teal">{orgQuery.data.status}</Badge>
+              <Badge tone="plum">Plan: {orgQuery.data.plan}</Badge>
+            </div>
+          ) : null
+        }
+      />
 
       {orgQuery.error ? (
         <Alert error={orgQuery.error} onRetry={() => void orgQuery.refetch()} />
@@ -139,7 +260,7 @@ export function OrgSettingsPage() {
       <form
         onSubmit={(e) => void handleSubmit(onSubmit)(e)}
         noValidate
-        className="space-y-4 rounded-xl border border-slate-200 bg-white p-6"
+        className="space-y-4 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs"
       >
         <Input
           label="Organization name"
@@ -158,7 +279,7 @@ export function OrgSettingsPage() {
             Save settings
           </Button>
         ) : (
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-[#554c66]">
             Read-only access: only owners or admins can update organization profile fields.
           </p>
         )}
@@ -166,14 +287,14 @@ export function OrgSettingsPage() {
 
       <section
         aria-label="Industry Template Configuration"
-        className="space-y-4 rounded-xl border border-slate-200 bg-white p-6"
+        className="space-y-4 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-lg font-semibold text-slate-900">
+            <h2 className="text-lg font-bold text-[#1c1726]">
               Industry Template &amp; Snapshot
             </h2>
-            <p className="mt-1 text-xs text-slate-600">
+            <p className="mt-1 text-xs text-[#554c66]">
               Tenant settings store an isolated snapshot copied from the global catalogue.
             </p>
           </div>
@@ -242,11 +363,13 @@ export function OrgSettingsPage() {
           <div className="space-y-4">
             <div className="grid gap-3 md:grid-cols-2">
               <div>
-                <label className="block text-sm font-medium text-slate-700">
+                <label className="block text-sm font-semibold text-[#221933]">
                   <span>Industry template selector</span>
                   <select
+                    id="org-template-selector"
+                    name="templateSlug"
                     aria-label="Industry template selector"
-                    className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none disabled:bg-slate-100"
+                    className="mt-1 block w-full rounded-lg border border-[#d4cab9] bg-[#fffdf9] px-3 py-2 text-sm text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9] disabled:bg-[#f3efe8]"
                     disabled={!canEdit || applyTemplateMutation.isPending}
                     value={selectedSlug || orgTemplateQuery.data.template_slug}
                     onChange={(e) => {
@@ -270,10 +393,10 @@ export function OrgSettingsPage() {
                     return null;
                   }
                   return (
-                    <div className="mt-2 space-y-1 text-xs text-slate-600">
+                    <div className="mt-2 space-y-1 text-xs text-[#554c66]">
                       <p>{activeSelection.description}</p>
                       {activeSelection.compliance_notice ? (
-                        <p className="font-medium text-amber-800">
+                        <p className="font-medium text-[#b45309]">
                           Compliance Notice: {activeSelection.compliance_notice}
                         </p>
                       ) : null}
@@ -283,13 +406,15 @@ export function OrgSettingsPage() {
               </div>
 
               <div className="flex flex-col justify-end gap-2">
-                <label className="inline-flex items-center gap-2 text-xs text-slate-700">
+                <label className="inline-flex items-center gap-2 text-xs text-[#3c344a]">
                   <input
+                    id="org-preserve-overrides"
+                    name="preserveOverrides"
                     type="checkbox"
                     checked={preserveOverrides}
                     disabled={!canEdit || applyTemplateMutation.isPending}
                     onChange={(e) => setPreserveOverrides(e.target.checked)}
-                    className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+                    className="h-4 w-4 rounded border-[#d4cab9] accent-[#6d28d9]"
                   />
                   Preserve existing custom overrides when applying/upgrading
                 </label>
@@ -327,7 +452,7 @@ export function OrgSettingsPage() {
                     ) : null}
                   </div>
                 ) : (
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-[#554c66]">
                     Read-only access: only owners or admins can apply or upgrade industry templates.
                   </p>
                 )}
@@ -335,7 +460,7 @@ export function OrgSettingsPage() {
             </div>
 
             <div>
-              <h3 className="text-sm font-medium text-slate-800">
+              <h3 className="text-sm font-bold text-[#221933]">
                 Active Product Schema Preview (
                 {Object.keys(orgTemplateQuery.data.effective_product_schema.properties).length}{" "}
                 fields)
@@ -348,17 +473,17 @@ export function OrgSettingsPage() {
                     return (
                       <li
                         key={key}
-                        className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                        className="rounded-xl border border-[#e5ded1] bg-[#faf8f5] px-3 py-2 text-xs"
                       >
-                        <div className="flex items-center justify-between gap-2 font-medium text-slate-900">
+                        <div className="flex items-center justify-between gap-2 font-semibold text-[#1c1726]">
                           <span>{prop.title || key}</span>
-                          <span className="text-[11px] uppercase text-slate-500">
+                          <span className="text-[11px] uppercase text-[#554c66]">
                             {prop.type}
                             {isRequired ? " • required" : ""}
                           </span>
                         </div>
                         {prop.enum?.length ? (
-                          <p className="mt-1 text-[11px] text-slate-600">
+                          <p className="mt-1 text-[11px] text-[#554c66]">
                             Options: {prop.enum.join(", ")}
                           </p>
                         ) : null}
@@ -369,18 +494,261 @@ export function OrgSettingsPage() {
               </ul>
             </div>
 
-            <div className="flex flex-wrap gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
-              <Link to="/onboarding" className="font-medium text-indigo-600 hover:underline">
+            <div className="flex flex-wrap gap-3 rounded-xl border border-[#e5ded1] bg-[#faf8f5] px-3 py-2.5 text-xs text-[#3c344a]">
+              <Link to="/onboarding" className="font-semibold text-[#6d28d9] hover:text-[#5b21b6] hover:underline">
                 Open 7-Step Business Onboarding Wizard
               </Link>
               <span>•</span>
-              <Link to="/products" className="font-medium text-indigo-600 hover:underline">
+              <Link to="/products" className="font-semibold text-[#6d28d9] hover:text-[#5b21b6] hover:underline">
                 Open Products &amp; Offers Catalogue
               </Link>
             </div>
           </div>
         ) : null}
       </section>
+
+      <section
+        aria-label="AI Assistant and Cloud Inference Policy"
+        className="space-y-4 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="flex items-center gap-2 text-lg font-bold text-[#1c1726]">
+              <Sparkles className="h-4 w-4 text-[#6d28d9]" aria-hidden="true" />
+              AI Policy &amp; Inference Provider
+            </h2>
+            <p className="mt-1 text-xs text-[#554c66]">
+              Configure assistant tone, escalation triggers, and cloud inference consent for this workspace.
+            </p>
+          </div>
+          {aiHealthQuery.data ? (
+            <Badge tone={aiHealthQuery.data.primary_healthy ? "teal" : "warning"}>
+              {aiHealthQuery.data.provider}: {aiHealthQuery.data.primary_model} (
+              {aiHealthQuery.data.primary_healthy
+                ? "healthy"
+                : aiHealthQuery.data.secondary_healthy
+                  ? "secondary active"
+                  : "unavailable"}
+              )
+            </Badge>
+          ) : null}
+        </div>
+
+        {aiSettingsQuery.error ? <Alert error={aiSettingsQuery.error} /> : null}
+        {saveAiMutation.error ? <Alert error={saveAiMutation.error} /> : null}
+        {aiSavedNotice ? (
+          <Alert variant="success" title="AI settings updated">
+            {aiSavedNotice}
+          </Alert>
+        ) : null}
+
+        <div className="grid gap-4 md:grid-cols-2">
+          <div className="space-y-1.5">
+            <label htmlFor="org-ai-tone" className="block text-sm font-semibold text-[#221933]">
+              Response tone
+            </label>
+            <select
+              id="org-ai-tone"
+              value={aiTone}
+              disabled={!canEdit}
+              onChange={(e) => setAiTone(e.target.value as AiToneName)}
+              className="w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726]"
+            >
+              <option value="professional">Professional</option>
+              <option value="friendly">Friendly</option>
+              <option value="concise">Concise</option>
+              <option value="consultative">Consultative</option>
+            </select>
+          </div>
+          <Input
+            label="Default response language"
+            value={aiLang}
+            disabled={!canEdit}
+            onChange={(e) => setAiLang(e.target.value)}
+          />
+        </div>
+
+        <div className="space-y-1.5">
+          <label htmlFor="org-ai-rules" className="block text-sm font-semibold text-[#221933]">
+            Escalation keywords / rules (one per line)
+          </label>
+          <textarea
+            id="org-ai-rules"
+            rows={3}
+            disabled={!canEdit}
+            value={aiRulesText}
+            onChange={(e) => setAiRulesText(e.target.value)}
+            className="w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726]"
+          />
+        </div>
+
+        <div className="space-y-3 rounded-xl border border-[#e5ded1] bg-[#faf8f5] p-4">
+          <label className="flex items-start gap-2.5 text-sm text-[#1c1726]">
+            <input
+              type="checkbox"
+              checked={cloudOptIn}
+              disabled={!canEdit}
+              onChange={(e) => setCloudOptIn(e.target.checked)}
+              className="mt-0.5 rounded border-[#d4cab9] text-[#6d28d9]"
+            />
+            <span>
+              <strong>Enable Cloud AI Inference (Gemini Free Tier)</strong> — when disabled, live AI endpoints fail closed unless a self-hosted Ollama endpoint is active.
+            </span>
+          </label>
+          {cloudOptIn ? (
+            <Input
+              label={`Confirmation phrase (${aiSettingsQuery.data?.required_confirmation_phrase ?? "ENABLE CLOUD INFERENCE"})`}
+              value={cloudPhrase}
+              disabled={!canEdit}
+              onChange={(e) => setCloudPhrase(e.target.value)}
+            />
+          ) : null}
+        </div>
+
+        {canEdit ? (
+          <Button
+            type="button"
+            isLoading={saveAiMutation.isPending}
+            onClick={() => {
+              setAiSavedNotice(null);
+              saveAiMutation.mutate();
+            }}
+          >
+            Save AI policy
+          </Button>
+        ) : null}
+      </section>
+
+      <section
+        aria-label="Data Retention and Privacy Purge"
+        className="space-y-4 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="flex items-center gap-2 text-lg font-bold text-[#1c1726]">
+              <ShieldAlert className="h-4 w-4 text-[#0f766e]" aria-hidden="true" />
+              Data Retention &amp; Consent Notice
+            </h2>
+            <p className="mt-1 text-xs text-[#554c66]">
+              Configure transcript/audit retention windows and call consent notice wording.
+            </p>
+          </div>
+          {canManagePrivacy ? (
+            <Button
+              type="button"
+              variant="danger"
+              onClick={() => {
+                setPurgeResult(null);
+                setConfirmPurgeOpen(true);
+              }}
+            >
+              <Trash2 className="h-4 w-4" aria-hidden="true" /> Run retention purge now
+            </Button>
+          ) : null}
+        </div>
+
+        {retentionQuery.error ? <Alert error={retentionQuery.error} /> : null}
+        {saveRetentionMutation.error ? <Alert error={saveRetentionMutation.error} /> : null}
+        {purgeMutation.error ? <Alert error={purgeMutation.error} /> : null}
+        {retentionNotice ? (
+          <Alert variant="success" title="Retention policy saved">
+            {retentionNotice}
+          </Alert>
+        ) : null}
+        {purgeResult ? (
+          <Alert variant="success" title="Retention cleanup finished">
+            {purgeResult}
+          </Alert>
+        ) : null}
+
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Input
+            label="Transcript retention (days)"
+            type="number"
+            min={7}
+            max={3650}
+            disabled={!canEdit}
+            value={String(transcriptDays)}
+            onChange={(e) => {
+              const n = Number(e.target.value);
+              if (Number.isFinite(n)) setTranscriptDays(n);
+            }}
+          />
+          <Input
+            label="Audit log retention (days)"
+            type="number"
+            min={30}
+            max={3650}
+            disabled={!canEdit}
+            value={String(auditDays)}
+            onChange={(e) => {
+              const n = Number(e.target.value);
+              if (Number.isFinite(n)) setAuditDays(n);
+            }}
+          />
+          <Input
+            label="Audio retention (days)"
+            type="number"
+            min={1}
+            max={365}
+            disabled={!canEdit || !audioRetentionEnabled}
+            value={String(audioDays)}
+            onChange={(e) => {
+              const n = Number(e.target.value);
+              if (Number.isFinite(n)) setAudioDays(n);
+            }}
+          />
+        </div>
+
+        <label className="flex items-center gap-2 text-sm text-[#1c1726]">
+          <input
+            type="checkbox"
+            checked={audioRetentionEnabled}
+            disabled={!canEdit}
+            onChange={(e) => setAudioRetentionEnabled(e.target.checked)}
+            className="rounded border-[#d4cab9] text-[#6d28d9]"
+          />
+          Retain uploaded audio objects temporarily for configured audio retention days
+        </label>
+
+        <div className="space-y-1.5">
+          <label htmlFor="org-consent-notice" className="block text-sm font-semibold text-[#221933]">
+            Call consent disclosure notice
+          </label>
+          <textarea
+            id="org-consent-notice"
+            rows={2}
+            disabled={!canEdit}
+            value={consentNotice}
+            onChange={(e) => setConsentNotice(e.target.value)}
+            className="w-full rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3.5 py-2.5 text-sm text-[#1c1726]"
+          />
+        </div>
+
+        {canEdit ? (
+          <Button
+            type="button"
+            isLoading={saveRetentionMutation.isPending}
+            onClick={() => {
+              setRetentionNotice(null);
+              saveRetentionMutation.mutate();
+            }}
+          >
+            Save retention policy
+          </Button>
+        ) : null}
+      </section>
+
+      <ConfirmDialog
+        open={confirmPurgeOpen}
+        title="Run Immediate Retention Purge?"
+        description="This permanently deletes expired conversations and temporary audio objects matching your organization's retention policy."
+        confirmLabel="Purge expired data"
+        variant="danger"
+        isBusy={purgeMutation.isPending}
+        onCancel={() => setConfirmPurgeOpen(false)}
+        onConfirm={() => purgeMutation.mutate()}
+      />
     </div>
   );
 }

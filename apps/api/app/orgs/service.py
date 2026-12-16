@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 from urllib.parse import quote
 
-from app.auth.email import EmailDeliveryError, EmailSender
+from app.auth.email import EmailDeliveryError, EmailSandboxRestrictedError, EmailSender
 from app.auth.repository import AuditEventInput, AuthRepository, SessionRecord
 from app.auth.security import (
     PasswordService,
@@ -121,6 +123,17 @@ class OrgService:
                 problem_type="validation",
             )
         now = datetime.now(UTC)
+        owned_count = await repo.count_user_owned_orgs(auth.user.id)
+        if owned_count >= self._settings.max_orgs_per_user:
+            raise ProblemError(
+                status=403,
+                title="Organization quota reached",
+                detail=(
+                    f"You have reached the free-tier limit of {self._settings.max_orgs_per_user} "
+                    "owned organizations per account."
+                ),
+                problem_type="org/quota-exceeded",
+            )
         ip_hash = hash_metadata(client_ip, self._settings.validated_secret_key)
         org = await repo.create_organization_with_owner(
             user_id=auth.user.id,
@@ -517,6 +530,31 @@ class OrgService:
         client_ip: str | None,
     ) -> InvitationRecord:
         """Create and email a hashed single-use expiring organization invitation."""
+        inv, _ = await self.create_invitation_with_delivery(
+            repo=repo,
+            auth_repo=auth_repo,
+            auth=auth,
+            email=email,
+            role_name=role_name,
+            delivery_mode="email",
+            request_id=request_id,
+            client_ip=client_ip,
+        )
+        return inv
+
+    async def create_invitation_with_delivery(
+        self,
+        *,
+        repo: OrgRepository,
+        auth_repo: AuthRepository,
+        auth: AuthenticatedSession,
+        email: str,
+        role_name: str,
+        delivery_mode: Literal["email", "link"],
+        request_id: str,
+        client_ip: str | None,
+    ) -> tuple[InvitationRecord, str | None]:
+        """Create a hashed single-use invitation, emailing or returning a one-time link."""
         if auth.active_org_id is None:
             raise _forbidden("No active organization selected.")
         if role_name not in ROLE_PERMISSIONS:
@@ -582,12 +620,16 @@ class OrgService:
                 result="success",
                 request_id=request_id,
                 ip_hash=ip_hash,
-                diff_summary={"role": inv.role},
+                diff_summary={"role": inv.role, "delivery_mode": delivery_mode},
             )
         )
 
         base_url = self._settings.app_base_url.rstrip("/")
         invite_url = f"{base_url}/accept-invite?token={quote(raw_token, safe='')}"
+        if delivery_mode == "link":
+            await repo.commit()
+            return inv, invite_url
+
         try:
             await self._email_sender.send_invitation_email(
                 to_email=inv.email,
@@ -596,6 +638,17 @@ class OrgService:
                 invitation_url=invite_url,
                 expires_at=expires_at,
             )
+        except EmailSandboxRestrictedError as exc:
+            raise ProblemError(
+                status=503,
+                title="External invitation delivery unavailable",
+                detail=(
+                    "Team invitation emails are limited to approved sandbox recipients during "
+                    "Free Public Beta because a custom email domain is not verified yet. "
+                    "No invitation was created or sent. Use Shareable Invite Link instead."
+                ),
+                problem_type="email-sandbox-restricted",
+            ) from exc
         except EmailDeliveryError as exc:
             raise ProblemError(
                 status=503,
@@ -605,7 +658,7 @@ class OrgService:
             ) from exc
 
         await repo.commit()
-        return inv
+        return inv, None
 
     async def revoke_invitation(
         self,
@@ -688,7 +741,7 @@ class OrgService:
                     problem_type="validation",
                 )
             validate_password_policy(password)
-            pw_hash = self._password_service.hash_password(password)
+            pw_hash = await asyncio.to_thread(self._password_service.hash_password, password)
             target_user_id = await repo.create_verified_user(
                 email=inv.email,
                 password_hash=pw_hash,
@@ -698,9 +751,12 @@ class OrgService:
             if current_auth is not None and current_auth.user.id == existing_user.id:
                 target_user_id = existing_user.id
             else:
-                if password is None or not self._password_service.verify_password(
-                    existing_user.password_hash, password
-                ):
+                password_valid = password is not None and await asyncio.to_thread(
+                    self._password_service.verify_password,
+                    existing_user.password_hash,
+                    password,
+                )
+                if not password_valid:
                     raise ProblemError(
                         status=401,
                         title="Authentication required",

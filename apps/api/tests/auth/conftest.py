@@ -26,7 +26,13 @@ from app.ai.schemas.tasks import ConversationAnalysisV1Out
 from app.analytics.repository import InMemoryAnalyticsRepository, get_analytics_repository
 from app.auth.email import ConsoleEmailSink
 from app.auth.mfa import MfaCredentialRecord, get_mfa_repository
-from app.auth.repository import AuditEventInput, SessionRecord, UserRecord
+from app.auth.repository import (
+    AuditEventInput,
+    OAuthIdentityRecord,
+    OAuthStateRecord,
+    SessionRecord,
+    UserRecord,
+)
 from app.auth.router import get_auth_repository
 from app.auth.security import PasswordService
 from app.business.products import (
@@ -342,6 +348,8 @@ class InMemoryAuthRepository:
 
     orgs: dict[uuid.UUID, InMemoryOrg] = field(default_factory=dict)
     users: dict[uuid.UUID, UserRecord] = field(default_factory=dict)
+    oauth_identities: list[OAuthIdentityRecord] = field(default_factory=list)
+    oauth_states: dict[uuid.UUID, OAuthStateRecord] = field(default_factory=dict)
     memberships: list[InMemoryMembership] = field(default_factory=list)
     email_tokens: dict[str, InMemoryEmailToken] = field(default_factory=dict)
     invitations: dict[uuid.UUID, InvitationRecord] = field(default_factory=dict)
@@ -451,6 +459,25 @@ class InMemoryAuthRepository:
             )
         )
         return user_id, org_id
+
+    async def replace_email_verification_token(
+        self,
+        *,
+        user_id: uuid.UUID,
+        token_hash: str,
+        expires_at: datetime,
+        now: datetime,
+    ) -> None:
+        for tok in self.email_tokens.values():
+            if tok.user_id == user_id and tok.purpose == "verify_email" and tok.used_at is None:
+                tok.used_at = now
+        self.email_tokens[token_hash] = InMemoryEmailToken(
+            id=uuid.uuid4(),
+            user_id=user_id,
+            token_hash=token_hash,
+            purpose="verify_email",
+            expires_at=expires_at,
+        )
 
     async def claim_email_verification_token(
         self,
@@ -592,6 +619,136 @@ class InMemoryAuthRepository:
             )
         )
 
+    async def get_oauth_identity(
+        self,
+        *,
+        provider: str,
+        provider_user_id: str,
+    ) -> OAuthIdentityRecord | None:
+        for row in self.oauth_identities:
+            if row.provider == provider and row.provider_user_id == provider_user_id:
+                return row
+        return None
+
+    async def list_user_oauth_identities(self, user_id: uuid.UUID) -> list[OAuthIdentityRecord]:
+        return [row for row in self.oauth_identities if row.user_id == user_id]
+
+    async def create_verified_oauth_user(
+        self,
+        *,
+        email: str,
+        password_hash: str,
+        provider: str,
+        provider_user_id: str,
+        provider_login: str,
+        now: datetime,
+    ) -> UserRecord:
+        uid = uuid.uuid4()
+        user = UserRecord(
+            id=uid,
+            email=email,
+            password_hash=password_hash,
+            email_verified_at=now,
+            is_platform_admin=False,
+        )
+        self.users[uid] = user
+        self.oauth_identities.append(
+            OAuthIdentityRecord(
+                id=uuid.uuid4(),
+                user_id=uid,
+                provider=provider,
+                provider_user_id=provider_user_id,
+                provider_login=provider_login,
+                verified_email=email,
+                created_at=now,
+                updated_at=now,
+            )
+        )
+        return user
+
+    async def upsert_oauth_identity(
+        self,
+        *,
+        user_id: uuid.UUID,
+        provider: str,
+        provider_user_id: str,
+        provider_login: str,
+        verified_email: str,
+        now: datetime,
+    ) -> OAuthIdentityRecord:
+        for idx, row in enumerate(self.oauth_identities):
+            if row.user_id == user_id and row.provider == provider:
+                updated = OAuthIdentityRecord(
+                    id=row.id,
+                    user_id=user_id,
+                    provider=provider,
+                    provider_user_id=provider_user_id,
+                    provider_login=provider_login,
+                    verified_email=verified_email,
+                    created_at=row.created_at,
+                    updated_at=now,
+                )
+                self.oauth_identities[idx] = updated
+                return updated
+        created = OAuthIdentityRecord(
+            id=uuid.uuid4(),
+            user_id=user_id,
+            provider=provider,
+            provider_user_id=provider_user_id,
+            provider_login=provider_login,
+            verified_email=verified_email,
+            created_at=now,
+            updated_at=now,
+        )
+        self.oauth_identities.append(created)
+        return created
+
+    async def create_oauth_state(
+        self,
+        *,
+        cookie_hash: str,
+        state_hash: str,
+        code_verifier: str,
+        next_path: str,
+        mode: str,
+        link_user_id: uuid.UUID | None,
+        expires_at: datetime,
+        now: datetime,
+    ) -> OAuthStateRecord:
+        rec = OAuthStateRecord(
+            id=uuid.uuid4(),
+            cookie_hash=cookie_hash,
+            state_hash=state_hash,
+            code_verifier=code_verifier,
+            next_path=next_path,
+            mode=mode,
+            link_user_id=link_user_id,
+            expires_at=expires_at,
+            consumed_at=None,
+            created_at=now,
+        )
+        self.oauth_states[rec.id] = rec
+        return rec
+
+    async def consume_oauth_state(
+        self,
+        *,
+        cookie_hash: str,
+        state_hash: str,
+        now: datetime,
+    ) -> OAuthStateRecord | None:
+        for sid, row in self.oauth_states.items():
+            if (
+                hmac.compare_digest(row.cookie_hash, cookie_hash)
+                and hmac.compare_digest(row.state_hash, state_hash)
+                and row.consumed_at is None
+                and row.expires_at > now
+            ):
+                updated = replace(row, consumed_at=now)
+                self.oauth_states[sid] = updated
+                return updated
+        return None
+
     async def commit(self) -> None:
         self.commits += 1
 
@@ -681,6 +838,16 @@ class InMemoryOrgRepository:
                 )
             )
         return items
+
+    async def count_user_owned_orgs(self, user_id: uuid.UUID) -> int:
+        owned = 0
+        for m in self._auth.memberships:
+            if m.user_id != user_id or m.role != "owner" or m.status != "active":
+                continue
+            org = self._auth.orgs.get(m.org_id)
+            if org is not None and org.status == "active":
+                owned += 1
+        return owned
 
     async def get_organization(self, org_id: uuid.UUID) -> OrgRecord | None:
         org = self._auth.orgs.get(org_id)

@@ -218,13 +218,13 @@ def test_r13_ai_health_endpoint_rbac_and_offline_resilience(
     assert ok_res.json()["primary_healthy"] is True
     assert ok_res.json()["fallback_active"] is False
 
-    # Offline adapter degrades gracefully to fallback state
+    # Offline adapter reports honest unavailable state (no fabricated fallback)
     app_ref.state.llm_adapter = DeterministicStubLLMAdapter(healthy=False)
     deg_res = owner_client.get("/api/v1/ai/health")
     assert deg_res.status_code == 200
-    assert deg_res.json()["status"] == "fallback"
+    assert deg_res.json()["status"] == "unavailable"
     assert deg_res.json()["primary_healthy"] is False
-    assert deg_res.json()["fallback_active"] is True
+    assert deg_res.json()["fallback_active"] is False
 
     # Unauthenticated request denied; every route guarded
     anon = auth_harness.new_client()
