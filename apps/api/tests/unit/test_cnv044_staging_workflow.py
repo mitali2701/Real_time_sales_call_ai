@@ -161,9 +161,22 @@ def test_deploy_production_workflow_security_invariants() -> None:
     assert "alembic upgrade head" in prod_wf
     assert "infra/scripts/smoke_check.py" in prod_wf
     assert "--branch=main" in prod_wf
+    prod_uses: list[str] = []
     for line in prod_wf.splitlines():
         m = re.search(r"^\s*-?\s*uses:\s*([^\s#]+)", line)
         if m:
             assert SHA_PIN_RE.match(m.group(1)), (
                 f"Production workflow action not SHA-pinned: {m.group(1)}"
             )
+            prod_uses.append(m.group(1))
+    stg_wf = (REPO_ROOT / ".github" / "workflows" / "deploy-staging.yml").read_text(
+        encoding="utf-8"
+    )
+    stg_uses = {
+        m.group(1)
+        for line in stg_wf.splitlines()
+        if (m := re.search(r"^\s*-?\s*uses:\s*([^\s#]+)", line))
+    }
+    assert set(prod_uses).issubset(stg_uses), (
+        f"Production uses refs must match verified staging pins: {set(prod_uses) - stg_uses}"
+    )
