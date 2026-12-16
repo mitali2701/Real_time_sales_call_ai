@@ -645,3 +645,93 @@ def test_upload_audio_opportunistically_sweeps_expired_temp_blobs(
     assert ok_res.status_code == 202
     assert stale_fid not in auth_harness.repo.file_objects
     assert org_id is not None
+
+
+def test_http_whisper_health_and_normalized_25mb_pipeline_failure(
+    auth_harness: AuthTestHarness,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """/speech/health exposes 25 MB limit and oversized WAV fails without HTTP post."""
+    client, csrf, _uid, _org_id = _register_and_login(
+        auth_harness, email="stt-25mb@example.com", org_name="Groq Sizing Org"
+    )
+    headers = _csrf(csrf)
+    app_ref = client.app
+    assert isinstance(app_ref, FastAPI)
+
+    cloud_settings = Settings(
+        _env_file=None,
+        stt_backend="http_whisper",
+        allow_cloud_inference=True,
+        stt_api_url="https://api.groq.com/openai/v1/audio/transcriptions",
+        stt_api_key=SecretStr("sk-groq-test-key"),
+        stt_api_model="whisper-large-v3-turbo",
+    )
+    app_ref.dependency_overrides[get_app_settings] = lambda: cloud_settings
+    health = client.get("/api/v1/speech/health")
+    assert health.status_code == 200, health.text
+    h_json = health.json()
+    assert h_json["backend"] == "http_whisper"
+    assert h_json["max_cloud_audio_bytes"] == 25 * 1024 * 1024
+    assert "25 MB normalized" in h_json["detail"]
+
+    conv_id = client.post(
+        "/api/v1/conversations",
+        headers=headers,
+        json={"channel": "upload", "title": "25 MB Limit Call"},
+    ).json()["id"]
+    for kind in ("recording", "transcription"):
+        assert (
+            client.post(
+                f"/api/v1/conversations/{conv_id}/consent",
+                headers=headers,
+                json={
+                    "consent_type": kind,
+                    "granted": True,
+                    "lawful_basis": "uploader_attestation",
+                },
+            ).status_code
+            == 201
+        )
+
+    called_upstream = False
+
+    def _fail_if_called(_req: httpx.Request) -> httpx.Response:
+        nonlocal called_upstream
+        called_upstream = True
+        return httpx.Response(500)
+
+    # Simulate ffmpeg normalizing an MP3/M4A clip into >25 MB 16 kHz mono WAV (~14 min clip)
+    from app.speech import service as speech_service_mod
+    from app.speech.normalizer import NormalizedAudio
+
+    monkeypatch.setattr(
+        speech_service_mod,
+        "normalize_audio_to_16k_mono_wav",
+        lambda *_a, **_kw: NormalizedAudio(
+            wav_bytes=b"\x00" * (25 * 1024 * 1024 + 64),
+            duration_seconds=840.0,
+            used_ffmpeg=True,
+        ),
+    )
+
+    with httpx.Client(transport=httpx.MockTransport(_fail_if_called)) as http_client:
+        app_ref.state.speech_transcriber = HttpWhisperTranscriber(
+            api_url="https://api.groq.com/openai/v1/audio/transcriptions",
+            api_key="sk-groq-test-key",
+            model="whisper-large-v3-turbo",
+            allow_cloud_inference=True,
+            resolve_dns=False,
+            client=http_client,
+        )
+        res = client.post(
+            f"/api/v1/conversations/{conv_id}/audio",
+            headers=headers,
+            files={"file": ("long.wav", _make_valid_wav_bytes(), "audio/wav")},
+        )
+    assert res.status_code == 202, res.text
+    payload = res.json()
+    assert payload["job"]["state"] == "failed"
+    assert "25 MB" in (payload["job"]["last_error"] or "")
+    assert payload["segments"] == []
+    assert called_upstream is False
