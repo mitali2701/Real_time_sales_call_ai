@@ -11,7 +11,7 @@ This guide covers setting up, migrating, running, and testing **CONVORA AI** (`a
 - **Node.js 22+** and **npm**
 - **Docker Desktop / Docker Engine** with Compose v2 (`docker compose`)
 - **FFmpeg** *(optional locally for `.mp3`/`.m4a`/`.webm` audio normalization; `.wav` files work directly)*
-- **Ollama** *(optional for local LLM inference; deterministic fallback runs cleanly when Ollama is absent)*
+- **Ollama / Gemini API Key** *(optional for live AI)* — pull a local Ollama model or configure a free-tier `GEMINI_API_KEY`; live AI endpoints fail closed with `503` when no real provider is active rather than returning fake text
 
 > [!NOTE]
 > On Windows, if `git` or `gh` are installed inside Visual Studio / GitHub CLI bundles, ensure their `cmd`/`bin` directories are present in your PowerShell `$env:PATH`.

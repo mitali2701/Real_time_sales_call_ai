@@ -4,7 +4,13 @@ on:
   pull_request:
     paths:
       - "apps/api/**"
+      - "docs/**"
+      - "infra/**"
+      - "apps/web/public/_headers"
       - ".github/workflows/ci-api.yml"
+      - ".github/workflows/deploy-staging.yml"
+      - ".github/workflows/zap-baseline.yml"
+      - ".github/workflows/security.yml"
   workflow_dispatch:
 
 permissions:

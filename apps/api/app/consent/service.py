@@ -20,6 +20,7 @@ from app.consent.repository import (
     ConsentRepository,
     ConsentType,
     ConversationRecord,
+    CustomerRecord,
     LawfulBasis,
     SqlConsentRepository,
     list_active_organization_ids,
@@ -416,6 +417,56 @@ class ConsentService:
         await repo.commit()
         self._delete_blobs_best_effort(org_id, blob_keys)
         return conv_count, len(blob_keys)
+
+    async def export_customer_data(
+        self,
+        *,
+        repo: ConsentRepository,
+        auth: AuthenticatedSession,
+        customer_id: uuid.UUID,
+        request_id: str,
+        client_ip: str,
+    ) -> tuple[CustomerRecord, list[tuple[ConversationRecord, list[ConsentRecordItem]]]]:
+        """Fetch customer + linked conversations + consent history and audit privacy export."""
+        if auth.active_org_id is None:
+            raise ProblemError(
+                status=403,
+                title="Active organization required",
+                detail="Active organization is required.",
+                problem_type="auth/org-required",
+            )
+        org_id = auth.active_org_id
+        customer = await repo.get_customer(org_id, customer_id)
+        if customer is None:
+            raise ProblemError(
+                status=404,
+                title="Customer not found",
+                detail="Customer not found in active organization.",
+                problem_type="not-found",
+            )
+        convs = [
+            c
+            for c in await repo.list_conversations(org_id=org_id, owner_user_id=None, limit=200)
+            if c.customer_id == customer_id
+        ]
+        items: list[tuple[ConversationRecord, list[ConsentRecordItem]]] = []
+        for conv in convs:
+            history = await repo.list_consent_history(org_id, conv.id)
+            items.append((conv, history))
+        await self._audit.record_security_event(
+            self._audit_adapter(repo),
+            org_id=org_id,
+            actor_user_id=auth.user.id,
+            action="customer.exported",
+            target_type="customer",
+            target_id=str(customer_id),
+            result="success",
+            request_id=request_id,
+            client_ip=client_ip,
+            diff_summary={"conversations_exported": len(items)},
+        )
+        await repo.commit()
+        return customer, items
 
     async def run_retention_purge_for_org(
         self,

@@ -125,10 +125,13 @@ export function PrivacyPage() {
               dedicated organization boundaries.
             </li>
             <li>
-              <strong>AI &amp; Speech Processing (Groq, when enabled):</strong> Provides optional
-              cloud speech transcription and draft reply generation within shared free usage limits.
-              When cloud limits are busy or disabled, CONVORA AI falls back safely to built-in
-              rule-based summaries and human review prompts.
+              <strong>AI &amp; Speech Processing (Gemini / Optional Cloud Providers):</strong>{" "}
+              When cloud AI inference is enabled, draft replies and call analysis are processed via
+              configured providers (such as Google Gemini Developer API free-tier models or an
+              optional private/tunneled Ollama host). Speech transcription uses configured Whisper
+              or stub backends. When all live AI providers are unavailable or quota-limited,
+              CONVORA AI returns an honest unavailable notice rather than fabricating synthetic AI
+              answers.
             </li>
             <li>
               <strong>Beta Verification Emails (Resend):</strong> Dispatches outbound signup and

@@ -80,3 +80,33 @@ class MeOut(_StrictModel):
     expires_at: datetime
     mfa_enabled: bool = False
     mfa_verified: bool = False
+
+
+class PasswordChangeIn(_StrictModel):
+    """Authenticated user password change request (invalidates existing sessions)."""
+
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=12, max_length=128)
+
+
+class MeExportMembershipOut(_StrictModel):
+    """Organization membership summary returned inside self-service data export."""
+
+    org_id: uuid.UUID
+    organization_name: str
+    industry: str
+    role: str
+    membership_status: str
+
+
+class MeExportOut(_StrictModel):
+    """GDPR personal account export (never exposes hashes, tokens, or MFA secrets)."""
+
+    exported_at: datetime
+    user_id: uuid.UUID
+    email: str
+    email_verified_at: datetime | None
+    mfa_enabled: bool
+    active_org_id: uuid.UUID | None
+    active_role: str | None
+    memberships: list[MeExportMembershipOut]

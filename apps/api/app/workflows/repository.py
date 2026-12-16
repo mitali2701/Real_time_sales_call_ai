@@ -584,7 +584,7 @@ class SqlWorkflowRepository:
                 select(Notification).where(
                     Notification.org_id == org_id,
                     Notification.id == notification_id,
-                    (Notification.user_id == user_id) | (Notification.user_id.is_(None)),
+                    Notification.user_id == user_id,
                 )
             )
         ).scalar_one_or_none()
@@ -862,9 +862,7 @@ class InMemoryWorkflowRepository:
         self, *, org_id: uuid.UUID, notification_id: uuid.UUID, user_id: uuid.UUID
     ) -> NotificationRecord | None:
         rec = self.notifications.get(notification_id)
-        if rec is None or rec.org_id != org_id:
-            return None
-        if rec.user_id is not None and rec.user_id != user_id:
+        if rec is None or rec.org_id != org_id or rec.user_id != user_id:
             return None
         updated = replace(rec, is_read=True)
         self.notifications[notification_id] = updated

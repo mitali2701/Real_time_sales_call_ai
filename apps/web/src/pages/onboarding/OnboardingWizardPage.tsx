@@ -350,7 +350,11 @@ export function OnboardingWizardPage() {
     setAiLanguage(data.ai_settings.response_language || "en");
     setEscalationText((data.ai_settings.escalation_rules || []).join("\n"));
     setCloudOptIn(Boolean(data.ai_settings.cloud_opt_in));
-    setCloudConfirmPhrase("");
+    setCloudConfirmPhrase(
+      data.ai_settings.cloud_opt_in
+        ? (data.ai_settings.required_confirmation_phrase ?? "ENABLE CLOUD INFERENCE")
+        : "",
+    );
 
     setTranscriptDays(data.retention.transcript_days);
     setAuditDays(data.retention.audit_days);
@@ -466,13 +470,28 @@ export function OnboardingWizardPage() {
         setLocalError("Caller consent notice must be at least 10 characters.");
         return;
       }
+      if (!Number.isFinite(transcriptDays) || transcriptDays < 7 || transcriptDays > 3650) {
+        setLocalError("Transcript retention must be between 7 and 3650 days.");
+        return;
+      }
+      if (!Number.isFinite(auditDays) || auditDays < 30 || auditDays > 3650) {
+        setLocalError("Audit log retention must be between 30 and 3650 days.");
+        return;
+      }
+      if (
+        audioRetentionEnabled &&
+        (!Number.isFinite(audioDays) || audioDays < 1 || audioDays > 365)
+      ) {
+        setLocalError("Audio retention must be between 1 and 365 days.");
+        return;
+      }
       stepMutation.mutate({
         step: "privacy",
         retention: {
-          transcript_days: Number(transcriptDays),
-          audit_days: Number(auditDays),
+          transcript_days: Math.trunc(transcriptDays),
+          audit_days: Math.trunc(auditDays),
           audio_retention_enabled: audioRetentionEnabled,
-          audio_days: Number(audioDays),
+          audio_days: Math.trunc(audioDays),
           consent_notice: consentNotice.trim(),
         },
       });
@@ -898,6 +917,11 @@ export function OnboardingWizardPage() {
                     setDragActive(false);
                     const dropped = e.dataTransfer.files?.[0];
                     if (dropped) {
+                      if (!/\.(pdf|txt|docx|csv)$/i.test(dropped.name) || dropped.size === 0 || dropped.size > 10 * 1024 * 1024) {
+                        setLocalError("Choose a non-empty .pdf, .txt, .docx, or .csv file up to 10 MB.");
+                        return;
+                      }
+                      setLocalError(null);
                       setKbFile(dropped);
                       if (!kbTitle) {
                         setKbTitle(dropped.name.replace(/\.[^.]+$/, ""));
@@ -922,6 +946,18 @@ export function OnboardingWizardPage() {
                     className="mt-3 text-xs text-[#3c344a]"
                     onChange={(e) => {
                       const picked = e.target.files?.[0] ?? null;
+                      if (
+                        picked &&
+                        (!/\.(pdf|txt|docx|csv)$/i.test(picked.name) ||
+                          picked.size === 0 ||
+                          picked.size > 10 * 1024 * 1024)
+                      ) {
+                        setLocalError("Choose a non-empty .pdf, .txt, .docx, or .csv file up to 10 MB.");
+                        e.target.value = "";
+                        setKbFile(null);
+                        return;
+                      }
+                      setLocalError(null);
                       setKbFile(picked);
                       if (picked && !kbTitle) {
                         setKbTitle(picked.name.replace(/\.[^.]+$/, ""));
@@ -956,6 +992,7 @@ export function OnboardingWizardPage() {
                   <Button
                     type="button"
                     variant="secondary"
+                    isLoading={uploadMutation.isPending}
                     disabled={!kbFile || kbTitle.trim().length < 2 || uploadMutation.isPending}
                     onClick={() => {
                       if (kbFile) {
@@ -1121,7 +1158,8 @@ export function OnboardingWizardPage() {
                   className="mt-1 h-4 w-4 rounded border-[#d97706] accent-[#b45309]"
                 />
                 <span>
-                  Enable optional Cloud LLM Fallback (OFF by default — local Ollama remains default)
+                  Enable optional Cloud LLM Fallback (required for Google Gemini and
+                  configured cloud AI providers)
                 </span>
               </label>
               {cloudOptIn ? (
@@ -1135,7 +1173,8 @@ export function OnboardingWizardPage() {
                 />
               ) : (
                 <p className="text-xs text-[#92400e]">
-                  Local-only inference stays enforced unless explicitly confirmed with the phrase above.
+                  Cloud AI opt-in is unchecked; opt in above and enter the confirmation phrase to
+                  permit workspace cloud model requests.
                 </p>
               )}
             </div>
@@ -1217,6 +1256,7 @@ export function OnboardingWizardPage() {
           </Button>
           <Button
             type="button"
+            isLoading={stepMutation.isPending}
             disabled={stepMutation.isPending || !canEditOrg}
             onClick={handleSaveCurrentStep}
           >

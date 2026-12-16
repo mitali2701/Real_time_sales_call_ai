@@ -8,8 +8,8 @@ Interactive OpenAPI schema documentation for implemented endpoints is served at 
 
 | Method | Path (Alias) | Auth / Guards | Success | Notes |
 |---|---|---|---|---|
-| `GET` | `/health` (`/api/v1/health`) | Public | `200` | Liveness probe returning `service`, `version`, and `environment`. |
-| `GET` | `/ready` (`/api/v1/ready`) | Public | `200` / `503` | Verifies PostgreSQL `SELECT 1` (`503` if unconfigured/unavailable) and probes LLM adapter (`ollama_primary`, `ollama_secondary`, `openai_compatible_primary`, `openai_compatible_secondary`, or `deterministic_fallback`). |
+| `GET` | `/health` (`/api/v1/health`) | Public | `200` | Liveness probe returning `service`, `version`, and `environment` (`Cache-Control: no-store`). |
+| `GET` | `/ready` (`/api/v1/ready`) | Public | `200` / `503` | Verifies PostgreSQL `SELECT 1` (`503` if unconfigured/unavailable) and probes LLM adapter (`gemini_primary`, `gemini_secondary`, `ollama_fallback`, `ollama_primary`, `ollama_secondary`, `openai_compatible_*`, or `unavailable`) with `Cache-Control: no-store`. |
 
 ## Implemented Authentication Endpoints (`CNV-009` + `CNV-010`)
 
@@ -24,6 +24,8 @@ Interactive OpenAPI schema documentation for implemented endpoints is served at 
 | `POST` | `/api/v1/auth/logout` | Cookie session + CSRF/Origin | `204` | Immediately revokes current session (`B-05`) and clears cookie. |
 | `POST` | `/api/v1/auth/logout-all` | Cookie session + CSRF/Origin | `204` | Revokes all active sessions for caller's `user_id` (`auth.logout_all`) and clears cookie. |
 | `GET` | `/api/v1/me` | Cookie session | `200 MeOut` | Returns user, active org, role, CSRF token (`B-07`). |
+| `POST` | `/api/v1/me/password` | Cookie session + CSRF | `200 MessageOut` | Verifies current password, enforces policy, updates Argon2id hash, and revokes all user sessions. |
+| `GET` | `/api/v1/me/export` | Cookie session | `200 MeExportOut` | Exports authenticated user profile & org memberships without hashes, tokens, or MFA secrets. |
 
 ### Error & Rate-Limit Response Contract (`RFC 9457 application/problem+json`)
 Rate-limited endpoints include `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset` (UNIX epoch seconds). Blocked requests return HTTP `429` with `Retry-After` and no internal keys, account indicators, or stack traces:
@@ -167,14 +169,15 @@ Persisted resumable 7-step setup ([`apps/api/app/orgs/setup.py`](../../apps/api/
 | `PUT` | `/api/v1/org/ai-settings` | `org:write` + CSRF | `200 AiSettingsOut` | Enforces exact typed confirmation phrase when enabling cloud opt-in (`422` otherwise). |
 | `GET` | `/api/v1/org/retention` | `org:read` | `200 RetentionPolicyOut` | Reads tenant retention bounds and caller disclosure copy. |
 | `PUT` | `/api/v1/org/retention` | `privacy:manage` (`owner`) + CSRF | `200 RetentionPolicyOut` | Updates transcript/audit/audio retention days within bounds (`403` for admin/manager). |
+| `POST` | `/api/v1/org/retention/purge` | `privacy:manage` (`owner`) + CSRF | `200 RetentionPurgeOut` | Owner-only immediate trigger for tenant retention cleanup of expired conversations and temp audio blobs. |
 
 ## AI Adapters & Model Health (`CNV-023`)
 
-Provider-neutral [`LLMAdapter`](../../apps/api/app/ai/adapters/base.py) protocol with streaming [`OllamaHttpLLMAdapter`](../../apps/api/app/ai/adapters/ollama.py) (private/loopback URL allow-listing) and explicit opt-in [`OpenAICompatibleLLMAdapter`](../../apps/api/app/ai/adapters/openai_compat.py) (HTTPS SSRF-guarded behind `ALLOW_CLOUD_INFERENCE=true`), enforcing connect/first-token/total timeouts, structured JSON output, and database-backed [`model_configs`](../../apps/api/alembic/versions/0013_model_configs.py).
+Provider-neutral [`LLMAdapter`](../../apps/api/app/ai/adapters/base.py) protocol supporting Google Gemini free-tier primary/secondary chain ([`GeminiLLMAdapter`](../../apps/api/app/ai/adapters/gemini.py)), private/tunneled [`OllamaHttpLLMAdapter`](../../apps/api/app/ai/adapters/ollama.py) (optional final fallback), and opt-in [`OpenAICompatibleLLMAdapter`](../../apps/api/app/ai/adapters/openai_compat.py) behind `ALLOW_CLOUD_INFERENCE=true`, failing closed with HTTP `503` when every configured provider is unavailable.
 
 | Method | Path | Auth / Permission | Success | Notes |
 |---|---|---|---|---|
-| `GET` | `/api/v1/ai/health` | `org:read` | `200 AiHealthOut` | Runs lightweight generation probe against primary & secondary models; degrades cleanly to fallback state if Ollama is offline. |
+| `GET` | `/api/v1/ai/health` | `org:read` | `200 AiHealthOut` | Probes primary, secondary, and optional Ollama fallback models; reports real availability without fabricating AI responses. |
 
 ## Consent, Speech, Conversation Analysis, Copilot & Diarization (`CNV-026`–`CNV-030`)
 
@@ -189,11 +192,12 @@ Provider-neutral [`LLMAdapter`](../../apps/api/app/ai/adapters/base.py) protocol
 | `POST` | `/api/v1/conversations/{conversation_id}/consent` | `conv:write` + CSRF | `201 ConsentRecordOut` | Appends immutable consent record; withdrawal cascades audio/transcript deletion. |
 | `GET` | `/api/v1/conversations/{conversation_id}/consent` | `conv:read` | `200 ConsentRecordOut[]` | Lists append-only consent history for the conversation. |
 | `POST` | `/api/v1/conversations/{conversation_id}/live-gate` | `conv:write` + CSRF | `200 LiveGateOut` | Verifies active consent before starting live capture (`409` if missing). |
+| `GET` | `/api/v1/privacy/export` | `privacy:manage` | `200 PrivacyExportOut` | Owner-only audited GDPR customer data export (profile, consent trail, segments). |
 | `POST` | `/api/v1/privacy/delete` | `privacy:manage` + CSRF | `200 PrivacyDeleteOut` | Purges customer conversations, audio, and transcript data within active org. |
 | `POST` | `/api/v1/conversations/{conversation_id}/audio` | `conv:write` + CSRF + `upload` rate limit | `202 AudioUploadOut` | Consent-gated magic-byte validated audio upload/chunk transcription (`CNV-026`). |
 | `GET` | `/api/v1/conversations/{conversation_id}/segments` | `conv:read` | `200 TranscriptSegmentOut[]` | Returns ordered timestamped transcript segments. |
-| `GET` | `/api/v1/speech/health` | `conv:read` | `200 SttHealthOut` | Reports configured STT backend (`stub`, `faster_whisper`, or `http_whisper`), readiness, and audio limits without loading Whisper weights. |
-| `POST` | `/api/v1/conversations/{conversation_id}/analyze` | `conv:write` + CSRF + `ai` rate limit | `200 ConversationAnalysisV1Out` | Runs template-constrained, PII-masked v1 analysis with deterministic fallback (`CNV-028`). |
+| `GET` | `/api/v1/speech/health` | `conv:read` | `200 SttHealthOut` | Reports configured STT backend (`stub`, `faster_whisper`, or `http_whisper`), readiness, `ffmpeg_available`, and audio limits without loading Whisper weights. |
+| `POST` | `/api/v1/conversations/{conversation_id}/analyze` | `conv:write` + CSRF + `ai` rate limit | `200 ConversationAnalysisV1Out` | Runs template-constrained, PII-masked v1 analysis failing closed with `503` when providers are unavailable (`CNV-028`). |
 | `GET` | `/api/v1/conversations/{conversation_id}/suggestions` | `conv:read` + `catalog:read` + `kb:read` | `200 SalesCopilotOut` | Returns SQL-grounded, KB-cited, draft-only Sales Copilot suggestions (`CNV-029`). |
 | `GET` | `/api/v1/conversations/{conversation_id}/speakers` | `conv:read` | `200 SpeakersResponseOut` | Lists diarized speaker labels and roles (`CNV-030`). |
 | `PATCH` | `/api/v1/conversations/{conversation_id}/speakers` | `conv:write` + CSRF | `200 SpeakersResponseOut` | Confirms or reassigns speaker roles (`salesperson`/`customer`) and syncs segments (`CNV-030`). |

@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, Bot, Building2, Lock, MailCheck, Mic, Sparkles } from "lucide-react";
 import { Link } from "react-router-dom";
-import { listUserOrganizations } from "../api/endpoints";
+import { getReadyStatus, listUserOrganizations } from "../api/endpoints";
 import { Alert } from "../components/ui/Alert";
 import { Badge } from "../components/ui/Badge";
 import { KpiSkeletonGrid } from "../components/ui/Skeleton";
@@ -15,6 +15,13 @@ export function DashboardPage() {
     queryKey: ["user", user?.user_id, "orgs"],
     queryFn: listUserOrganizations,
     enabled: Boolean(user),
+  });
+
+  const readyQuery = useQuery({
+    queryKey: ["system", "ready"],
+    queryFn: ({ signal }) => getReadyStatus(signal),
+    retry: false,
+    staleTime: 60_000,
   });
 
   if (orgsQuery.isLoading) {
@@ -158,7 +165,23 @@ export function DashboardPage() {
                   Review Setup Wizard
                 </Link>
               ) : null}
-              {activeOrg ? <Badge tone="plum" className="ml-auto hidden sm:inline-flex">Ready</Badge> : null}
+              {activeOrg ? (
+                <Badge
+                  tone={
+                    readyQuery.data?.model_adapter === "unavailable" ||
+                    readyQuery.data?.status === "not_ready"
+                      ? "warning"
+                      : "plum"
+                  }
+                  className="ml-auto hidden sm:inline-flex"
+                >
+                  {readyQuery.data?.model_adapter === "unavailable"
+                    ? "AI Unavailable"
+                    : readyQuery.data?.status === "ready"
+                      ? "Workspace & AI Ready"
+                      : "Workspace Ready"}
+                </Badge>
+              ) : null}
             </div>
           ) : null}
         </div>

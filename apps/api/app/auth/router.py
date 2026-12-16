@@ -14,6 +14,7 @@ from app.auth.schemas import (
     LoginIn,
     MeOut,
     MessageOut,
+    PasswordChangeIn,
     PasswordResetConfirmIn,
     PasswordResetRequestIn,
     RegisterIn,
@@ -561,4 +562,43 @@ async def read_me(
         expires_at=auth.session.expires_at,
         mfa_enabled=mfa_enabled,
         mfa_verified=auth.session.mfa_verified_at is not None,
+    )
+
+
+@me_router.post(
+    "/me/password",
+    response_model=MessageOut,
+    responses={
+        400: {"description": "Current password incorrect"},
+        401: {"description": "Authentication required"},
+        403: {"description": "CSRF validation failed"},
+        422: {"description": "Password policy validation failed"},
+    },
+)
+async def change_my_password(
+    payload: PasswordChangeIn,
+    request: Request,
+    response: Response,
+    auth: AuthenticatedSession = Depends(get_current_session),
+    repo: AuthRepository = Depends(get_auth_repository),
+    service: AuthService = Depends(get_auth_service),
+    settings: Settings = Depends(get_app_settings),
+) -> MessageOut:
+    """Verify current password, update Argon2id hash, and revoke all active sessions."""
+    verify_csrf_and_origin(
+        request,
+        expected_csrf_hash=auth.session.csrf_token_hash,
+        settings=settings,
+    )
+    await service.change_password(
+        repo=repo,
+        auth=auth,
+        current_password=payload.current_password,
+        new_password=payload.new_password,
+        request_id=get_request_id(request),
+        client_ip=_resolved_ip(request, settings),
+    )
+    _clear_session_cookie(response, settings=settings)
+    return MessageOut(
+        message="Password updated. All active sessions were revoked; please sign in again."
     )

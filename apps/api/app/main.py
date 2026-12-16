@@ -41,7 +41,13 @@ from app.errors import PROBLEM_BASE_URL, ProblemError, handle_problem_error, pro
 from app.knowledge.retrieval import make_embedding_post_processor_factory
 from app.knowledge.router import knowledge_router
 from app.knowledge.worker import KnowledgeWorker
-from app.orgs.router import invitations_router, org_auth_router, org_router, orgs_router
+from app.orgs.router import (
+    invitations_router,
+    me_export_router,
+    org_auth_router,
+    org_router,
+    orgs_router,
+)
 from app.orgs.setup import setup_router
 from app.speech.diarization import diarization_router
 from app.speech.router import speech_router
@@ -169,6 +175,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(auth_router, prefix=resolved.api_v1_prefix)
     application.include_router(mfa_auth_router, prefix=resolved.api_v1_prefix)
     application.include_router(me_router, prefix=resolved.api_v1_prefix)
+    application.include_router(me_export_router, prefix=resolved.api_v1_prefix)
     application.include_router(me_mfa_router, prefix=resolved.api_v1_prefix)
     application.include_router(org_auth_router, prefix=resolved.api_v1_prefix)
     application.include_router(orgs_router, prefix=resolved.api_v1_prefix)
@@ -199,14 +206,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @application.get(f"{resolved.api_v1_prefix}/health", tags=["system"])
     async def health(
         app_settings: Settings = Depends(get_app_settings),
-    ) -> dict[str, str]:
+    ) -> JSONResponse:
         """Liveness probe confirming the API process is running."""
-        return {
-            "status": "ok",
-            "service": "convora-api",
-            "version": app_settings.app_version,
-            "environment": app_settings.app_env,
-        }
+        return JSONResponse(
+            status_code=200,
+            content={
+                "status": "ok",
+                "service": "convora-api",
+                "version": app_settings.app_version,
+                "environment": app_settings.app_env,
+            },
+            headers={"Cache-Control": "no-store"},
+        )
 
     @application.get("/ready", tags=["system"])
     @application.get(f"{resolved.api_v1_prefix}/ready", tags=["system"])
@@ -224,6 +235,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     "database": "not_configured",
                     "model_adapter": "not_configured",
                 },
+                headers={"Cache-Control": "no-store"},
             )
 
         typed_factory = cast(async_sessionmaker[AsyncSession], factory)
@@ -238,6 +250,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     "database": "unavailable",
                     "model_adapter": "unknown",
                 },
+                headers={"Cache-Control": "no-store"},
             )
 
         model_adapter_state = "unavailable"
@@ -300,6 +313,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "database": "ok",
                 "model_adapter": model_adapter_state,
             },
+            headers={"Cache-Control": "no-store"},
         )
 
     return application

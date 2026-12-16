@@ -8,7 +8,6 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile, status
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.csrf import verify_csrf_and_origin
 from app.auth.service import AuthenticatedSession
@@ -19,14 +18,16 @@ from app.consent.service import ConsentService
 from app.core.jobs import JobOut, JobQueueRepository, get_job_repository, job_to_out
 from app.core.permissions import require_permission
 from app.core.rate_limit import RateLimitDecision, rate_limit_dependency
-from app.deps import get_app_settings, get_db_session
+from app.deps import get_app_settings
 from app.errors import ProblemError
 from app.knowledge.router import get_file_storage_backend
 from app.knowledge.storage import FileStorageBackend
 from app.speech.repository import (
     ConversationSegmentRecord,
     SpeechRepository,
-    SqlSpeechRepository,
+)
+from app.speech.repository import (
+    get_speech_repository as get_speech_repository,
 )
 from app.speech.service import SpeechPipelineService
 from app.speech.transcriber import (
@@ -76,14 +77,11 @@ class SttHealthOut(_StrictModel):
     model: str
     max_audio_bytes: int
     max_audio_minutes: int
+    ffmpeg_available: bool = True
     detail: str
 
 
-def get_speech_repository(
-    session: AsyncSession = Depends(get_db_session),
-) -> SpeechRepository:
-    """Provide SQL-backed SpeechRepository scoped to active DB session."""
-    return SqlSpeechRepository(session)
+# get_speech_repository is imported from app.speech.repository and re-exported here.
 
 
 def get_speech_transcriber(
@@ -218,5 +216,6 @@ async def speech_health(
         model=st.model,
         max_audio_bytes=settings.max_audio_bytes,
         max_audio_minutes=settings.max_audio_minutes,
+        ffmpeg_available=st.ffmpeg_available,
         detail=st.detail,
     )

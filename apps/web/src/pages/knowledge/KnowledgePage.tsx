@@ -626,12 +626,16 @@ export function KnowledgePage() {
               Permanently delete <strong>{confirmDeleteDoc.title}</strong>, all immutable versions,
               vector chunks, and private stored files? This action cannot be undone.
             </p>
+            {deleteMutation.error ? <Alert error={deleteMutation.error} /> : null}
             <div className="flex justify-end gap-2">
               <Button
                 type="button"
                 variant="secondary"
                 disabled={deleteMutation.isPending}
-                onClick={() => setConfirmDeleteDoc(null)}
+                onClick={() => {
+                  deleteMutation.reset();
+                  setConfirmDeleteDoc(null);
+                }}
               >
                 Cancel
               </Button>

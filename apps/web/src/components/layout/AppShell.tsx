@@ -1,10 +1,12 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   BarChart3,
+  Bell,
   BookOpen,
   Bot,
   Briefcase,
   Building2,
+  CheckCheck,
   ChevronDown,
   FileClock,
   LayoutDashboard,
@@ -21,9 +23,13 @@ import {
   Workflow,
   X,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
-import { listUserOrganizations } from "../../api/endpoints";
+import {
+  listNotifications,
+  listUserOrganizations,
+  markNotificationRead,
+} from "../../api/endpoints";
 import { useAuth } from "../../features/auth/auth-context";
 import { hasPermission } from "../../lib/permissions";
 import { Alert } from "../ui/Alert";
@@ -59,9 +65,14 @@ function AppShellContent() {
   const { user, logout, logoutAll, switchOrganization } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
   const [switchingOrgId, setSwitchingOrgId] = useState<string | null>(null);
   const [switchError, setSwitchError] = useState<unknown>(null);
+  const navTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const notifTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const notifContainerRef = useRef<HTMLDivElement | null>(null);
 
   const orgsQuery = useQuery({
     queryKey: ["user", user?.user_id, "orgs"],
@@ -69,6 +80,60 @@ function AppShellContent() {
     enabled: Boolean(user),
     staleTime: 30_000,
   });
+
+  const notificationsQuery = useQuery({
+    queryKey: ["user", user?.user_id, "notifications", user?.active_org_id],
+    queryFn: () => listNotifications(false),
+    enabled: Boolean(user),
+    retry: false,
+    staleTime: 30_000,
+  });
+
+  const markReadMutation = useMutation({
+    mutationFn: (notificationId: string) => markNotificationRead(notificationId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: ["user", user?.user_id, "notifications", user?.active_org_id],
+      });
+    },
+  });
+
+  const notifications = Array.isArray(notificationsQuery.data) ? notificationsQuery.data : [];
+  const unreadCount = notifications.filter((n) => !n.is_read).length;
+
+  useEffect(() => {
+    if (!mobileMenuOpen && !notifOpen) {
+      return;
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        if (notifOpen) {
+          setNotifOpen(false);
+          notifTriggerRef.current?.focus();
+          return;
+        }
+        if (mobileMenuOpen) {
+          setMobileMenuOpen(false);
+          navTriggerRef.current?.focus();
+        }
+      }
+    };
+    const handlePointerDown = (event: MouseEvent) => {
+      if (
+        notifOpen &&
+        notifContainerRef.current &&
+        !notifContainerRef.current.contains(event.target as Node)
+      ) {
+        setNotifOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("mousedown", handlePointerDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("mousedown", handlePointerDown);
+    };
+  }, [mobileMenuOpen, notifOpen]);
 
   const activeOrgs = (orgsQuery.data ?? []).filter((o) => o.membership_status === "active");
   const currentOrg = activeOrgs.find((o) => o.id === user?.active_org_id) ?? null;
@@ -242,6 +307,7 @@ function AppShellContent() {
         <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-2 px-3 py-3 sm:gap-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <button
+              ref={navTriggerRef}
               type="button"
               onClick={() => setMobileMenuOpen((prev) => !prev)}
               aria-label={mobileMenuOpen ? "Close navigation" : "Open navigation"}
@@ -303,6 +369,86 @@ function AppShellContent() {
                 </Link>
               </div>
             ) : null}
+
+            <div ref={notifContainerRef} className="relative shrink-0">
+              <button
+                ref={notifTriggerRef}
+                type="button"
+                aria-label={
+                  unreadCount > 0 ? `Notifications (${unreadCount} unread)` : "Notifications"
+                }
+                aria-expanded={notifOpen}
+                onClick={() => setNotifOpen((prev) => !prev)}
+                className="relative inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#d4cab9] bg-[#fffdf9] text-[#4e465c] shadow-2xs transition hover:bg-[#f3efe8] focus:outline-2 focus:outline-offset-2 focus:outline-[#6d28d9]"
+              >
+                <Bell className="h-4 w-4 text-[#6d28d9]" aria-hidden="true" />
+                {unreadCount > 0 ? (
+                  <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#dc4a38] px-1 text-[10px] font-bold text-white">
+                    {unreadCount > 99 ? "99+" : unreadCount}
+                  </span>
+                ) : null}
+              </button>
+              {notifOpen ? (
+                <div
+                  role="dialog"
+                  aria-label="Notifications"
+                  className="absolute right-0 z-40 mt-2 w-80 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-3 shadow-xl"
+                >
+                  <div className="mb-2 flex items-center justify-between border-b border-[#efe9dd] pb-2">
+                    <span className="text-xs font-bold tracking-wide text-[#1c1726] uppercase">
+                      Notifications
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void notificationsQuery.refetch()}
+                      className="text-xs font-semibold text-[#6d28d9] hover:underline"
+                    >
+                      Refresh
+                    </button>
+                  </div>
+                  {notificationsQuery.isLoading ? (
+                    <p className="py-4 text-center text-xs text-[#716784]">Loading…</p>
+                  ) : notificationsQuery.isError ? (
+                    <p className="py-4 text-center text-xs text-[#b42318]">
+                      Notifications are temporarily unavailable.
+                    </p>
+                  ) : notifications.length === 0 ? (
+                    <p className="py-4 text-center text-xs text-[#716784]">
+                      You have no notifications yet.
+                    </p>
+                  ) : (
+                    <ul className="max-h-72 space-y-2 overflow-y-auto pr-1">
+                      {notifications.slice(0, 15).map((item) => (
+                        <li
+                          key={item.id}
+                          className={`rounded-xl border p-2.5 text-xs ${
+                            item.is_read
+                              ? "border-[#efe9dd] bg-[#faf8f5] text-[#4e465c]"
+                              : "border-[#ddd6fe] bg-[#f5f3ff] text-[#1c1726]"
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <p className="font-semibold">{item.title}</p>
+                            {!item.is_read && item.user_id ? (
+                              <button
+                                type="button"
+                                disabled={markReadMutation.isPending}
+                                onClick={() => markReadMutation.mutate(item.id)}
+                                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#fffdf9] px-1.5 py-0.5 text-[11px] font-semibold text-[#6d28d9] ring-1 ring-[#ddd6fe] hover:bg-[#ede9fe]"
+                              >
+                                <CheckCheck className="h-3 w-3" aria-hidden="true" />
+                                Read
+                              </button>
+                            ) : null}
+                          </div>
+                          {item.body ? <p className="mt-1 text-[11px] text-[#4e465c]">{item.body}</p> : null}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              ) : null}
+            </div>
 
             <div className="hidden shrink-0 items-center gap-2.5 border-l border-[#e5ded1] pl-3 md:flex">
               <div className="min-w-0 text-right">
