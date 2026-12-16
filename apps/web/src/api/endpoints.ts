@@ -1,5 +1,5 @@
 import { clearCsrfToken, setCsrfToken } from "../lib/csrf";
-import { apiDownloadText, apiRequest } from "./client";
+import { apiDownloadText, apiRequest, buildApiUrl } from "./client";
 import type {
   AiHealthOut,
   AiSettingsOut,
@@ -33,6 +33,7 @@ import type {
   KnowledgeSearchOut,
   KnowledgeUploadOut,
   AudioUploadOut,
+  AuthProvidersOut,
   ConsentDecisionIn,
   ConsentOut,
   ConsentStateOut,
@@ -48,6 +49,7 @@ import type {
   CrmLead,
   CrmTag,
   MeExportOut,
+  MeOAuthOut,
   NotificationOut,
   PasswordChangeIn,
   PrivacyDeleteOut,
@@ -157,6 +159,55 @@ export async function fetchCurrentUser(): Promise<MeOut> {
   const me = await apiRequest<MeOut>("/me", { method: "GET" });
   setCsrfToken(me.csrf_token);
   return me;
+}
+
+export const OAUTH_ERROR_MESSAGES: Record<string, string> = {
+  oauth_not_configured: "GitHub sign-in is not enabled on this environment yet.",
+  oauth_state_invalid: "Your GitHub sign-in session expired or did not match. Please start again.",
+  access_denied: "GitHub authorization was cancelled before completion.",
+  github_email_unverified:
+    "Your GitHub account needs a verified primary email address to sign in to CONVORA AI.",
+  account_exists_use_password:
+    "An account with that email already exists. Sign in with your password first, then link GitHub in Security Settings.",
+  account_already_linked:
+    "This GitHub identity is already linked to a different CONVORA AI account.",
+  link_session_mismatch:
+    "Your sign-in session changed while linking GitHub. Refresh Security Settings and try again.",
+  oauth_provider_failed: "GitHub could not verify your identity right now. Please try again.",
+};
+
+export function getOAuthErrorMessage(code: string | null): string | null {
+  if (!code) return null;
+  return OAUTH_ERROR_MESSAGES[code] ?? OAUTH_ERROR_MESSAGES.oauth_provider_failed;
+}
+
+export async function getMfaSessionChallenge(): Promise<SessionOut> {
+  const session = await apiRequest<SessionOut>("/auth/mfa/session", { method: "GET" });
+  setCsrfToken(session.csrf_token);
+  return session;
+}
+
+export async function getAuthProviders(): Promise<AuthProvidersOut> {
+  return apiRequest<AuthProvidersOut>("/auth/providers", { method: "GET" });
+}
+
+export async function getMyOAuthLinks(): Promise<MeOAuthOut> {
+  return apiRequest<MeOAuthOut>("/me/oauth", { method: "GET" });
+}
+
+export function buildGitHubOAuthStartUrl(options?: {
+  next?: string;
+  mode?: "login" | "link";
+}): string {
+  const params = new URLSearchParams();
+  if (options?.next) {
+    params.set("next", options.next);
+  }
+  if (options?.mode) {
+    params.set("mode", options.mode);
+  }
+  const qs = params.toString();
+  return buildApiUrl(qs ? `/auth/github/start?${qs}` : "/auth/github/start");
 }
 
 export async function switchActiveOrg(orgId: string): Promise<SessionOut> {

@@ -148,11 +148,33 @@ export interface InvitationOut {
   expires_at: string;
   accepted_at: string | null;
   created_at: string;
+  delivery_mode?: string;
+  invite_url?: string | null;
 }
 
 export interface InvitationCreateIn {
   email: string;
   role: SystemRole;
+  delivery_mode?: "email" | "link";
+}
+
+export interface AuthProvidersOut {
+  github_oauth_enabled: boolean;
+  max_orgs_per_user: number;
+  invite_links_enabled: boolean;
+}
+
+export interface LinkedOAuthIdentityOut {
+  provider: string;
+  provider_login: string;
+  verified_email: string;
+  linked_at: string;
+}
+
+export interface MeOAuthOut {
+  github_oauth_enabled: boolean;
+  has_password: boolean;
+  identities: LinkedOAuthIdentityOut[];
 }
 
 export interface InvitationAcceptIn {

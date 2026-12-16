@@ -3,6 +3,7 @@ import { type ReactNode, useCallback, useEffect, useMemo } from "react";
 import { ApiError, subscribeUnauthorized } from "../../api/client";
 import {
   fetchCurrentUser,
+  getMfaSessionChallenge,
   loginWithPassword,
   logoutAllSessions,
   logoutSession,
@@ -10,7 +11,7 @@ import {
   verifyMfaChallenge,
 } from "../../api/endpoints";
 import type { LoginIn, MeOut, SessionOut } from "../../api/types";
-import { clearCsrfToken } from "../../lib/csrf";
+import { clearCsrfToken, getCsrfToken } from "../../lib/csrf";
 import { AuthContext, type AuthContextValue } from "./auth-context";
 
 const CURRENT_USER_KEY = ["auth", "me"] as const;
@@ -92,6 +93,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const verifyMfa = useCallback(
     async (code: string): Promise<SessionOut> => {
+      if (!getCsrfToken()) {
+        await getMfaSessionChallenge();
+      }
       const session = await verifyMfaChallenge(code);
       clearNonUserCache();
       const me = await fetchCurrentUser();
