@@ -8,6 +8,11 @@ on:
         required: false
         default: "90"
         type: string
+      migrate_only:
+        description: "Run Alembic migrations only without triggering Render/Pages deploy or smoke check"
+        required: false
+        default: false
+        type: boolean
 
 permissions: {}
 
@@ -26,7 +31,7 @@ jobs:
       WAIT_SECONDS: ${{ inputs.wait_seconds || '90' }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e86cf38b85af677262 # v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Verify production environment configuration
         id: preflight
@@ -83,7 +88,7 @@ jobs:
           alembic current
 
       - name: Trigger Render API production deployment
-        if: steps.preflight.outputs.has_render_hook == 'true'
+        if: (!inputs.migrate_only) && steps.preflight.outputs.has_render_hook == 'true'
         env:
           RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
         run: |
@@ -92,7 +97,7 @@ jobs:
           echo "Triggered Render production deploy hook."
 
       - name: Set up Node 22 for Cloudflare Pages production deploy
-        if: steps.preflight.outputs.has_cloudflare == 'true'
+        if: (!inputs.migrate_only) && steps.preflight.outputs.has_cloudflare == 'true'
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
@@ -100,7 +105,7 @@ jobs:
           cache-dependency-path: apps/web/package-lock.json
 
       - name: Build and publish Cloudflare Pages production bundle
-        if: steps.preflight.outputs.has_cloudflare == 'true'
+        if: (!inputs.migrate_only) && steps.preflight.outputs.has_cloudflare == 'true'
         working-directory: apps/web
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -115,6 +120,7 @@ jobs:
           npx --yes wrangler@4.14.0 pages deploy dist --project-name="$PAGES_PROJECT" --branch=main
 
       - name: Wait for /ready and run production smoke tests
+        if: (!inputs.migrate_only)
         env:
           PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
         run: |
