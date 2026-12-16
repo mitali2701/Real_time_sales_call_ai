@@ -84,7 +84,7 @@ function AppShellContent() {
   const notificationsQuery = useQuery({
     queryKey: ["user", user?.user_id, "notifications", user?.active_org_id],
     queryFn: () => listNotifications(false),
-    enabled: Boolean(user),
+    enabled: Boolean(user?.active_org_id),
     retry: false,
     staleTime: 30_000,
   });
@@ -368,7 +368,15 @@ function AppShellContent() {
                   <span className="hidden sm:inline">New Org</span>
                 </Link>
               </div>
-            ) : null}
+            ) : (
+              <Link
+                to="/orgs/new"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-[#6d28d9] bg-[#f4efff] px-3 py-1.5 text-xs font-semibold text-[#5b21b6] shadow-2xs transition hover:bg-[#ebe1ff]"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Create Workspace
+              </Link>
+            )}
 
             <div ref={notifContainerRef} className="relative shrink-0">
               <button

@@ -37,6 +37,14 @@ services:
         sync: false
       - key: EMAIL_FROM
         sync: false
+      - key: GITHUB_OAUTH_ENABLED
+        value: "false"
+      - key: GITHUB_OAUTH_CLIENT_ID
+        sync: false
+      - key: GITHUB_OAUTH_CLIENT_SECRET
+        sync: false
+      - key: MAX_ORGS_PER_USER
+        value: "3"
       - key: APP_BASE_URL
         sync: false
       - key: ALLOWED_ORIGINS

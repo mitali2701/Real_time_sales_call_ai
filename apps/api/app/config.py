@@ -69,6 +69,21 @@ class Settings(BaseSettings):
     rate_limit_upload_window_seconds: int = 60
     rate_limit_ai_limit: int = 30
     rate_limit_ai_window_seconds: int = 60
+    github_oauth_enabled: bool = False
+    github_oauth_client_id: str = ""
+    github_oauth_client_secret: SecretStr = SecretStr("")
+    github_oauth_authorize_url: str = Field(
+        default="https://github.com/login/oauth/authorize"
+    )
+    github_oauth_token_url: str = Field(
+        default="https://github.com/login/oauth/access_token"
+    )
+    github_oauth_api_base_url: str = Field(default="https://api.github.com")
+    max_orgs_per_user: int = 3
+    rate_limit_oauth_limit: int = 20
+    rate_limit_oauth_window_seconds: int = 300
+    rate_limit_org_create_limit: int = 5
+    rate_limit_org_create_window_seconds: int = 3600
     argon2_time_cost: int = 2
     argon2_memory_cost: int = 19456
     argon2_parallelism: int = 1
@@ -174,6 +189,20 @@ class Settings(BaseSettings):
     def session_cookie_name(self) -> str:
         """Return __Host-prefixed cookie name when Secure is active, dev fallback otherwise."""
         return "__Host-convora_sid" if self.effective_cookie_secure else "convora_sid"
+
+    @property
+    def oauth_cookie_name(self) -> str:
+        """Return __Host-prefixed OAuth transient state cookie name when Secure is active."""
+        return "__Host-convora_gh_oauth" if self.effective_cookie_secure else "convora_gh_oauth"
+
+    @property
+    def github_oauth_configured(self) -> bool:
+        """Return True only when GitHub OAuth is explicitly enabled with client credentials."""
+        return bool(
+            self.github_oauth_enabled
+            and self.github_oauth_client_id.strip()
+            and self.github_oauth_client_secret.get_secret_value().strip()
+        )
 
     @property
     def validated_secret_key(self) -> str:

@@ -55,13 +55,21 @@ function extensionForAudioMime(mime: string | undefined): string {
   return ".webm";
 }
 
-function validateClientAudioFile(file: File, maxAudioBytes = MAX_AUDIO_BYTES): string | null {
+function validateClientAudioFile(
+  file: File,
+  maxAudioBytes = MAX_AUDIO_BYTES,
+  maxCloudAudioBytes?: number | null,
+): string | null {
   const lower = file.name.trim().toLowerCase();
   if (!ALLOWED_AUDIO_EXTENSIONS.some((ext) => lower.endsWith(ext))) {
     return `Unsupported audio format for "${file.name}". Allowed: WAV, MP3, M4A, WebM.`;
   }
   if (file.size <= 0) {
     return `"${file.name}" is empty (0 bytes).`;
+  }
+  if (lower.endsWith(".wav") && maxCloudAudioBytes && file.size > maxCloudAudioBytes) {
+    const cloudMb = Math.max(1, Math.round(maxCloudAudioBytes / (1024 * 1024)));
+    return `WAV file "${file.name}" exceeds the ${cloudMb} MB (~13 min) cloud Whisper upload limit; upload a shorter clip or split into chunks.`;
   }
   if (file.size > maxAudioBytes) {
     const mb = Math.max(1, Math.round(maxAudioBytes / (1024 * 1024)));
@@ -344,19 +352,34 @@ export function ConversationDetailPage() {
         chunkIndex: 0,
       }),
     onSuccess: async (res) => {
-      setBannerError(null);
       setPickedAudio(null);
       if (fileInputRef.current) {
         fileInputRef.current.value = "";
       }
       setActiveJobState(res.job.state);
+      if (res.job.state === "failed") {
+        const failureMsg =
+          res.job.last_error ||
+          "Audio upload was stored, but speech transcription failed.";
+        setActiveJobId(null);
+        setBannerSuccess(null);
+        setActiveJobError(failureMsg);
+        setBannerError(failureMsg);
+        toast.error("Transcription failed", failureMsg);
+        await refreshAll();
+        return;
+      }
+      setBannerError(null);
+      setActiveJobError(null);
       if (res.job.state !== "succeeded" && res.job.state !== "completed") {
         setActiveJobId(res.job.id);
+        setBannerSuccess("Audio uploaded; transcript processing started.");
+        toast.success("Audio uploaded", "Transcript processing started.");
       } else {
         setActiveJobId(null);
+        setBannerSuccess("Audio uploaded and transcribed.");
+        toast.success("Audio transcribed", "Transcript segments are ready.");
       }
-      setBannerSuccess("Audio uploaded and processed.");
-      toast.success("Audio uploaded", "Transcript processing started.");
       await refreshAll();
     },
     onError: (err) => {
@@ -641,7 +664,13 @@ export function ConversationDetailPage() {
       setAudioValidationErr(null);
       return;
     }
-    const err = validateClientAudioFile(file, sttHealthQuery.data?.max_audio_bytes ?? MAX_AUDIO_BYTES);
+    const err = validateClientAudioFile(
+      file,
+      sttHealthQuery.data?.max_audio_bytes ?? MAX_AUDIO_BYTES,
+      sttHealthQuery.data?.backend === "http_whisper"
+        ? sttHealthQuery.data.max_cloud_audio_bytes
+        : null,
+    );
     setAudioValidationErr(err);
     setPickedAudio(err ? null : file);
   }
@@ -878,6 +907,9 @@ export function ConversationDetailPage() {
           <h2 className="text-base font-bold text-[#1c1726]">Audio File Upload</h2>
           <p className="mt-1 text-sm text-[#554c66]">
             Upload WAV, MP3, M4A, or WebM recordings (validated by server magic bytes &amp; consent).
+            {sttHealthQuery.data?.backend === "http_whisper" && sttHealthQuery.data.max_cloud_audio_bytes
+              ? ` Cloud Whisper accepts up to ${Math.round(sttHealthQuery.data.max_cloud_audio_bytes / (1024 * 1024))} MB normalized WAV per clip (~13 min).`
+              : ""}
           </p>
           <form onSubmit={handleUploadSubmit} className="mt-4 space-y-3">
             <input

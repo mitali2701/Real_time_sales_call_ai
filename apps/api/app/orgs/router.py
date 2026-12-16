@@ -206,15 +206,18 @@ async def list_my_organizations(
     response_model=OrgOut,
     responses={
         401: {"description": "Authentication required"},
-        403: {"description": "CSRF failed"},
+        403: {"description": "CSRF failed or org quota exceeded"},
+        429: {"description": "Rate limit exceeded"},
     },
 )
 async def create_organization(
     payload: OrgCreateIn,
     request: Request,
+    response: Response,
     auth: AuthenticatedSession = Depends(get_current_session),
     org_repo: OrgRepository = Depends(get_org_repository),
     org_service: OrgService = Depends(get_org_service),
+    limiter: RateLimitService = Depends(get_rate_limit_service),
     settings: Settings = Depends(get_app_settings),
 ) -> OrgOut:
     """Create a new organization with the caller as owner."""
@@ -223,14 +226,22 @@ async def create_organization(
         expected_csrf_hash=auth.session.csrf_token_hash,
         settings=settings,
     )
+    client_ip = _resolved_ip(request, settings)
+    decision = await limiter.enforce(
+        [
+            ("org_create", "ip", client_ip or "unknown"),
+            ("org_create", "account", str(auth.user.id)),
+        ]
+    )
     org = await org_service.create_organization(
         repo=org_repo,
         auth=auth,
         name=payload.name,
         industry=payload.industry,
         request_id=get_request_id(request),
-        client_ip=_resolved_ip(request, settings),
+        client_ip=client_ip,
     )
+    apply_rate_limit_headers(response, decision)
     return OrgOut(
         id=org.id,
         name=org.name,
@@ -485,12 +496,13 @@ async def create_org_invitation(
         expected_csrf_hash=auth.session.csrf_token_hash,
         settings=settings,
     )
-    inv = await org_service.create_invitation(
+    inv, invite_url = await org_service.create_invitation_with_delivery(
         repo=org_repo,
         auth_repo=auth_repo,
         auth=auth,
         email=payload.email,
         role_name=payload.role,
+        delivery_mode=payload.delivery_mode,
         request_id=get_request_id(request),
         client_ip=_resolved_ip(request, settings),
     )
@@ -503,6 +515,8 @@ async def create_org_invitation(
         expires_at=inv.expires_at,
         accepted_at=inv.accepted_at,
         created_at=inv.created_at,
+        delivery_mode=payload.delivery_mode,
+        invite_url=invite_url,
     )
 
 

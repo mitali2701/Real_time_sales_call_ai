@@ -25,6 +25,7 @@ from app.ai.agents.support import assistant_router
 from app.analytics.router import analytics_router, exports_router
 from app.auth.email import build_email_sender
 from app.auth.mfa import me_mfa_router, mfa_auth_router
+from app.auth.oauth import me_oauth_router, oauth_router
 from app.auth.router import auth_router, me_router
 from app.business.products import offers_router, products_router
 from app.business.templates.router import org_template_router, templates_router
@@ -173,8 +174,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.add_exception_handler(Exception, handle_problem_error)
 
     application.include_router(auth_router, prefix=resolved.api_v1_prefix)
+    application.include_router(oauth_router, prefix=resolved.api_v1_prefix)
     application.include_router(mfa_auth_router, prefix=resolved.api_v1_prefix)
     application.include_router(me_router, prefix=resolved.api_v1_prefix)
+    application.include_router(me_oauth_router, prefix=resolved.api_v1_prefix)
     application.include_router(me_export_router, prefix=resolved.api_v1_prefix)
     application.include_router(me_mfa_router, prefix=resolved.api_v1_prefix)
     application.include_router(org_auth_router, prefix=resolved.api_v1_prefix)

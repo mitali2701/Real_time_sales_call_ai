@@ -1,8 +1,17 @@
-import { Download, KeyRound, Lock } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { Download, KeyRound, Link2, Lock } from "lucide-react";
 import { type FormEvent, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { changeMyPassword, exportMyData } from "../api/endpoints";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import {
+  buildGitHubOAuthStartUrl,
+  changeMyPassword,
+  exportMyData,
+  getAuthProviders,
+  getMyOAuthLinks,
+  getOAuthErrorMessage,
+} from "../api/endpoints";
 import { Alert } from "../components/ui/Alert";
+import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { Input } from "../components/ui/Input";
 import { PageHeader } from "../components/ui/PageHeader";
@@ -12,6 +21,9 @@ import { MfaSettingsPanel } from "../features/security/MfaSettingsPanel";
 export function SecurityPage() {
   const { user, logoutAll } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const oauthStatus = searchParams.get("oauth");
+  const oauthErrorMessage = getOAuthErrorMessage(searchParams.get("oauth_error"));
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -20,6 +32,23 @@ export function SecurityPage() {
   const [pwBusy, setPwBusy] = useState(false);
   const [exportError, setExportError] = useState<unknown>(null);
   const [exportBusy, setExportBusy] = useState(false);
+
+  const providersQuery = useQuery({
+    queryKey: ["auth", "providers"],
+    queryFn: () => getAuthProviders(),
+    retry: false,
+    staleTime: 60_000,
+  });
+  const oauthLinksQuery = useQuery({
+    queryKey: ["user", user?.user_id, "oauth-links"],
+    queryFn: () => getMyOAuthLinks(),
+    enabled: Boolean(user),
+    retry: false,
+    staleTime: 30_000,
+  });
+  const linkedGitHub = (oauthLinksQuery.data?.identities ?? []).find(
+    (item) => item.provider === "github",
+  );
 
   async function handleLogoutAll() {
     try {
@@ -93,6 +122,17 @@ export function SecurityPage() {
         breadcrumbs={[{ label: "Workspace", to: "/dashboard" }, { label: "Security & MFA" }]}
       />
 
+      {oauthStatus === "github_linked" ? (
+        <Alert variant="success" title="GitHub account linked">
+          Your GitHub identity has been verified and connected to your CONVORA AI account.
+        </Alert>
+      ) : null}
+      {oauthErrorMessage ? (
+        <Alert variant="warning" title="GitHub linking notice">
+          {oauthErrorMessage}
+        </Alert>
+      ) : null}
+
       <section className="rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -137,40 +177,94 @@ export function SecurityPage() {
           </Alert>
         ) : null}
 
-        <form onSubmit={(e) => void handlePasswordChange(e)} className="grid gap-3 md:grid-cols-4">
-          <Input
-            label="Current password"
-            type="password"
-            autoComplete="current-password"
-            value={currentPassword}
-            onChange={(e) => setCurrentPassword(e.target.value)}
-            required
-          />
-          <Input
-            label="New password (min 12 chars)"
-            type="password"
-            autoComplete="new-password"
-            value={newPassword}
-            onChange={(e) => setNewPassword(e.target.value)}
-            required
-          />
-          <Input
-            label="Confirm new password"
-            type="password"
-            autoComplete="new-password"
-            value={confirmPassword}
-            onChange={(e) => setConfirmPassword(e.target.value)}
-            required
-          />
-          <div className="flex items-end">
-            <Button type="submit" isLoading={pwBusy} className="w-full">
-              Update password
-            </Button>
-          </div>
-        </form>
+        {oauthLinksQuery.data && !oauthLinksQuery.data.has_password ? (
+          <Alert variant="info" title="OAuth-managed credentials">
+            This account signs in via GitHub OAuth without a local password. Manage credentials and
+            recovery through your GitHub account, and enable authenticator TOTP MFA below for extra
+            session protection.
+          </Alert>
+        ) : (
+          <form onSubmit={(e) => void handlePasswordChange(e)} className="grid gap-3 md:grid-cols-4">
+            <Input
+              label="Current password"
+              type="password"
+              autoComplete="current-password"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              required
+            />
+            <Input
+              label="New password (min 12 chars)"
+              type="password"
+              autoComplete="new-password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              required
+            />
+            <Input
+              label="Confirm new password"
+              type="password"
+              autoComplete="new-password"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              required
+            />
+            <div className="flex items-end">
+              <Button type="submit" isLoading={pwBusy} className="w-full">
+                Update password
+              </Button>
+            </div>
+          </form>
+        )}
       </section>
 
       <MfaSettingsPanel />
+
+      <section className="space-y-4 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Link2 className="h-4 w-4 text-[#6d28d9]" aria-hidden="true" />
+            <h2 className="text-base font-bold text-[#1c1726]">Connected OAuth Identity & Recovery</h2>
+          </div>
+          {linkedGitHub ? (
+            <Badge tone="success">GitHub Linked</Badge>
+          ) : (
+            <Badge tone="neutral">Not Linked</Badge>
+          )}
+        </div>
+        {linkedGitHub ? (
+          <div className="rounded-xl border border-[#b4ebd9] bg-[#e9fbf6]/60 p-3 text-sm text-[#1c1726]">
+            <p className="font-semibold">
+              GitHub account connected{linkedGitHub.provider_login ? ` (@${linkedGitHub.provider_login})` : ""}
+            </p>
+            <p className="mt-1 text-xs text-[#3c344a]">
+              Verified email: <span className="font-medium">{linkedGitHub.verified_email || user?.email}</span>.
+              Account recovery for OAuth sign-in is handled through GitHub account security and
+              your verified primary GitHub email; optional local TOTP MFA still protects CONVORA AI
+              sessions when enabled above.
+            </p>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="max-w-xl text-sm text-[#554c66]">
+              Link your GitHub account explicitly to sign in without relying on password-reset emails.
+              Existing email/password users must sign in first before linking GitHub.
+            </p>
+            {providersQuery.data?.github_oauth_enabled ? (
+              <a
+                href={buildGitHubOAuthStartUrl({ next: "/settings/security", mode: "link" })}
+                className="inline-flex items-center gap-2 rounded-xl border border-[#221933] bg-[#221933] px-4 py-2 text-xs font-semibold text-white shadow-2xs transition hover:bg-[#312549]"
+              >
+                Link GitHub account
+              </a>
+            ) : (
+              <span className="text-xs font-medium text-[#716784]">
+                GitHub OAuth not configured on this environment.
+              </span>
+            )}
+          </div>
+        )}
+      </section>
 
       <section className="space-y-3 rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs">
         <div className="flex flex-wrap items-center justify-between gap-3">
