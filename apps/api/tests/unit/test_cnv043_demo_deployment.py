@@ -61,8 +61,8 @@ class _FakeAdapter:
         )
 
 
-def test_ready_returns_200_with_primary_or_fallback_when_db_ok() -> None:
-    """AC-21: /ready reports 200 ready when DB succeeds even in deterministic fallback AI mode."""
+def test_ready_returns_200_with_primary_or_unavailable_when_db_ok() -> None:
+    """AC-21: /ready reports 200 ready when DB succeeds, reporting honest adapter availability."""
     app = create_app(Settings(app_env="test"))
     app.state.db_session_factory = _make_session_factory()
     app.state.llm_adapter = _FakeAdapter(primary_healthy=False, secondary_healthy=False)
@@ -73,7 +73,7 @@ def test_ready_returns_200_with_primary_or_fallback_when_db_ok() -> None:
     assert resp.json() == {
         "status": "ready",
         "database": "ok",
-        "model_adapter": "deterministic_fallback",
+        "model_adapter": "unavailable",
     }
 
     app.state.llm_adapter = _FakeAdapter(primary_healthy=True)

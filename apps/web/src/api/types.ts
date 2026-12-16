@@ -706,6 +706,7 @@ export interface ConversationAnalysisV1Out {
     digest: string;
     tier: string;
     latency_ms: number;
+    provider?: string;
   };
 }
 
@@ -943,6 +944,7 @@ export interface SalesCopilotOut {
     digest: string;
     tier: string;
     latency_ms: number;
+    provider?: string;
   };
   sources: string[];
   lead_draft: LeadDraftOut;
@@ -1045,6 +1047,7 @@ export interface AssistantAskOut {
     digest: string;
     tier: string;
     latency_ms: number;
+    provider?: string;
   };
   injection_flagged: boolean;
 }

@@ -196,6 +196,7 @@ export function AssistantPage() {
             const provenanceInfo = describeProvenanceTier(
               turn.response.provenance.tier,
               turn.response.provenance.model,
+              turn.response.provenance.provider,
             );
             return (
               <article

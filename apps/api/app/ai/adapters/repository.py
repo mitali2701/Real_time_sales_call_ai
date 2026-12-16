@@ -14,7 +14,7 @@ from app.ai.adapters.base import LLMConfigurationError
 from app.config import Settings
 from app.core.models import ModelConfig
 
-SUPPORTED_LLM_PROVIDERS: frozenset[str] = frozenset({"ollama", "openai_compatible"})
+SUPPORTED_LLM_PROVIDERS: frozenset[str] = frozenset({"ollama", "openai_compatible", "gemini"})
 OLLAMA_DEFAULT_MODELS: frozenset[str] = frozenset({"qwen3:8b", "gemma4:e4b", "phi3:mini"})
 
 
@@ -56,16 +56,32 @@ def _to_record(row: ModelConfig) -> ModelConfigRecord:
 
 
 def normalize_llm_provider(settings: Settings) -> str:
-    """Return validated provider name ('ollama' or 'openai_compatible')."""
+    """Return validated provider name ('ollama', 'openai_compatible', or 'gemini')."""
     provider = settings.llm_provider.strip().lower()
     if not provider:
         return "ollama"
+    if provider == "gemini_chain":
+        return "gemini"
     if provider not in SUPPORTED_LLM_PROVIDERS:
         raise LLMConfigurationError(
             f"Unsupported LLM_PROVIDER '{settings.llm_provider}'. "
-            "Expected 'ollama' or 'openai_compatible'."
+            "Expected 'gemini', 'ollama', or 'openai_compatible'."
         )
     return provider
+
+
+def resolve_ollama_fallback_model(settings: Settings) -> str:
+    """Resolve explicit Ollama model tag when Ollama acts as standalone or final fallback."""
+    explicit = settings.ollama_model.strip()
+    if explicit:
+        return explicit
+    fb = settings.llm_fallback_model.strip()
+    if fb and (fb in OLLAMA_DEFAULT_MODELS or ":" in fb):
+        return fb
+    prim = settings.llm_primary_model.strip()
+    if prim and (prim in OLLAMA_DEFAULT_MODELS or ":" in prim):
+        return prim
+    return "qwen3:8b"
 
 
 def _validate_cloud_model_name(env_name: str, raw: str) -> str:
@@ -93,6 +109,22 @@ def resolve_provider_model_names(settings: Settings) -> tuple[str, str, str]:
       silently leaking Ollama defaults to cloud inference gateways.
     """
     provider = normalize_llm_provider(settings)
+    if provider == "gemini":
+        primary = settings.gemini_primary_model.strip()
+        if not primary or any(ch.isspace() for ch in primary):
+            raise LLMConfigurationError(
+                "GEMINI_PRIMARY_MODEL must be a non-empty model identifier without spaces."
+            )
+        secondary = settings.gemini_secondary_model.strip() or primary
+        if any(ch.isspace() for ch in secondary):
+            raise LLMConfigurationError("GEMINI_SECONDARY_MODEL must not contain whitespace.")
+        fallback = (
+            resolve_ollama_fallback_model(settings)
+            if settings.ollama_enabled and settings.ollama_base_url.strip()
+            else ""
+        )
+        return primary, secondary, fallback
+
     if provider == "ollama":
         primary = settings.llm_primary_model.strip()
         if not primary:
@@ -125,9 +157,9 @@ def apply_provider_model_precedence(
     """Apply explicit provider precedence between DB `model_configs` rows and Settings.
 
     - When `LLM_PROVIDER=ollama`: DB `model_configs` rows remain authoritative.
-    - When `LLM_PROVIDER=openai_compatible`: environment-configured cloud model names take
-      precedence over Ollama-seeded DB model identifiers while preserving task-specific timeouts
-      and `num_ctx` from the DB row.
+    - When `LLM_PROVIDER=gemini` or `openai_compatible`: environment-configured cloud model
+      names take precedence over Ollama-seeded DB model identifiers while preserving
+      task-specific timeouts and `num_ctx` from the DB row.
     """
     provider = normalize_llm_provider(settings)
     if provider == "ollama":

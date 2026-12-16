@@ -373,13 +373,16 @@ async def test_model_router_uses_cloud_primary_then_secondary_over_ollama_seeded
             system_prompt="Return JSON.",
             user_prompt="Hello",
             response_schema={"type": "object", "properties": {"ok": {"type": "boolean"}}},
-            fallback_fn=lambda: {"ok": False},
         )
         assert outcome.status == "succeeded"
         assert outcome.tier == "secondary"
         assert outcome.model_name == "llama-3.1-8b-instant"
         assert outcome.payload == {"ok": True}
-        assert seen_models == ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"]
+        assert seen_models == [
+            "llama-3.3-70b-versatile",
+            "llama-3.3-70b-versatile",
+            "llama-3.1-8b-instant",
+        ]
         assert "qwen3:8b" not in seen_models
         assert "gemma4:e4b" not in seen_models
 
@@ -411,17 +414,18 @@ async def test_model_router_stops_after_primary_auth_error_and_handles_misconfig
             primary_adapter=adapter,
             config_repo=_ollama_seeded_repo(),
         )
-        out = await router.execute(
-            org_id=uuid.uuid4(),
-            actor_user_id=None,
-            task_type="rag_answer",
-            system_prompt="sys",
-            user_prompt="usr",
-            fallback_fn=lambda: {"fallback": "auth-safe"},
-        )
-        assert out.status == "fallback"
-        assert out.payload == {"fallback": "auth-safe"}
-        # Short-circuited after primary LLMConfigurationError (did NOT fire doomed secondary 401)
+        from app.ai.router import AIProviderUnavailableError
+
+        with pytest.raises(AIProviderUnavailableError) as auth_exc:
+            await router.execute(
+                org_id=uuid.uuid4(),
+                actor_user_id=None,
+                task_type="rag_answer",
+                system_prompt="sys",
+                user_prompt="usr",
+            )
+        assert auth_exc.value.status == 503
+        # Short-circuited after primary LLMAuthenticationError (did NOT fire doomed secondary 401)
         assert calls == ["llama-3.3-70b-versatile"]
 
     # Single-model cloud config avoids duplicate secondary call on transient error
@@ -435,18 +439,21 @@ async def test_model_router_stops_after_primary_auth_error_and_handles_misconfig
         primary_adapter=stub,
         config_repo=_ollama_seeded_repo(),
     )
-    res = await router_single.execute(
-        org_id=uuid.uuid4(),
-        actor_user_id=None,
-        task_type="rag_answer",
-        system_prompt="sys",
-        user_prompt="usr",
-        fallback_fn=lambda: {"fallback": True},
-    )
-    assert res.status == "fallback"
-    assert [c.model for c in stub.calls] == ["llama-3.3-70b-versatile"]
+    with pytest.raises(AIProviderUnavailableError):
+        await router_single.execute(
+            org_id=uuid.uuid4(),
+            actor_user_id=None,
+            task_type="rag_answer",
+            system_prompt="sys",
+            user_prompt="usr",
+        )
+    # 1 initial attempt + 1 bounded transient retry on primary only (no duplicate secondary call)
+    assert [c.model for c in stub.calls] == [
+        "llama-3.3-70b-versatile",
+        "llama-3.3-70b-versatile",
+    ]
 
-    # Missing LLM_PRIMARY_MODEL degrades safely to fallback_fn with zero adapter calls
+    # Missing LLM_PRIMARY_MODEL degrades safely to 503 with zero adapter calls
     misconfig_settings = _cloud_settings(primary=None, secondary=None)
     stub2 = DeterministicStubLLMAdapter(healthy=True)
     router2 = ModelRouter(
@@ -454,16 +461,14 @@ async def test_model_router_stops_after_primary_auth_error_and_handles_misconfig
         primary_adapter=stub2,
         config_repo=_ollama_seeded_repo(),
     )
-    res2 = await router2.execute(
-        org_id=uuid.uuid4(),
-        actor_user_id=None,
-        task_type="rag_answer",
-        system_prompt="sys",
-        user_prompt="usr",
-        fallback_fn=lambda: {"safe": "deterministic"},
-    )
-    assert res2.status == "fallback"
-    assert res2.payload == {"safe": "deterministic"}
+    with pytest.raises(AIProviderUnavailableError):
+        await router2.execute(
+            org_id=uuid.uuid4(),
+            actor_user_id=None,
+            task_type="rag_answer",
+            system_prompt="sys",
+            user_prompt="usr",
+        )
     assert stub2.calls == []
 
 
@@ -508,17 +513,17 @@ async def test_get_model_router_builds_openai_compat_and_handles_misconfig_safel
         primary_adapter=router_disabled._primary_adapter,
         config_repo=_ollama_seeded_repo(),
     )
-    out = await offline_router.execute(
-        org_id=uuid.uuid4(),
-        actor_user_id=None,
-        task_type="rag_answer",
-        system_prompt="sys",
-        user_prompt="usr",
-        fallback_fn=lambda: {"fallback": "ok"},
-    )
-    assert out.status == "fallback"
-    assert out.payload == {"fallback": "ok"}
-    assert secret_marker not in out.escalation_reason
+    from app.ai.router import AIProviderUnavailableError
+
+    with pytest.raises(AIProviderUnavailableError) as off_exc:
+        await offline_router.execute(
+            org_id=uuid.uuid4(),
+            actor_user_id=None,
+            task_type="rag_answer",
+            system_prompt="sys",
+            user_prompt="usr",
+        )
+    assert secret_marker not in off_exc.value.detail
 
 
 # ---------------------------------------------------------------------------
@@ -589,14 +594,14 @@ def test_ai_health_reports_cloud_models_and_handles_misconfiguration(
         assert probed_models == ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"]
         assert _TEST_API_KEY not in resp.text
 
-        # Missing LLM_PRIMARY_MODEL -> HTTP 200 status="fallback" (never HTTP 500)
+        # Missing LLM_PRIMARY_MODEL -> HTTP 200 status="unavailable" (never HTTP 500)
         bad_cfg = _cloud_settings(primary=None, secondary=None)
         app.dependency_overrides[get_app_settings] = lambda: bad_cfg
         bad_resp = client.get("/api/v1/ai/health")
         assert bad_resp.status_code == 200, bad_resp.text
         bad_data = bad_resp.json()
-        assert bad_data["status"] == "fallback"
-        assert bad_data["fallback_active"] is True
+        assert bad_data["status"] == "unavailable"
+        assert bad_data["fallback_active"] is False
         assert bad_data["primary_healthy"] is False
         assert "LLM_PRIMARY_MODEL" in bad_data["detail"]
     finally:
@@ -656,13 +661,13 @@ def test_ready_endpoint_resolves_cloud_provider_and_falls_back_on_misconfig() ->
             "model_adapter": "openai_compatible_secondary",
         }
 
-    # Missing primary model under openai_compatible -> deterministic_fallback
+    # Missing primary model under openai_compatible -> unavailable
     bad_app = create_app(settings=_cloud_settings(primary=None, secondary=None, database_url=""))
     with TestClient(bad_app) as tc:
         bad_app.state.db_session_factory = _fake_factory
         r2 = tc.get("/ready")
         assert r2.status_code == 200, r2.text
-        assert r2.json()["model_adapter"] == "deterministic_fallback"
+        assert r2.json()["model_adapter"] == "unavailable"
 
 
 # ---------------------------------------------------------------------------
@@ -897,18 +902,18 @@ def test_http_endpoints_degrade_to_fallback_when_cloud_disabled_without_leaking_
             headers=headers,
             json={"question": "What is the return policy for refunds?"},
         )
-        assert asst.status_code == 200, asst.text
-        assert asst.json()["provenance"]["tier"] == "fallback"
+        assert asst.status_code == 503, asst.text
+        assert "ai/provider-unavailable" in asst.json()["type"]
         assert secret_marker not in asst.text
 
         ana = client.post(f"/api/v1/conversations/{conv_id}/analyze", headers=headers)
-        assert ana.status_code == 200, ana.text
-        assert ana.json()["provenance"]["tier"] == "fallback"
+        assert ana.status_code == 503, ana.text
+        assert "ai/provider-unavailable" in ana.json()["type"]
         assert secret_marker not in ana.text
 
         cop = client.get(f"/api/v1/conversations/{conv_id}/suggestions")
-        assert cop.status_code == 200, cop.text
-        assert cop.json()["provenance"]["tier"] == "fallback"
+        assert cop.status_code == 503, cop.text
+        assert "ai/provider-unavailable" in cop.json()["type"]
         assert secret_marker not in cop.text
     finally:
         app.state.model_router = None

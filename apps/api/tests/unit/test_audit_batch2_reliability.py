@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import UTC, datetime, timedelta
 from unittest import mock
 
 import pytest
 
+from app.ai.adapters.base import AdapterHealthStatus, LLMGenerateRequest, LLMGenerateResult
+from app.ai.adapters.repository import StaticModelConfigRepository
 from app.ai.prompts.templates import build_analysis_prompt, build_sales_copilot_prompt
+from app.ai.router import ModelRouter
 from app.knowledge.retrieval import EmbeddingError
 from app.workflows.repository import InMemoryWorkflowRepository
 from app.workflows.service import TriggerEventContext, WorkflowEngineService
@@ -80,20 +84,59 @@ def test_c_ai_01_assistant_and_copilot_degrade_cleanly_on_embedding_error(
     )
     assert up.status_code == 202
 
-    with mock.patch(
-        "app.knowledge.retrieval.HybridRetrievalService.search",
-        side_effect=EmbeddingError("Ollama offline"),
-    ):
-        ask_resp = owner.post(
-            "/api/v1/assistant/ask",
-            json={"question": "What is the warranty period?"},
-            headers=headers,
-        )
-        assert ask_resp.status_code == 200, ask_resp.text
-        assert ask_resp.json()["refused"] is True
+    class _HealthyCopilotAdapter:
+        provider_name = "gemini"
 
-        sug_resp = owner.get(f"/api/v1/conversations/{conv_id}/suggestions")
-        assert sug_resp.status_code == 200, sug_resp.text
+        async def health_check(
+            self,
+            *,
+            model: str,
+            connect_timeout_seconds: float = 3.0,
+            first_token_timeout_seconds: float = 10.0,
+            total_timeout_seconds: float = 15.0,
+        ) -> AdapterHealthStatus:
+            return AdapterHealthStatus(healthy=True, provider="gemini", model=model)
+
+        async def generate(self, req: LLMGenerateRequest) -> LLMGenerateResult:
+            return LLMGenerateResult(
+                text=json.dumps(
+                    {
+                        "ai_reply": "Let me confirm verified catalogue options for you.",
+                        "next_questions": ["What budget range are you targeting?"],
+                        "objection_handling": "",
+                        "product_recommendation": [],
+                        "escalation_note": "",
+                    }
+                ),
+                model=req.model,
+                provider="gemini",
+            )
+
+    adapter = _HealthyCopilotAdapter()
+    owner.app.state.model_router = ModelRouter(  # type: ignore[union-attr]
+        settings=auth_harness.settings,
+        primary_adapter=adapter,
+        secondary_adapter=adapter,
+        config_repo=StaticModelConfigRepository(settings=auth_harness.settings),
+        usage_repo=auth_harness.ai_usage_repo,
+    )
+    try:
+        with mock.patch(
+            "app.knowledge.retrieval.HybridRetrievalService.search",
+            side_effect=EmbeddingError("Ollama offline"),
+        ):
+            ask_resp = owner.post(
+                "/api/v1/assistant/ask",
+                json={"question": "What is the warranty period?"},
+                headers=headers,
+            )
+            assert ask_resp.status_code == 200, ask_resp.text
+            assert ask_resp.json()["refused"] is True
+
+            sug_resp = owner.get(f"/api/v1/conversations/{conv_id}/suggestions")
+            assert sug_resp.status_code == 200, sug_resp.text
+    finally:
+        owner.app.state.model_router = None  # type: ignore[union-attr]
 
 
 @pytest.mark.anyio

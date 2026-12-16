@@ -14,9 +14,13 @@ from app.ai.adapters.base import (
     AdapterHealthStatus,
     LLMAdapter,
     LLMAdapterError,
+    LLMAuthenticationError,
     LLMConfigurationError,
     LLMGenerateRequest,
     LLMGenerateResult,
+    LLMInvalidRequestError,
+    LLMModelNotFoundError,
+    LLMQuotaExhaustedError,
     LLMStructuredOutputError,
     LLMTimeoutError,
     LLMUnavailableError,
@@ -121,10 +125,18 @@ class OpenAICompatibleLLMAdapter(LLMAdapter):
             timeout=timeout,
             follow_redirects=False,
         )
-        if resp.status_code in {401, 403}:
-            raise LLMConfigurationError("Cloud LLM provider rejected authentication credentials.")
+        if resp.status_code in {401, 402, 403}:
+            raise LLMAuthenticationError("Cloud LLM provider rejected authentication credentials.")
         if resp.status_code == 429:
-            raise LLMUnavailableError("Cloud LLM provider rate limit exceeded (HTTP 429).")
+            raise LLMQuotaExhaustedError("Cloud LLM provider rate limit exceeded (HTTP 429).")
+        if resp.status_code == 404:
+            raise LLMModelNotFoundError(
+                f"Cloud LLM model '{request.model}' not found (HTTP 404)."
+            )
+        if resp.status_code in {400, 422}:
+            raise LLMInvalidRequestError(
+                f"Cloud LLM provider rejected request parameters (HTTP {resp.status_code})."
+            )
         if resp.status_code >= 300:
             raise LLMUnavailableError(f"Cloud LLM provider returned HTTP {resp.status_code}.")
 
@@ -168,6 +180,7 @@ class OpenAICompatibleLLMAdapter(LLMAdapter):
         return LLMGenerateResult(
             text=content,
             model=resolved_model,
+            provider=self.provider_name,
             digest=resolved_digest,
             prompt_tokens=int(usage.get("prompt_tokens") or 0),
             completion_tokens=int(usage.get("completion_tokens") or 0),

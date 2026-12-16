@@ -13,6 +13,12 @@ const DEFAULT_READY_RETRY_MS = 6_000;
 
 function describeAiMode(modelAdapter: string): string {
   switch (modelAdapter) {
+    case "gemini_primary":
+      return "AI mode: Gemini primary live model active";
+    case "gemini_secondary":
+      return "AI mode: Gemini secondary fallback model active";
+    case "ollama_fallback":
+      return "AI mode: Ollama final fallback model active";
     case "ollama_primary":
       return "AI mode: Primary local/tunneled model active";
     case "ollama_secondary":
@@ -21,8 +27,8 @@ function describeAiMode(modelAdapter: string): string {
       return "AI mode: Cloud OpenAI-compatible model active";
     case "openai_compatible_secondary":
       return "AI mode: Cloud secondary fallback model active";
-    case "deterministic_fallback":
-      return "AI mode: Deterministic rule-based fallback active (Ollama offline)";
+    case "unavailable":
+      return "AI mode: Live AI providers unavailable (fail-closed)";
     case "not_configured":
       return "AI mode: Standby (database not yet connected)";
     default:
@@ -75,7 +81,9 @@ export function DemoStatusBanner({
 
   const isFallbackOrDegraded =
     effectiveStatus !== null &&
-    (effectiveStatus.model_adapter === "deterministic_fallback" ||
+    (effectiveStatus.model_adapter === "unavailable" ||
+      effectiveStatus.model_adapter === "gemini_secondary" ||
+      effectiveStatus.model_adapter === "ollama_fallback" ||
       effectiveStatus.model_adapter === "ollama_secondary" ||
       effectiveStatus.model_adapter === "openai_compatible_secondary" ||
       effectiveStatus.status !== "ready");

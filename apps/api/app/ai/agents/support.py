@@ -20,7 +20,7 @@ from app.ai.guards.security import (
     verify_grounded_answer,
 )
 from app.ai.prompts.templates import build_rag_answer_prompt
-from app.ai.router import ModelRouter
+from app.ai.router import AIProviderUnavailableError, ModelRouter
 from app.ai.schemas.tasks import AnswerOut, ProvenanceOut
 from app.auth.csrf import verify_csrf_and_origin
 from app.auth.router import _resolved_ip
@@ -332,8 +332,9 @@ class SupportAssistantService:
                 provenance=ProvenanceOut(
                     model="relevance-gate",
                     digest="",
-                    tier="fallback",
+                    tier="escalation",
                     latency_ms=0,
+                    provider="system",
                 ),
                 injection_flagged=injection_flagged,
             )
@@ -424,30 +425,6 @@ class SupportAssistantService:
             )
             return cleaned.model_dump(mode="json")
 
-        def _fallback_answer() -> dict[str, Any]:
-            if ret.abstained and not matched_products:
-                return AnswerOut(
-                    text=REFUSAL_MESSAGE,
-                    citations=[],
-                    confidence=0.0,
-                    refused=True,
-                    escalation_recommended=True,
-                ).model_dump(mode="json")
-
-            snippets: list[str] = []
-            cited: list[str] = []
-            for cid, text_body in context_pairs[:2]:
-                cited.append(cid)
-                snippets.append(f"[{cid}] {text_body[:260]}")
-            best_score = max((chip.signal_score for chip in source_chips), default=0.5)
-            return AnswerOut(
-                text="Based on verified organization sources: " + " | ".join(snippets),
-                citations=cited,
-                confidence=round(min(0.95, max(0.3, best_score)), 2),
-                refused=False,
-                escalation_recommended=False,
-            ).model_dump(mode="json")
-
         routed = await self._model_router.execute(
             org_id=org_id,
             actor_user_id=actor_user_id,
@@ -457,13 +434,12 @@ class SupportAssistantService:
             request_id=request_id,
             response_schema=AnswerOut.model_json_schema(),
             validator=_validate_answer,
-            fallback_fn=_fallback_answer,
         )
         await self._model_router.commit_usage()
 
-        ans_payload = (
-            dict(routed.payload) if isinstance(routed.payload, dict) else _fallback_answer()
-        )
+        if not isinstance(routed.payload, dict):
+            raise AIProviderUnavailableError()
+        ans_payload = dict(routed.payload)
         ans = AnswerOut.model_validate(ans_payload)
 
         cited_set = set(ans.citations)
@@ -483,6 +459,7 @@ class SupportAssistantService:
                 digest=routed.model_digest,
                 tier=routed.tier,
                 latency_ms=routed.latency_ms,
+                provider=routed.provider,
             ),
             injection_flagged=injection_flagged,
         )

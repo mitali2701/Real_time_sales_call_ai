@@ -6,7 +6,7 @@ import asyncio
 import logging
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
@@ -19,18 +19,24 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.ai.adapters.base import (
     LLMAdapter,
     LLMAdapterError,
+    LLMAuthenticationError,
     LLMConfigurationError,
     LLMGenerateRequest,
     LLMGenerateResult,
+    LLMInvalidRequestError,
+    LLMQuotaExhaustedError,
     LLMStructuredOutputError,
+    LLMTimeoutError,
+    LLMUnavailableError,
 )
 from app.ai.adapters.repository import (
     ModelConfigRecord,
     ModelConfigRepository,
     StaticModelConfigRepository,
+    normalize_llm_provider,
     resolve_effective_task_model_config,
+    resolve_ollama_fallback_model,
 )
-from app.ai.fallback.rules import FallbackUnavailableError
 from app.config import Settings
 from app.core.db import session_scope, set_tenant_context
 from app.core.models import AiQuota, AiUsageLog
@@ -53,6 +59,34 @@ class QuotaExceededError(ProblemError):
             detail=detail,
             problem_type="ai/quota-exceeded",
         )
+
+
+class AIProviderUnavailableError(ProblemError):
+    """Raised when every configured real AI provider fails or is unreachable."""
+
+    def __init__(
+        self,
+        detail: str = (
+            "All configured AI providers are temporarily unavailable. No fabricated AI response "
+            "was generated. Please try again later or explore the read-only Demo."
+        ),
+    ) -> None:
+        super().__init__(
+            status=503,
+            title="AI service unavailable",
+            detail=detail,
+            problem_type="ai/provider-unavailable",
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class ProviderChainStep:
+    """Single ordered real LLM provider attempt in ModelRouter."""
+
+    tier: Literal["primary", "secondary"]
+    adapter: LLMAdapter
+    model_name: str
+    digest: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,7 +122,7 @@ class AiQuotaRecord:
 
 @dataclass(frozen=True, slots=True)
 class RoutedAiResult:
-    """Structured outcome from ModelRouter guaranteeing no unhandled provider failure."""
+    """Structured outcome from an actual LLMAdapter invocation."""
 
     tier: RouteTier
     status: RouteStatus
@@ -99,6 +133,7 @@ class RoutedAiResult:
     completion_tokens: int
     text: str
     payload: dict[str, Any] | list[Any] | None
+    provider: str = ""
     escalated: bool = False
     escalation_reason: str = ""
 
@@ -315,8 +350,8 @@ class SqlAiUsageRepository:
             # Request slot was already atomically reserved in check_and_reserve_quota
             quota_row.tokens_used_today += max(0, prompt_tokens) + max(0, completion_tokens)
             quota_row.updated_at = now
-        elif status == "escalated":
-            # Release the reserved request slot if both tiers and fallback declined the task
+        elif status in {"escalated", "failed"}:
+            # Release the reserved request slot if no real AI provider succeeded
             quota_row = await self._ensure_quota_row(
                 session=session,
                 org_id=org_id,
@@ -513,7 +548,7 @@ class InMemoryAiUsageRepository:
                     + max(0, completion_tokens),
                     usage_date=today,
                 )
-            elif status == "escalated" and not consume_quota and cur is not None:
+            elif status in {"escalated", "failed"} and not consume_quota and cur is not None:
                 self.quotas[org_id] = AiQuotaRecord(
                     org_id=org_id,
                     daily_request_limit=cur.daily_request_limit,
@@ -607,7 +642,7 @@ class PerOrgFairScheduler:
 
 
 class ModelRouter:
-    """Primary -> Secondary -> Deterministic Fallback -> Explicit Escalation router."""
+    """Real AI provider chain router (Gemini primary -> Gemini secondary -> Ollama final -> 503)."""
 
     def __init__(
         self,
@@ -615,6 +650,8 @@ class ModelRouter:
         settings: Settings,
         primary_adapter: LLMAdapter,
         secondary_adapter: LLMAdapter | None = None,
+        ollama_adapter: LLMAdapter | None = None,
+        provider_chain: Sequence[ProviderChainStep] | None = None,
         config_repo: ModelConfigRepository | None = None,
         usage_repo: AiUsageRepository | None = None,
         circuit_breaker: CircuitBreaker | None = None,
@@ -624,6 +661,8 @@ class ModelRouter:
         self._settings = settings
         self._primary_adapter = primary_adapter
         self._secondary_adapter = secondary_adapter or primary_adapter
+        self._ollama_adapter = ollama_adapter
+        self._provider_chain = list(provider_chain) if provider_chain is not None else None
         self._config_repo = config_repo or StaticModelConfigRepository(settings=settings)
         self._usage_repo = usage_repo
         self._breaker = circuit_breaker or CircuitBreaker(
@@ -641,6 +680,26 @@ class ModelRouter:
         if self._usage_repo is not None:
             await self._usage_repo.commit()
 
+    async def _generate_with_bounded_transient_retry(
+        self,
+        *,
+        adapter: LLMAdapter,
+        org_id: uuid.UUID,
+        request: LLMGenerateRequest,
+    ) -> LLMGenerateResult:
+        """Execute adapter.generate with at most 1 short retry on transient overload/timeout."""
+        for attempt_idx in range(2):
+            try:
+                async with self._scheduler.slot(org_id=org_id, model_name=request.model):
+                    return await adapter.generate(request)
+            except (LLMQuotaExhaustedError, LLMAuthenticationError, LLMInvalidRequestError):
+                raise
+            except (LLMTimeoutError, LLMUnavailableError):
+                if attempt_idx == 1:
+                    raise
+                await asyncio.sleep(0.1)
+        raise LLMUnavailableError("Provider invocation failed.")
+
     async def _invoke_with_optional_repair(
         self,
         *,
@@ -650,8 +709,11 @@ class ModelRouter:
         validator: Callable[[LLMGenerateResult], dict[str, Any] | list[Any]] | None,
     ) -> tuple[LLMGenerateResult, dict[str, Any] | list[Any] | None]:
         """Call model once and perform at most one bounded repair retry on schema failure (A-01)."""
-        async with self._scheduler.slot(org_id=org_id, model_name=base_request.model):
-            first_res = await adapter.generate(base_request)
+        first_res = await self._generate_with_bounded_transient_retry(
+            adapter=adapter,
+            org_id=org_id,
+            request=base_request,
+        )
         if validator is None:
             return first_res, first_res.parsed_json
 
@@ -677,8 +739,11 @@ class ModelRouter:
                 total_timeout_seconds=base_request.total_timeout_seconds,
                 max_tokens=base_request.max_tokens,
             )
-            async with self._scheduler.slot(org_id=org_id, model_name=repair_req.model):
-                repaired_res = await adapter.generate(repair_req)
+            repaired_res = await self._generate_with_bounded_transient_retry(
+                adapter=adapter,
+                org_id=org_id,
+                request=repair_req,
+            )
             validated_repaired = validator(repaired_res)
             return repaired_res, validated_repaired
 
@@ -693,9 +758,8 @@ class ModelRouter:
         request_id: str = "internal",
         response_schema: dict[str, Any] | None = None,
         validator: Callable[[LLMGenerateResult], dict[str, Any] | list[Any]] | None = None,
-        fallback_fn: Callable[[], dict[str, Any] | list[Any] | None] | None = None,
     ) -> RoutedAiResult:
-        """Route an AI request through quotas -> primary -> secondary -> fallback -> escalation."""
+        """Route an AI request through quotas and actual LLM providers; never fabricate fallback."""
         now = self._clock()
         slot_reserved = False
         if self._usage_repo is not None:
@@ -734,7 +798,6 @@ class ModelRouter:
                 request_id=request_id,
                 response_schema=response_schema,
                 validator=validator,
-                fallback_fn=fallback_fn,
                 now=now,
             )
         except BaseException:
@@ -743,10 +806,10 @@ class ModelRouter:
                     org_id=org_id,
                     actor_user_id=actor_user_id,
                     task_type=task_type,
-                    model_name="cancelled",
+                    model_name="unavailable",
                     model_digest="",
                     tier="escalation",
-                    status="escalated",
+                    status="failed",
                     prompt_tokens=0,
                     completion_tokens=0,
                     latency_ms=0,
@@ -767,13 +830,10 @@ class ModelRouter:
         request_id: str,
         response_schema: dict[str, Any] | None,
         validator: Callable[[LLMGenerateResult], dict[str, Any] | list[Any]] | None,
-        fallback_fn: Callable[[], dict[str, Any] | list[Any] | None] | None,
         now: datetime,
     ) -> RoutedAiResult:
-
-        last_error = ""
         cfg: ModelConfigRecord | None = None
-        attempts: list[tuple[Literal["primary", "secondary"], LLMAdapter, str, str]] = []
+        attempts: list[ProviderChainStep] = []
         try:
             cfg = await resolve_effective_task_model_config(
                 repo=self._config_repo,
@@ -781,157 +841,174 @@ class ModelRouter:
                 task_type=task_type,
                 fallback_to_conversation_analysis=False,
             )
-            attempts.append(
-                ("primary", self._primary_adapter, cfg.primary_model, cfg.primary_digest)
+            if self._provider_chain is not None:
+                attempts = list(self._provider_chain)
+            else:
+                attempts.append(
+                    ProviderChainStep(
+                        tier="primary",
+                        adapter=self._primary_adapter,
+                        model_name=cfg.primary_model,
+                        digest=cfg.primary_digest,
+                    )
+                )
+                if (
+                    cfg.secondary_model != cfg.primary_model
+                    or self._secondary_adapter is not self._primary_adapter
+                ):
+                    attempts.append(
+                        ProviderChainStep(
+                            tier="secondary",
+                            adapter=self._secondary_adapter,
+                            model_name=cfg.secondary_model,
+                            digest=cfg.secondary_digest,
+                        )
+                    )
+                if self._ollama_adapter is not None and self._settings.ollama_enabled:
+                    ollama_model = resolve_ollama_fallback_model(self._settings)
+                    if ollama_model and not any(
+                        step.adapter is self._ollama_adapter and step.model_name == ollama_model
+                        for step in attempts
+                    ):
+                        attempts.append(
+                            ProviderChainStep(
+                                tier="secondary",
+                                adapter=self._ollama_adapter,
+                                model_name=ollama_model,
+                                digest="",
+                            )
+                        )
+        except LLMAdapterError as exc:
+            logger.warning(
+                "ai.router.config_failed task=%s err_type=%s",
+                task_type,
+                type(exc).__name__,
             )
             if (
-                cfg.secondary_model != cfg.primary_model
-                or self._secondary_adapter is not self._primary_adapter
+                normalize_llm_provider(self._settings) == "gemini"
+                and self._ollama_adapter is not None
+                and self._settings.ollama_enabled
             ):
-                attempts.append(
-                    (
-                        "secondary",
-                        self._secondary_adapter,
-                        cfg.secondary_model,
-                        cfg.secondary_digest,
-                    )
-                )
-        except LLMAdapterError as exc:
-            last_error = f"config:{type(exc).__name__}"
-
-        if cfg is not None:
-            for tier_name, adapter, model_name, pinned_digest in attempts:
-                circuit_key = f"{tier_name}:{model_name}"
-                if self._breaker.is_open(circuit_key):
-                    last_error = f"Circuit open for {model_name}."
-                    continue
-
-                req = LLMGenerateRequest(
-                    task_type=task_type,
-                    model=model_name,
-                    system_prompt=system_prompt,
-                    user_prompt=user_prompt,
-                    num_ctx=cfg.num_ctx,
-                    response_schema=response_schema,
-                    connect_timeout_seconds=cfg.connect_timeout_seconds,
-                    first_token_timeout_seconds=cfg.first_token_timeout_seconds,
-                    total_timeout_seconds=cfg.total_timeout_seconds,
-                )
-                try:
-                    res, validated_payload = await self._invoke_with_optional_repair(
-                        adapter=adapter,
-                        org_id=org_id,
-                        base_request=req,
-                        validator=validator,
-                    )
-                    self._breaker.record_success(circuit_key)
-                    digest_used = res.digest or pinned_digest
-                    if self._usage_repo is not None:
-                        await self._usage_repo.record_usage(
-                            org_id=org_id,
-                            actor_user_id=actor_user_id,
-                            task_type=task_type,
-                            model_name=res.model,
-                            model_digest=digest_used,
-                            tier=tier_name,
-                            status="succeeded",
-                            prompt_tokens=res.prompt_tokens,
-                            completion_tokens=res.completion_tokens,
-                            latency_ms=res.latency_ms,
-                            request_id=request_id,
-                            now=now,
-                            consume_quota=True,
+                ollama_model = resolve_ollama_fallback_model(self._settings)
+                if ollama_model:
+                    attempts.append(
+                        ProviderChainStep(
+                            tier="secondary",
+                            adapter=self._ollama_adapter,
+                            model_name=ollama_model,
+                            digest="",
                         )
-                    return RoutedAiResult(
-                        tier=tier_name,
-                        status="succeeded",
-                        model_name=res.model,
-                        model_digest=digest_used,
-                        latency_ms=res.latency_ms,
-                        prompt_tokens=res.prompt_tokens,
-                        completion_tokens=res.completion_tokens,
-                        text=res.text,
-                        payload=validated_payload,
                     )
-                except (LLMAdapterError, ValueError) as exc:
-                    self._breaker.record_failure(circuit_key)
-                    last_error = f"{tier_name}:{type(exc).__name__}"
-                    logger.warning(
-                        "ai.router.tier_failed task=%s tier=%s err_type=%s",
-                        task_type,
-                        tier_name,
-                        type(exc).__name__,
-                    )
-                    if (
-                        isinstance(exc, LLMConfigurationError)
-                        and self._secondary_adapter is self._primary_adapter
-                    ):
-                        break
 
-        # Deterministic rule/template fallback when both models unavailable or invalid
-        if fallback_fn is not None:
+        num_ctx = cfg.num_ctx if cfg is not None else self._settings.llm_num_ctx
+        connect_to = (
+            cfg.connect_timeout_seconds
+            if cfg is not None
+            else self._settings.llm_connect_timeout_seconds
+        )
+        first_token_to = (
+            cfg.first_token_timeout_seconds
+            if cfg is not None
+            else self._settings.llm_first_token_timeout_seconds
+        )
+        total_to = (
+            cfg.total_timeout_seconds
+            if cfg is not None
+            else self._settings.llm_total_timeout_seconds
+        )
+
+        blocked_providers: set[str] = set()
+        for step in attempts:
+            provider_key = getattr(step.adapter, "provider_name", None) or "unknown"
+            if provider_key in blocked_providers:
+                continue
+            circuit_key = f"{provider_key}:{step.tier}:{step.model_name}"
+            if self._breaker.is_open(circuit_key):
+                continue
+
+            req = LLMGenerateRequest(
+                task_type=task_type,
+                model=step.model_name,
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+                num_ctx=num_ctx,
+                response_schema=response_schema,
+                connect_timeout_seconds=connect_to,
+                first_token_timeout_seconds=first_token_to,
+                total_timeout_seconds=total_to,
+            )
             try:
-                fb_payload = fallback_fn()
-            except FallbackUnavailableError as exc:
-                fb_payload = None
-                last_error = str(exc)
-            if fb_payload is not None:
+                res, validated_payload = await self._invoke_with_optional_repair(
+                    adapter=step.adapter,
+                    org_id=org_id,
+                    base_request=req,
+                    validator=validator,
+                )
+                self._breaker.record_success(circuit_key)
+                digest_used = res.digest or step.digest
+                resolved_provider = res.provider or provider_key
                 if self._usage_repo is not None:
                     await self._usage_repo.record_usage(
                         org_id=org_id,
                         actor_user_id=actor_user_id,
                         task_type=task_type,
-                        model_name="deterministic_rules",
-                        model_digest="",
-                        tier="fallback",
-                        status="fallback",
-                        prompt_tokens=0,
-                        completion_tokens=0,
-                        latency_ms=0,
+                        model_name=res.model,
+                        model_digest=digest_used,
+                        tier=step.tier,
+                        status="succeeded",
+                        prompt_tokens=res.prompt_tokens,
+                        completion_tokens=res.completion_tokens,
+                        latency_ms=res.latency_ms,
                         request_id=request_id,
                         now=now,
                         consume_quota=True,
                     )
                 return RoutedAiResult(
-                    tier="fallback",
-                    status="fallback",
-                    model_name="deterministic_rules",
-                    model_digest="",
-                    latency_ms=0,
-                    prompt_tokens=0,
-                    completion_tokens=0,
-                    text="",
-                    payload=fb_payload,
+                    tier=step.tier,
+                    status="succeeded",
+                    model_name=res.model,
+                    provider=resolved_provider,
+                    model_digest=digest_used,
+                    latency_ms=res.latency_ms,
+                    prompt_tokens=res.prompt_tokens,
+                    completion_tokens=res.completion_tokens,
+                    text=res.text,
+                    payload=validated_payload,
                 )
+            except LLMInvalidRequestError as exc:
+                logger.warning(
+                    "ai.router.invalid_request task=%s provider=%s",
+                    task_type,
+                    provider_key,
+                )
+                raise ProblemError(
+                    status=400,
+                    title="Invalid AI request",
+                    detail=str(exc),
+                    problem_type="ai/invalid-request",
+                ) from exc
+            except LLMAuthenticationError:
+                self._breaker.record_failure(circuit_key)
+                blocked_providers.add(provider_key)
+                logger.warning(
+                    "ai.router.auth_failed task=%s provider=%s",
+                    task_type,
+                    provider_key,
+                )
+            except (LLMAdapterError, ValueError) as exc:
+                self._breaker.record_failure(circuit_key)
+                logger.warning(
+                    "ai.router.tier_failed task=%s provider=%s tier=%s err_type=%s",
+                    task_type,
+                    provider_key,
+                    step.tier,
+                    type(exc).__name__,
+                )
+                if (
+                    isinstance(exc, LLMConfigurationError)
+                    and len({s.adapter for s in attempts}) == 1
+                    and self._ollama_adapter is None
+                ):
+                    break
 
-        # Explicit human escalation when no safe fallback is available
-        escalation_msg = last_error or "Model tiers unavailable and fallback declined task."
-        if self._usage_repo is not None:
-            await self._usage_repo.record_usage(
-                org_id=org_id,
-                actor_user_id=actor_user_id,
-                task_type=task_type,
-                model_name="human_escalation",
-                model_digest="",
-                tier="escalation",
-                status="escalated",
-                prompt_tokens=0,
-                completion_tokens=0,
-                latency_ms=0,
-                request_id=request_id,
-                now=now,
-                consume_quota=False,
-            )
-        return RoutedAiResult(
-            tier="escalation",
-            status="escalated",
-            model_name="human_escalation",
-            model_digest="",
-            latency_ms=0,
-            prompt_tokens=0,
-            completion_tokens=0,
-            text="",
-            payload=None,
-            escalated=True,
-            escalation_reason=escalation_msg,
-        )
+        raise AIProviderUnavailableError()

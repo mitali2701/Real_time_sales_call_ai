@@ -31,6 +31,26 @@ class LLMUnavailableError(LLMAdapterError):
     """Raised when the underlying inference service is unreachable or returns HTTP error."""
 
 
+class LLMQuotaExhaustedError(LLMUnavailableError):
+    """Raised when an AI provider reports rate-limit or quota exhaustion (HTTP 429)."""
+
+    def __init__(self, message: str, *, quota_scope: str = "model") -> None:
+        super().__init__(message)
+        self.quota_scope = quota_scope
+
+
+class LLMAuthenticationError(LLMConfigurationError):
+    """Raised when provider API credentials or project access are rejected (HTTP 401/402/403)."""
+
+
+class LLMModelNotFoundError(LLMConfigurationError):
+    """Raised when the configured model identifier does not exist or is unavailable (HTTP 404)."""
+
+
+class LLMInvalidRequestError(LLMAdapterError):
+    """Raised on non-retryable caller/request validation errors (HTTP 400)."""
+
+
 class LLMStructuredOutputError(LLMAdapterError):
     """Raised when structured output parsing fails or response payload is malformed."""
 
@@ -58,6 +78,7 @@ class LLMGenerateResult:
 
     text: str
     model: str
+    provider: str = ""
     digest: str = ""
     prompt_tokens: int = 0
     completion_tokens: int = 0
