@@ -15,7 +15,7 @@ CONVORA AI is implemented as a multi-tenant, local-first modular monolith with a
         |  Same-origin HTTPS (/api/* via Cloudflare Pages proxy or Vite dev proxy)
         |  __Host-convora_sid (HttpOnly, SameSite=Lax, Secure) + X-CSRF-Token
         v
-[FastAPI Modular Monolith (apps/api — 91 OpenAPI paths)]
+[FastAPI Modular Monolith (apps/api — 92 OpenAPI paths)]
    |           |               |                    |
    |           |               +---> [Speech: Magic-byte validator + ffmpeg + faster-whisper / gated http_whisper / stub + optional pyannote]
    |           +-------------------> [AI Router: Gemini Primary -> Gemini Secondary -> Optional Ollama -> Fail-Closed 503 + Escalate]
@@ -30,7 +30,7 @@ CONVORA AI is implemented as a multi-tenant, local-first modular monolith with a
 | Layer | Technology & Key Modules | Verification |
 |---|---|---|
 | **Frontend (`apps/web/`)** | React 19, TypeScript, Vite 8, Tailwind CSS v4, React Router, TanStack Query, React Hook Form + Zod, CSP-safe SVG charts | ESLint, `tsc --noEmit`, Vitest, `vite build`, Playwright E2E + `@axe-core/playwright` (`F-08`–`F-10`) |
-| **Backend API (`apps/api/`)** | FastAPI, Pydantic v2, SQLAlchemy 2 (async `asyncpg`), Alembic (`0001`–`0022`), 91 OpenAPI paths (`89` `/api/v1/*` + `/health`, `/ready`) | Ruff, Mypy, Pytest (`S-01`–`S-12`, `R-01`–`R-15`), PG 16 RLS integration & migration check |
+| **Backend API (`apps/api/`)** | FastAPI, Pydantic v2, SQLAlchemy 2 (async `asyncpg`), Alembic (`0001`–`0022`), 92 OpenAPI paths (`90` `/api/v1/*` + `/health`, `/ready`) | Ruff, Mypy, Pytest (`S-01`–`S-12`, `R-01`–`R-15`), PG 16 RLS integration & migration check |
 | **Database & Multi-Tenancy** | PostgreSQL 16 + `pgvector` + `pgcrypto`; non-superuser `convora_app` (`NOBYPASSRLS`) with `FORCE ROW LEVEL SECURITY` and transaction-local `app.org_id` | `tests/integration/test_cnv*_postgres.py`, AST raw-SQL guard, `alembic check` |
 | **Auth, RBAC & Audit** | Argon2id (`asyncio.to_thread`), `__Host-convora_sid` cookies, CSRF + `Origin` checks, 7-role/27-permission RBAC, AES-256-GCM TOTP MFA with dual-key DEK rotation, append-only sanitized `audit_logs`, PG HMAC rate limiter | `tests/auth/*`, `tests/security/*`, `tests/integration/test_cnv048_postgres.py` |
 | **Speech & Consent** | Append-only consent records & withdrawal derived-data purge, self-contained 4s MediaRecorder chunk rotation, magic-byte validation, `ffmpeg` normalization (`-protocol_whitelist file`), `faster-whisper` / gated `http_whisper` / stub STT, `/api/v1/speech/health`, optional `pyannote` diarization | `tests/speech/*`, `tests/unit/test_stt_http_whisper.py`, `docs/evidence/CNV-030-der-evaluation.md` |
