@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import secrets
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -12,8 +13,11 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from argon2 import Type
+from pydantic import SecretStr
 
 from app.auth.email import (
+    DEFAULT_BREVO_API_URL,
+    BrevoEmailSender,
     ConsoleEmailSink,
     EmailDeliveryError,
     EmailSandboxRestrictedError,
@@ -382,3 +386,109 @@ def test_email_token_model_and_migration_0002_offline_ddl() -> None:
         "CREATE OR REPLACE FUNCTION convora_record_global_audit",
     ):
         assert fragment in ddl
+
+
+@pytest.mark.anyio
+async def test_brevo_email_sender_contract_validation_and_secret_redaction(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """BrevoEmailSender enforces SSRF guards, sends api-key + Brevo payload, and redacts PII."""
+    provider_token = secrets.token_hex(16)
+    recipient = "brevo-recipient@example.org"
+    secret_link_token = "brevo-verify-tok-555"
+
+    # SSRF & invalid sender validation
+    with pytest.raises(EmailDeliveryError, match="https://"):
+        BrevoEmailSender(
+            api_url="http://api.brevo.com/v3/smtp/email",
+            api_key=provider_token,
+            from_address="noreply@convora.example",
+        )
+    with pytest.raises(EmailDeliveryError, match="EMAIL_FROM"):
+        BrevoEmailSender(
+            api_key=provider_token,
+            from_address="Display Only <bad address>",
+        )
+
+    captured: list[tuple[str, str, dict[str, object]]] = []
+
+    def _ok_handler(request: httpx.Request) -> httpx.Response:
+        captured.append(
+            (
+                str(request.url),
+                request.headers.get("api-key", ""),
+                json.loads(request.content.decode("utf-8")),
+            )
+        )
+        return httpx.Response(201, json={"messageId": "<msg-1@brevo>"})
+
+    sender = BrevoEmailSender(
+        api_key=provider_token,
+        from_address="CONVORA AI <noreply@convora.example>",
+        transport=httpx.MockTransport(_ok_handler),
+    )
+    await sender.send_verification_email(
+        to_email=recipient,
+        verification_url=f"https://app.convora.example/verify-email?token={secret_link_token}",
+        expires_at=datetime.now(UTC) + timedelta(hours=24),
+    )
+    await sender.send_password_reset_email(
+        to_email=recipient,
+        reset_url="https://app.convora.example/reset-password?token=rst-1",
+        expires_at=datetime.now(UTC) + timedelta(minutes=15),
+    )
+    await sender.send_invitation_email(
+        to_email=recipient,
+        organization_name="Acme Org",
+        role_name="sales",
+        invitation_url="https://app.convora.example/accept-invite?token=inv-1",
+        expires_at=datetime.now(UTC) + timedelta(days=7),
+    )
+
+    assert len(captured) == 3
+    for url, header_key, body in captured:
+        assert url == DEFAULT_BREVO_API_URL
+        assert header_key == provider_token
+        assert body["sender"] == {"name": "CONVORA AI", "email": "noreply@convora.example"}
+        assert body["to"] == [{"email": recipient}]
+        assert "textContent" in body
+        assert "from" not in body
+
+    # Verify EMAIL_TRANSPORT=brevo builder default URL and bare email without display name
+    built = build_email_sender(
+        Settings(
+            app_env="production",
+            secret_key=SecretStr(secrets.token_hex(32)),
+            email_transport="brevo",
+            email_api_key=SecretStr(provider_token),
+            email_from="noreply@convora.example",
+        )
+    )
+    assert isinstance(built, BrevoEmailSender)
+    assert built._sender_obj == {"email": "noreply@convora.example"}  # noqa: SLF001
+
+    # Verify sanitized error code logging on 4xx rejection and zero secret/PII leakage
+    err_sender = BrevoEmailSender(
+        api_key=provider_token,
+        from_address="noreply@convora.example",
+        transport=httpx.MockTransport(
+            lambda _req: httpx.Response(
+                401,
+                json={"code": "unauthorized", "message": "Key not enabled"},
+            )
+        ),
+    )
+    with caplog.at_level("WARNING", logger="convora.auth.email"):
+        with pytest.raises(EmailDeliveryError, match=r"status 401 \(unauthorized\)"):
+            await err_sender.send_verification_email(
+                to_email=recipient,
+                verification_url=f"https://app.convora.example/verify-email?token={secret_link_token}",
+                expires_at=datetime.now(UTC) + timedelta(hours=24),
+            )
+
+    joined_logs = "\n".join(rec.getMessage() for rec in caplog.records)
+    assert "status=401" in joined_logs
+    assert "error_name=unauthorized" in joined_logs
+    assert provider_token not in joined_logs
+    assert recipient not in joined_logs
+    assert secret_link_token not in joined_logs
