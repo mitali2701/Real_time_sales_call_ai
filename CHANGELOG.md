@@ -6,11 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## [0.1.0] - 2026-12-16 (Public Beta Production Release)
+## [0.1.0] - 2026-12-16 (Release Candidate on `dev` — Staging Verified, Production Pending)
 
 ### Added
 
-- **Foundation & Governance (`M0` — `CNV-001`..`CNV-008`):** Strangler-migration monorepo preserving [`legacy/streamlit_prototype/`](legacy/streamlit_prototype/) with characterization tests; FastAPI (`apps/api/`) + React/TypeScript/Vite (`apps/web/`) + Docker Compose PostgreSQL 16 + `pgvector`; Alembic migration chain `0001`–`0022`; CI gates (`ci-api`, `ci-web`, `legacy`, `security` with CodeQL, Gitleaks planted-secret test, pip-audit/dependency-review, CycloneDX SBOM).
+- **Foundation & Governance (`M0` — `CNV-001`..`CNV-008`):** Strangler-migration monorepo preserving [`legacy/streamlit_prototype/`](legacy/streamlit_prototype/) with characterization tests; FastAPI (`apps/api/`) + React/TypeScript/Vite (`apps/web/`) + Docker Compose PostgreSQL 16 + `pgvector`; Alembic migration chain `0001`–`0023`; CI gates (`ci-api`, `ci-web`, `legacy`, `security` with CodeQL, Gitleaks planted-secret test, pip-audit/dependency-review, CycloneDX SBOM).
 - **Identity, Multi-Tenancy & Audit Security (`M1` — `CNV-009`..`CNV-015`):**
   - Cookie sessions (`__Host-convora_sid`, `HttpOnly`, `SameSite=Lax`, CSRF + `Origin` validation), Argon2id password hashing, PostgreSQL HMAC-keyed rate limits, email verification, password reset.
   - Organizations, memberships, hashed single-use invitations, 7-role / 27-permission RBAC matrix (`owner` through `read_only`), last-owner protection.
@@ -59,8 +59,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Known Limitations, Unverified Items & Class D / E Gaps
 
+- **Isolated Staging Verified; Production Promotion Pending:** Isolated staging (`https://staging.convora-ai-web-staging.pages.dev`, `https://convora-api-staging.onrender.com`, Neon staging PG `16` + `0023`, `deploy-staging.yml`, `zap-baseline.yml` with `0` High findings, and Neon PITR restore rehearsal) is deployed and verified. Production (`https://convora-ai-web.pages.dev` & `https://convora-api-u7vv.onrender.com`) runs `main` (`9b7039e0`) / prior `convora-api` build `a3f4459`; promoting `dev` fixes (`0023`, Gemini, Groq `http_whisper`, GitHub OAuth) to production and creating tag `v0.1.0` remain **NOT VERIFIED** in production until live deployment and production smoke checks complete.
 - **External Email Delivery Restricted Until Custom Domain Verified:** Resend sandbox (`EMAIL_FROM=onboarding@resend.dev`) and Brevo without an authenticated custom domain cannot reliably deliver verification/password-reset emails to arbitrary public addresses without DNS verification (SPF/DKIM/DMARC). Zero-cost public onboarding is provided via **GitHub OAuth (`PR #205`)** and **single-use shareable invite links**, while password-based verification emails remain enforced for password signups.
-- **Free-Tier AI & Speech Provider Constraints:** Live text AI uses Google Gemini Developer API free-tier models (`gemini-3.8-flash` -> `gemini-3.5-flash-lite`) under Google's Gemini Free Tier data-use terms (do not send confidential customer/PII data). Speech transcription uses Groq `whisper-large-v3-turbo` (`http_whisper`, 25 MB normalized WAV clip limit, 10 RPM / 100 RPD free quota). Render Free (512 MB RAM) sleeps after idle (~30–50s wake-up) and does not run `preDeployCommand` or co-located local LLM/faster-whisper weights.
+- **Free-Tier AI & Speech Provider Constraints:** Live text AI (`gemini-3.8-flash` -> `gemini-3.5-flash-lite`) and Groq Speech-to-Text (`http_whisper`, `whisper-large-v3-turbo`, 25 MB normalized WAV clip limit, 10 RPM / 100 RPD free quota) are configured and verified on **staging**; production (`convora-api-u7vv`) secret activation and live production verification remain pending. Do not send confidential customer/PII data to consumer/free-tier AI services. Render Free (512 MB RAM) sleeps after idle (~30–50s wake-up) and does not run `preDeployCommand` or co-located local LLM/faster-whisper weights.
 - **Encrypted Dump Archive (NOT VERIFIED Externally):** Automated PostgreSQL 16 scratch restore & `dek-v1` -> `dek-v2` MFA key rotation (`CNV-048`) and Neon staging PITR branch restore are verified; external `pg_dump | openssl enc` archive verification awaits operator storage/credentials.
 - **Stub Diarization in Container CI:** CI E2E runs `DIARIZATION_BACKEND=stub` (genuine pyannote evaluation `16.80%` NIST collar DER / `20.81%` strict `0.0s` collar DER documented separately in `docs/evidence/CNV-030-der-evaluation.md`).
 - **Class C / D Disabled Placeholders:** UI explicitly marks `Cloud Dialer & SIP` and `Email & Calendar Sync` as **`Not yet available`**.
