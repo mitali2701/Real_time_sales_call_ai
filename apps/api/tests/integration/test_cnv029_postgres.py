@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import secrets
 import uuid
@@ -15,7 +16,11 @@ from sqlalchemy import event, select, text
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
-from app.ai.adapters.base import LLMAdapterError, LLMGenerateRequest, LLMGenerateResult
+from app.ai.adapters.base import (
+    AdapterHealthStatus,
+    LLMGenerateRequest,
+    LLMGenerateResult,
+)
 from app.ai.adapters.repository import StaticModelConfigRepository
 from app.ai.router import ModelRouter, SqlAiUsageRepository
 from app.auth.email import ConsoleEmailSink
@@ -61,17 +66,57 @@ def test_cnv029_postgres_http_sales_copilot_quota_and_usage_durability() -> None
         async with session_scope(app.state.db_session_factory) as session:
             yield session
 
-    class _OfflineAdapter:
-        async def generate(self, request: LLMGenerateRequest) -> LLMGenerateResult:
-            raise LLMAdapterError("Offline in PG copilot test -> deterministic fallback")
+    class _MockCopilotAdapter:
+        provider_name = "gemini"
 
-        async def health(self) -> object:
-            raise LLMAdapterError("Offline")
+        async def generate(self, request: LLMGenerateRequest) -> LLMGenerateResult:
+            recs = []
+            for line in request.user_prompt.splitlines():
+                if "product_id=" in line and " sku=" in line and " name=" in line:
+                    after_pid = line.split("product_id=", 1)[1]
+                    pid, rest = after_pid.split(" sku=", 1)
+                    sku = rest.split(" name=", 1)[0].strip()
+                    recs.append(
+                        {
+                            "product_id": pid.strip(),
+                            "sku": sku,
+                            "name": "NovaPhone PG",
+                            "verified_price": "USD 450.00",
+                            "reason": "Matches budget criteria.",
+                            "sources": [f"product:{pid.strip()}"],
+                        }
+                    )
+                    break
+            return LLMGenerateResult(
+                text=json.dumps(
+                    {
+                        "ai_reply": "We recommend NovaPhone PG at USD 450.00.",
+                        "next_questions": ["Which storage variant would you prefer?"],
+                        "objection_handling": "",
+                        "product_recommendation": recs,
+                        "escalation_note": "",
+                    }
+                ),
+                model=request.model,
+                provider="gemini",
+            )
+
+        async def health_check(
+            self,
+            *,
+            model: str,
+            connect_timeout_seconds: float = 3.0,
+            first_token_timeout_seconds: float = 10.0,
+            total_timeout_seconds: float = 15.0,
+        ) -> AdapterHealthStatus:
+            return AdapterHealthStatus(healthy=True, provider="gemini", model=model)
 
     def _pg_router(session: AsyncSession = Depends(get_db_session)) -> ModelRouter:
+        adapter = _MockCopilotAdapter()
         return ModelRouter(
             settings=settings,
-            primary_adapter=_OfflineAdapter(),  # type: ignore[arg-type]
+            primary_adapter=adapter,  # type: ignore[arg-type]
+            secondary_adapter=adapter,  # type: ignore[arg-type]
             config_repo=StaticModelConfigRepository(settings=settings),
             usage_repo=SqlAiUsageRepository(session),
         )
@@ -179,7 +224,8 @@ def test_cnv029_postgres_http_sales_copilot_quota_and_usage_durability() -> None
                     )
                 ).scalars().all()
                 assert len(logs) == 1
-                assert logs[0].tier == "fallback"
+                assert logs[0].tier == "primary"
+                assert logs[0].status == "succeeded"
         finally:
             await eng.dispose()
 
