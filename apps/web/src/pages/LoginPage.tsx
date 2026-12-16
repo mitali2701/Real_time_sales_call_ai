@@ -1,28 +1,21 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { z } from "zod";
-import { buildGitHubOAuthStartUrl, getAuthProviders } from "../api/endpoints";
+import {
+  buildGitHubOAuthStartUrl,
+  getAuthProviders,
+  getMfaSessionChallenge,
+  getOAuthErrorMessage,
+} from "../api/endpoints";
 import { Alert } from "../components/ui/Alert";
 import { Button } from "../components/ui/Button";
 import { Input } from "../components/ui/Input";
 import { useAuth } from "../features/auth/auth-context";
+import { getCsrfToken } from "../lib/csrf";
 import { AuthLayout } from "./AuthLayout";
-
-const OAUTH_ERROR_MESSAGES: Record<string, string> = {
-  oauth_unconfigured: "GitHub sign-in is not enabled on this environment yet.",
-  invalid_state: "Your GitHub sign-in session expired or did not match. Please start again.",
-  access_denied: "GitHub authorization was cancelled before completion.",
-  unverified_email:
-    "Your GitHub account needs a verified primary email address to sign in to CONVORA AI.",
-  account_exists_use_password:
-    "An account with that email already exists. Sign in with your password first, then link GitHub in Security Settings.",
-  account_inactive: "This user account is currently inactive. Contact your organization owner.",
-  account_mismatch: "This GitHub identity is already linked to a different CONVORA AI account.",
-  oauth_failed: "GitHub sign-in could not be completed. Please try again.",
-};
 
 function sanitizeNextPath(raw: string | null): string | null {
   if (!raw) return null;
@@ -47,18 +40,23 @@ export function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
-  const safeNextParam = sanitizeNextPath(searchParams.get("next"));
+  const safeNextParam = sanitizeNextPath(searchParams.get("from") ?? searchParams.get("next"));
   const redirectTarget =
     (location.state as { from?: string } | null)?.from ?? safeNextParam ?? "/dashboard";
 
-  const oauthErrorCode = searchParams.get("oauth_error");
-  const oauthErrorMessage = oauthErrorCode
-    ? OAUTH_ERROR_MESSAGES[oauthErrorCode] ?? OAUTH_ERROR_MESSAGES.oauth_failed
-    : null;
+  const oauthErrorMessage = getOAuthErrorMessage(searchParams.get("oauth_error"));
   const oauthMfaRequired = searchParams.get("mfa") === "required";
 
   const [mfaStep, setMfaStep] = useState(oauthMfaRequired);
   const [submitError, setSubmitError] = useState<unknown>(null);
+
+  useEffect(() => {
+    if (oauthMfaRequired && !getCsrfToken()) {
+      void getMfaSessionChallenge().catch(() => {
+        // verifyMfa retries fetching /auth/mfa/session if pre-warm failed
+      });
+    }
+  }, [oauthMfaRequired]);
 
   const providersQuery = useQuery({
     queryKey: ["auth", "providers"],

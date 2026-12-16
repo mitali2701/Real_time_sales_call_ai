@@ -108,6 +108,7 @@ TOTP secrets are envelope-encrypted at rest (`AES-256-GCM` with `DATA_ENCRYPTION
 
 | Method | Path | Auth | Success | Notes |
 |---|---|---|---|---|
+| `GET` | `/api/v1/auth/mfa/session` | MFA-pending or active cookie session | `200 SessionOut` | Returns derived CSRF token and session metadata for OAuth MFA challenges. |
 | `POST` | `/api/v1/auth/mfa/verify` | MFA-pending cookie + CSRF | `200 SessionOut` | Verifies TOTP or single-use recovery code; rotates session ID & CSRF. |
 | `GET` | `/api/v1/me/mfa` | Cookie session | `200 MfaStatusOut` | Returns enrollment state, recovery count, and step-up freshness. |
 | `POST` | `/api/v1/me/mfa/enroll` | Cookie session + CSRF | `200 MfaEnrollOut` | Generates encrypted pending TOTP secret + `otpauth://` URI. |

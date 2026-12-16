@@ -26,7 +26,13 @@ from app.ai.schemas.tasks import ConversationAnalysisV1Out
 from app.analytics.repository import InMemoryAnalyticsRepository, get_analytics_repository
 from app.auth.email import ConsoleEmailSink
 from app.auth.mfa import MfaCredentialRecord, get_mfa_repository
-from app.auth.repository import AuditEventInput, OAuthIdentityRecord, SessionRecord, UserRecord
+from app.auth.repository import (
+    AuditEventInput,
+    OAuthIdentityRecord,
+    OAuthStateRecord,
+    SessionRecord,
+    UserRecord,
+)
 from app.auth.router import get_auth_repository
 from app.auth.security import PasswordService
 from app.business.products import (
@@ -343,6 +349,7 @@ class InMemoryAuthRepository:
     orgs: dict[uuid.UUID, InMemoryOrg] = field(default_factory=dict)
     users: dict[uuid.UUID, UserRecord] = field(default_factory=dict)
     oauth_identities: list[OAuthIdentityRecord] = field(default_factory=list)
+    oauth_states: dict[uuid.UUID, OAuthStateRecord] = field(default_factory=dict)
     memberships: list[InMemoryMembership] = field(default_factory=list)
     email_tokens: dict[str, InMemoryEmailToken] = field(default_factory=dict)
     invitations: dict[uuid.UUID, InvitationRecord] = field(default_factory=dict)
@@ -695,6 +702,52 @@ class InMemoryAuthRepository:
         )
         self.oauth_identities.append(created)
         return created
+
+    async def create_oauth_state(
+        self,
+        *,
+        cookie_hash: str,
+        state_hash: str,
+        code_verifier: str,
+        next_path: str,
+        mode: str,
+        link_user_id: uuid.UUID | None,
+        expires_at: datetime,
+        now: datetime,
+    ) -> OAuthStateRecord:
+        rec = OAuthStateRecord(
+            id=uuid.uuid4(),
+            cookie_hash=cookie_hash,
+            state_hash=state_hash,
+            code_verifier=code_verifier,
+            next_path=next_path,
+            mode=mode,
+            link_user_id=link_user_id,
+            expires_at=expires_at,
+            consumed_at=None,
+            created_at=now,
+        )
+        self.oauth_states[rec.id] = rec
+        return rec
+
+    async def consume_oauth_state(
+        self,
+        *,
+        cookie_hash: str,
+        state_hash: str,
+        now: datetime,
+    ) -> OAuthStateRecord | None:
+        for sid, row in self.oauth_states.items():
+            if (
+                hmac.compare_digest(row.cookie_hash, cookie_hash)
+                and hmac.compare_digest(row.state_hash, state_hash)
+                and row.consumed_at is None
+                and row.expires_at > now
+            ):
+                updated = replace(row, consumed_at=now)
+                self.oauth_states[sid] = updated
+                return updated
+        return None
 
     async def commit(self) -> None:
         self.commits += 1

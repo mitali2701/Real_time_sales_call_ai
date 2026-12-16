@@ -5,7 +5,9 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MeOut } from "./api/types";
 import { AppShell } from "./components/layout/AppShell";
+import { AuthProvider } from "./features/auth/AuthProvider";
 import { AuthContext, type AuthContextValue } from "./features/auth/auth-context";
+import { clearCsrfToken } from "./lib/csrf";
 import { AcceptInvitePage } from "./pages/AcceptInvitePage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { LoginPage } from "./pages/LoginPage";
@@ -50,14 +52,71 @@ describe("GitHub OAuth onboarding, shareable invite links, and empty-org dashboa
     vi.restoreAllMocks();
   });
 
-  it("renders GitHub button on LoginPage when enabled, friendly oauth_error, and ?mfa=required step", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+  it("renders GitHub button on LoginPage when enabled, friendly oauth_error, and ?mfa=required + ?from CSRF flow", async () => {
+    clearCsrfToken();
+    const user = userEvent.setup({ delay: null });
+    let capturedMfaCsrf: string | null = null;
+    let verified = false;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = typeof input === "string" ? input : input.toString();
+      const method = (init?.method ?? "GET").toUpperCase();
       if (url.endsWith("/api/v1/auth/providers")) {
         return jsonResponse({
           github_oauth_enabled: true,
-          password_auth_enabled: true,
-          email_verification_required: true,
+          max_orgs_per_user: 3,
+          invite_links_enabled: true,
+        });
+      }
+      if (url.endsWith("/api/v1/me") && method === "GET") {
+        if (!verified) {
+          return jsonResponse(
+            {
+              type: "https://convora.invalid/problems/mfa-required",
+              title: "MFA required",
+              status: 403,
+              detail: "Multi-factor authentication verification is required.",
+            },
+            403,
+          );
+        }
+        return jsonResponse({
+          user_id: "u-mfa",
+          email: "mfa@convora.ai",
+          email_verified_at: "2026-01-01T00:00:00Z",
+          expires_at: "2026-12-31T00:00:00Z",
+          mfa_enabled: true,
+          mfa_verified: true,
+          active_org_id: "org-1",
+          role: "owner",
+          csrf_token: "csrf-after-mfa",
+        });
+      }
+      if (url.endsWith("/api/v1/auth/mfa/session") && method === "GET") {
+        return jsonResponse({
+          user_id: "u-mfa",
+          email: "mfa@convora.ai",
+          active_org_id: "org-1",
+          role: "owner",
+          csrf_token: "csrf-oauth-mfa-123",
+          expires_at: "2026-12-31T00:00:00Z",
+          mfa_required: true,
+          mfa_verified: false,
+        });
+      }
+      if (url.endsWith("/api/v1/auth/mfa/verify") && method === "POST") {
+        const headers = new Headers(init?.headers);
+        capturedMfaCsrf = headers.get("x-csrf-token");
+        verified = true;
+        return jsonResponse({
+          user_id: "u-mfa",
+          email: "mfa@convora.ai",
+          active_org_id: "org-1",
+          role: "owner",
+          csrf_token: "csrf-after-mfa",
+          expires_at: "2026-12-31T00:00:00Z",
+          mfa_required: false,
+          mfa_verified: true,
         });
       }
       return jsonResponse({}, 404);
@@ -67,7 +126,7 @@ describe("GitHub OAuth onboarding, shareable invite links, and empty-org dashboa
     const { unmount } = render(
       <QueryClientProvider client={qc}>
         <AuthContext.Provider value={{ ...makeAuth(), isAuthenticated: false, user: null }}>
-          <MemoryRouter initialEntries={["/login?oauth_error=account_exists_use_password"]}>
+          <MemoryRouter initialEntries={["/login?oauth_error=github_email_unverified"]}>
             <Routes>
               <Route path="/login" element={<LoginPage />} />
             </Routes>
@@ -82,25 +141,32 @@ describe("GitHub OAuth onboarding, shareable invite links, and empty-org dashboa
       expect.stringContaining("/api/v1/auth/github/start?next=%2Fdashboard&mode=login"),
     );
     expect(
-      screen.getByText(/Sign in with your password first, then link GitHub in Security Settings/i),
+      screen.getByText(/Your GitHub account needs a verified primary email address/i),
     ).toBeInTheDocument();
     unmount();
 
     const qcMfa = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qcMfa}>
-        <AuthContext.Provider value={{ ...makeAuth(), isAuthenticated: false, user: null }}>
-          <MemoryRouter initialEntries={["/login?mfa=required"]}>
+        <AuthProvider>
+          <MemoryRouter
+            initialEntries={["/login?mfa=required&from=%2Faccept-invite%3Ftoken%3Dinv-mfa"]}
+          >
             <Routes>
               <Route path="/login" element={<LoginPage />} />
+              <Route path="/accept-invite" element={<div>Invite Destination Ready</div>} />
             </Routes>
           </MemoryRouter>
-        </AuthContext.Provider>
+        </AuthProvider>
       </QueryClientProvider>,
     );
 
     expect(screen.getByRole("heading", { name: /Two-factor verification/i })).toBeInTheDocument();
-    expect(screen.getByLabelText(/Verification or recovery code/i)).toBeInTheDocument();
+    await user.type(screen.getByLabelText(/Verification or recovery code/i), "654321");
+    await user.click(screen.getByRole("button", { name: /Verify & continue/i }));
+
+    expect(await screen.findByText("Invite Destination Ready")).toBeInTheDocument();
+    expect(capturedMfaCsrf).toBe("csrf-oauth-mfa-123");
   });
 
   it("offers instant verified GitHub onboarding on RegisterPage and AcceptInvitePage", async () => {
@@ -109,8 +175,8 @@ describe("GitHub OAuth onboarding, shareable invite links, and empty-org dashboa
       if (url.endsWith("/api/v1/auth/providers")) {
         return jsonResponse({
           github_oauth_enabled: true,
-          password_auth_enabled: true,
-          email_verification_required: true,
+          max_orgs_per_user: 3,
+          invite_links_enabled: true,
         });
       }
       return jsonResponse({}, 404);
@@ -227,19 +293,20 @@ describe("GitHub OAuth onboarding, shareable invite links, and empty-org dashboa
     });
   });
 
-  it("displays linked GitHub identity and recovery note on SecurityPage", async () => {
+  it("displays linked GitHub identity, passwordless OAuth notice, and callback status on SecurityPage", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = typeof input === "string" ? input : input.toString();
       if (url.endsWith("/api/v1/auth/providers")) {
         return jsonResponse({
           github_oauth_enabled: true,
-          password_auth_enabled: true,
-          email_verification_required: true,
+          max_orgs_per_user: 3,
+          invite_links_enabled: true,
         });
       }
       if (url.endsWith("/api/v1/me/oauth")) {
         return jsonResponse({
-          has_password: true,
+          github_oauth_enabled: true,
+          has_password: false,
           identities: [
             {
               provider: "github",
@@ -257,7 +324,11 @@ describe("GitHub OAuth onboarding, shareable invite links, and empty-org dashboa
     render(
       <QueryClientProvider client={qc}>
         <AuthContext.Provider value={makeAuth()}>
-          <MemoryRouter>
+          <MemoryRouter
+            initialEntries={[
+              "/settings/security?oauth=github_linked&oauth_error=account_already_linked",
+            ]}
+          >
             <SecurityPage />
           </MemoryRouter>
         </AuthContext.Provider>
@@ -265,6 +336,11 @@ describe("GitHub OAuth onboarding, shareable invite links, and empty-org dashboa
     );
 
     expect(await screen.findByText(/GitHub Linked/i)).toBeInTheDocument();
+    expect(screen.getByText(/GitHub account linked/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/This GitHub identity is already linked to a different CONVORA AI account/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/OAuth-managed credentials/i)).toBeInTheDocument();
     expect(screen.getByText(/@octo-qa/i)).toBeInTheDocument();
     expect(screen.getByText(/Account recovery for OAuth sign-in/i)).toBeInTheDocument();
   });

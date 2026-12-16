@@ -1,13 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
 import { Download, KeyRound, Link2, Lock } from "lucide-react";
 import { type FormEvent, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   buildGitHubOAuthStartUrl,
   changeMyPassword,
   exportMyData,
   getAuthProviders,
   getMyOAuthLinks,
+  getOAuthErrorMessage,
 } from "../api/endpoints";
 import { Alert } from "../components/ui/Alert";
 import { Badge } from "../components/ui/Badge";
@@ -20,6 +21,9 @@ import { MfaSettingsPanel } from "../features/security/MfaSettingsPanel";
 export function SecurityPage() {
   const { user, logoutAll } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const oauthStatus = searchParams.get("oauth");
+  const oauthErrorMessage = getOAuthErrorMessage(searchParams.get("oauth_error"));
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -118,6 +122,17 @@ export function SecurityPage() {
         breadcrumbs={[{ label: "Workspace", to: "/dashboard" }, { label: "Security & MFA" }]}
       />
 
+      {oauthStatus === "github_linked" ? (
+        <Alert variant="success" title="GitHub account linked">
+          Your GitHub identity has been verified and connected to your CONVORA AI account.
+        </Alert>
+      ) : null}
+      {oauthErrorMessage ? (
+        <Alert variant="warning" title="GitHub linking notice">
+          {oauthErrorMessage}
+        </Alert>
+      ) : null}
+
       <section className="rounded-2xl border border-[#e5ded1] bg-[#fffdf9] p-6 shadow-2xs">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -162,37 +177,45 @@ export function SecurityPage() {
           </Alert>
         ) : null}
 
-        <form onSubmit={(e) => void handlePasswordChange(e)} className="grid gap-3 md:grid-cols-4">
-          <Input
-            label="Current password"
-            type="password"
-            autoComplete="current-password"
-            value={currentPassword}
-            onChange={(e) => setCurrentPassword(e.target.value)}
-            required
-          />
-          <Input
-            label="New password (min 12 chars)"
-            type="password"
-            autoComplete="new-password"
-            value={newPassword}
-            onChange={(e) => setNewPassword(e.target.value)}
-            required
-          />
-          <Input
-            label="Confirm new password"
-            type="password"
-            autoComplete="new-password"
-            value={confirmPassword}
-            onChange={(e) => setConfirmPassword(e.target.value)}
-            required
-          />
-          <div className="flex items-end">
-            <Button type="submit" isLoading={pwBusy} className="w-full">
-              Update password
-            </Button>
-          </div>
-        </form>
+        {oauthLinksQuery.data && !oauthLinksQuery.data.has_password ? (
+          <Alert variant="info" title="OAuth-managed credentials">
+            This account signs in via GitHub OAuth without a local password. Manage credentials and
+            recovery through your GitHub account, and enable authenticator TOTP MFA below for extra
+            session protection.
+          </Alert>
+        ) : (
+          <form onSubmit={(e) => void handlePasswordChange(e)} className="grid gap-3 md:grid-cols-4">
+            <Input
+              label="Current password"
+              type="password"
+              autoComplete="current-password"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              required
+            />
+            <Input
+              label="New password (min 12 chars)"
+              type="password"
+              autoComplete="new-password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              required
+            />
+            <Input
+              label="Confirm new password"
+              type="password"
+              autoComplete="new-password"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              required
+            />
+            <div className="flex items-end">
+              <Button type="submit" isLoading={pwBusy} className="w-full">
+                Update password
+              </Button>
+            </div>
+          </form>
+        )}
       </section>
 
       <MfaSettingsPanel />

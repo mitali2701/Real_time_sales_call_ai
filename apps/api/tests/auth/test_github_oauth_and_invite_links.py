@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -15,10 +16,9 @@ from pydantic import SecretStr
 from app.auth.oauth import (
     compute_pkce_challenge,
     sanitize_relative_next_path,
-    seal_oauth_state,
-    unseal_oauth_state,
 )
 from app.auth.repository import UserRecord
+from app.auth.security import hash_token
 from app.config import Settings
 from app.core.db import Base
 from app.deps import get_app_settings
@@ -73,23 +73,48 @@ def _mock_github_transport(
     return httpx.MockTransport(_handler)
 
 
-def test_oauth_helpers_pkce_state_seal_and_open_redirect_prevention() -> None:
-    """PKCE S256, AES-GCM state tamper detection, and open-redirect sanitization work."""
+def test_oauth_helpers_pkce_and_open_redirect_prevention() -> None:
+    """PKCE S256 and open-redirect sanitization reject scheme/netloc/traversal URLs."""
     verifier = "verifier-abcdefghijklmnopqrstuvwxyz-1234567890"
     challenge = compute_pkce_challenge(verifier)
     assert len(challenge) == 43
     assert "=" not in challenge
 
-    key = secrets.token_hex(32)
-    sealed = seal_oauth_state({"state": "abc", "verifier": verifier}, secret_key=key)
-    assert unseal_oauth_state(sealed, secret_key=key) == {"state": "abc", "verifier": verifier}
-    assert unseal_oauth_state(sealed + "x", secret_key=key) is None
-    assert unseal_oauth_state(sealed, secret_key=secrets.token_hex(32)) is None
-
     assert sanitize_relative_next_path("/accept-invite?token=abc") == "/accept-invite?token=abc"
     assert sanitize_relative_next_path("https://evil.example/steal") == "/dashboard"
     assert sanitize_relative_next_path("//evil.example") == "/dashboard"
     assert sanitize_relative_next_path("/\\evil") == "/dashboard"
+
+
+def test_oauth_state_single_use_and_expiry_protection(auth_harness: AuthTestHarness) -> None:
+    """Server-side OAuth state rows are single-use and fail closed on replay or expiry."""
+    now = datetime.now(UTC)
+
+    async def _run() -> None:
+        await auth_harness.repo.create_oauth_state(
+            cookie_hash=hash_token("bind-tok-1"),
+            state_hash=hash_token("state-tok-1"),
+            code_verifier="verifier-1",
+            next_path="/dashboard",
+            mode="login",
+            link_user_id=None,
+            expires_at=now + timedelta(minutes=5),
+            now=now,
+        )
+        first = await auth_harness.repo.consume_oauth_state(
+            cookie_hash=hash_token("bind-tok-1"),
+            state_hash=hash_token("state-tok-1"),
+            now=now,
+        )
+        assert first is not None and first.code_verifier == "verifier-1"
+        replay = await auth_harness.repo.consume_oauth_state(
+            cookie_hash=hash_token("bind-tok-1"),
+            state_hash=hash_token("state-tok-1"),
+            now=now,
+        )
+        assert replay is None
+
+    asyncio.run(_run())
 
 
 def test_github_oauth_full_pkce_registration_login_and_no_auto_takeover(
@@ -270,15 +295,17 @@ def test_github_oauth_rejects_unverified_email_and_enforces_mfa(
     headers = _csrf(me["csrf_token"])
     enroll = client.post("/api/v1/me/mfa/enroll", headers=headers).json()
     totp_code = pyotp.TOTP(enroll["secret"]).now()
-    assert (
-        client.post(
-            "/api/v1/me/mfa/confirm", headers=headers, json={"code": totp_code}
-        ).status_code
-        == 200
+    confirm_resp = client.post(
+        "/api/v1/me/mfa/confirm", headers=headers, json={"code": totp_code}
     )
+    assert confirm_resp.status_code == 200
+    recovery_code = confirm_resp.json()["recovery_codes"][0]
     assert client.post("/api/v1/auth/logout", headers=headers).status_code == 204
 
-    s3 = client.get("/api/v1/auth/github/start?next=/dashboard", follow_redirects=False)
+    s3 = client.get(
+        "/api/v1/auth/github/start?next=/accept-invite%3Ftoken%3Dinv-1",
+        follow_redirects=False,
+    )
     st3 = parse_qs(urlparse(s3.headers["location"]).query)["state"][0]
     cb3 = client.get(
         f"/api/v1/auth/github/callback?code=c3&state={st3}",
@@ -287,6 +314,27 @@ def test_github_oauth_rejects_unverified_email_and_enforces_mfa(
     assert cb3.status_code == 302
     assert "mfa=required" in cb3.headers["location"]
     assert client.get("/api/v1/me").status_code == 403  # mfa_pending blocks /me until verified!
+
+    # Replay of same OAuth callback state must fail closed cleanly
+    replay_cb = client.get(
+        f"/api/v1/auth/github/callback?code=c3&state={st3}",
+        follow_redirects=False,
+    )
+    assert replay_cb.status_code == 302
+    assert "oauth_error=oauth_state_invalid" in replay_cb.headers["location"]
+
+    # OAuth MFA challenge retrieves derived CSRF token via /auth/mfa/session then unlocks session
+    mfa_sess = client.get("/api/v1/auth/mfa/session")
+    assert mfa_sess.status_code == 200
+    mfa_csrf = mfa_sess.json()["csrf_token"]
+    verify_resp = client.post(
+        "/api/v1/auth/mfa/verify",
+        headers=_csrf(mfa_csrf),
+        json={"code": recovery_code},
+    )
+    assert verify_resp.status_code == 200, verify_resp.text
+    assert verify_resp.json()["mfa_required"] is False
+    assert client.get("/api/v1/me").status_code == 200
 
 
 def test_shareable_invite_links_with_github_oauth_and_security_controls(

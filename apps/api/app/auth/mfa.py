@@ -967,6 +967,29 @@ mfa_auth_router = APIRouter(prefix="/auth/mfa", tags=["auth", "mfa"])
 me_mfa_router = APIRouter(prefix="/me/mfa", tags=["auth", "mfa"])
 
 
+@mfa_auth_router.get("/session", response_model=SessionOut)
+async def read_mfa_pending_session(
+    request: Request,
+    response: Response,
+    auth: AuthenticatedSession = Depends(get_mfa_pending_or_active_session),
+    settings: Settings = Depends(get_app_settings),
+) -> SessionOut:
+    """Return session metadata and derived CSRF token for an MFA-pending session cookie."""
+    raw_sid = (request.cookies.get(settings.session_cookie_name) or "").strip()
+    csrf_tok = derive_session_csrf_token(raw_sid, settings.validated_secret_key)
+    response.headers["Cache-Control"] = "no-store"
+    return SessionOut(
+        user_id=auth.user.id,
+        email=auth.user.email,
+        active_org_id=auth.active_org_id,
+        role=auth.role,
+        csrf_token=csrf_tok,
+        expires_at=auth.session.expires_at,
+        mfa_required=auth.session.mfa_pending,
+        mfa_verified=auth.session.mfa_verified_at is not None,
+    )
+
+
 @mfa_auth_router.post("/verify", response_model=SessionOut)
 async def verify_mfa_challenge(
     payload: MfaCodeIn,

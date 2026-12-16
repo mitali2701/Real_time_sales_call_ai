@@ -4,20 +4,15 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import hmac
-import json
 import logging
-import os
 import secrets
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal
+from typing import Literal
 from urllib.parse import quote, urlencode, urlparse
 
 import httpx
-from cryptography.exceptions import InvalidTag
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, ConfigDict
@@ -60,7 +55,6 @@ logger = logging.getLogger("convora.auth.oauth")
 oauth_router = APIRouter(prefix="/auth", tags=["auth"])
 me_oauth_router = APIRouter(prefix="/me", tags=["auth"])
 
-_OAUTH_AAD = b"convora-github-oauth-cookie-v1"
 _STATE_TTL_SECONDS = 300
 _SAFE_OAUTH_ERRORS: frozenset[str] = frozenset(
     {
@@ -123,36 +117,6 @@ class MeOAuthOut(BaseModel):
     github_oauth_enabled: bool
     has_password: bool
     identities: list[LinkedOAuthIdentityOut]
-
-
-def _cookie_aes_key(secret_key: str) -> bytes:
-    return hashlib.sha256(f"convora-oauth-cookie:{secret_key}".encode()).digest()
-
-
-def seal_oauth_state(payload: dict[str, Any], *, secret_key: str) -> str:
-    """Encrypt and authenticate transient OAuth state + PKCE verifier with AES-256-GCM."""
-    nonce = os.urandom(12)
-    raw = json.dumps(payload, separators=(",", ":")).encode("utf-8")
-    ct = AESGCM(_cookie_aes_key(secret_key)).encrypt(nonce, raw, _OAUTH_AAD)
-    return base64.urlsafe_b64encode(nonce + ct).rstrip(b"=").decode("ascii")
-
-
-def unseal_oauth_state(token: str, *, secret_key: str) -> dict[str, Any] | None:
-    """Decrypt and verify transient OAuth cookie; return None cleanly on tamper/corruption."""
-    cleaned = token.strip()
-    if not cleaned:
-        return None
-    pad = "=" * (-len(cleaned) % 4)
-    try:
-        raw_bytes = base64.urlsafe_b64decode((cleaned + pad).encode("ascii"))
-        if len(raw_bytes) <= 12:
-            return None
-        nonce, ct = raw_bytes[:12], raw_bytes[12:]
-        plaintext = AESGCM(_cookie_aes_key(secret_key)).decrypt(nonce, ct, _OAUTH_AAD)
-        loaded = json.loads(plaintext.decode("utf-8"))
-        return loaded if isinstance(loaded, dict) else None
-    except (ValueError, InvalidTag, UnicodeDecodeError):
-        return None
 
 
 def compute_pkce_challenge(verifier: str) -> str:
@@ -394,11 +358,12 @@ async def _issue_oauth_session(
     repo: AuthRepository,
     settings: Settings,
     user: UserRecord,
+    raw_sid: str,
     prior_raw_sid: str | None,
     ip_hash: str | None,
     ua_hash: str | None,
     now: datetime,
-) -> tuple[SessionRecord, str, uuid.UUID | None]:
+) -> tuple[SessionRecord, uuid.UUID | None]:
     if prior_raw_sid and prior_raw_sid.strip():
         old = await repo.get_session_by_token_hash(hash_token(prior_raw_sid.strip()))
         if old is not None and old.revoked_at is None:
@@ -406,9 +371,7 @@ async def _issue_oauth_session(
 
     default_org_id, _ = await repo.resolve_default_org_and_role(user_id=user.id)
     mfa_enabled = await repo.has_enabled_mfa(user.id)
-    secret_key = settings.validated_secret_key
-    raw_sid = generate_opaque_token()
-    csrf_tok = derive_session_csrf_token(raw_sid, secret_key)
+    csrf_tok = derive_session_csrf_token(raw_sid, settings.validated_secret_key)
     expires_at = now + timedelta(hours=settings.session_absolute_hours)
     session_row = await repo.create_session(
         token_hash=hash_token(raw_sid),
@@ -422,7 +385,7 @@ async def _issue_oauth_session(
         mfa_pending=mfa_enabled,
         mfa_verified_at=None,
     )
-    return session_row, raw_sid, default_org_id
+    return session_row, default_org_id
 
 
 @oauth_router.get("/providers", response_model=AuthProvidersOut)
@@ -467,7 +430,7 @@ async def github_oauth_start(
     client_ip = _resolved_ip(request, settings) or "unknown"
     decision = await limiter.enforce([("auth_oauth_start", "ip", client_ip)])
 
-    link_user_id: str | None = None
+    link_user_id: uuid.UUID | None = None
     if mode == "link":
         current_auth = await _optional_authenticated_session(request, repo, service, settings)
         if current_auth is None:
@@ -477,29 +440,30 @@ async def github_oauth_start(
                 detail="Sign in before linking an external GitHub account.",
                 problem_type="auth-required",
             )
-        link_user_id = str(current_auth.user.id)
+        link_user_id = current_auth.user.id
 
     authorize_base = _validated_oauth_url(
         settings.github_oauth_authorize_url,
         env_name="GITHUB_OAUTH_AUTHORIZE_URL",
         resolve_dns=getattr(request.app.state, "github_oauth_transport", None) is None,
     )
+    binding_token = generate_opaque_token()
     state = secrets.token_urlsafe(32)
     verifier = secrets.token_urlsafe(48)
     challenge = compute_pkce_challenge(verifier)
     safe_next = sanitize_relative_next_path(next)
-    now_ts = int(datetime.now(UTC).timestamp())
-    sealed = seal_oauth_state(
-        {
-            "state": state,
-            "verifier": verifier,
-            "next": safe_next,
-            "mode": mode,
-            "link_user_id": link_user_id,
-            "exp": now_ts + _STATE_TTL_SECONDS,
-        },
-        secret_key=settings.validated_secret_key,
+    now = datetime.now(UTC)
+    await repo.create_oauth_state(
+        cookie_hash=hash_token(binding_token),
+        state_hash=hash_token(state),
+        code_verifier=verifier,
+        next_path=safe_next,
+        mode=mode,
+        link_user_id=link_user_id,
+        expires_at=now + timedelta(seconds=_STATE_TTL_SECONDS),
+        now=now,
     )
+    await repo.commit()
     query = urlencode(
         {
             "client_id": settings.github_oauth_client_id.strip(),
@@ -515,7 +479,7 @@ async def github_oauth_start(
     apply_rate_limit_headers(resp, decision)
     resp.set_cookie(
         key=settings.oauth_cookie_name,
-        value=sealed,
+        value=binding_token,
         max_age=_STATE_TTL_SECONDS,
         path="/",
         secure=settings.effective_cookie_secure,
@@ -546,24 +510,22 @@ async def github_oauth_callback(
     if error:
         return _frontend_error_redirect(settings=settings, code="access_denied")
 
-    raw_cookie = request.cookies.get(settings.oauth_cookie_name, "")
-    sealed_payload = unseal_oauth_state(raw_cookie, secret_key=settings.validated_secret_key)
+    raw_cookie = (request.cookies.get(settings.oauth_cookie_name) or "").strip()
     now = datetime.now(UTC)
-    if (
-        sealed_payload is None
-        or not isinstance(sealed_payload.get("state"), str)
-        or not isinstance(sealed_payload.get("verifier"), str)
-        or not state
-        or not code
-        or int(sealed_payload.get("exp", 0)) < int(now.timestamp())
-        or not hmac.compare_digest(sealed_payload["state"], state.strip())
-    ):
+    if not raw_cookie or not state or not code:
         return _frontend_error_redirect(settings=settings, code="oauth_state_invalid")
 
-    mode = str(sealed_payload.get("mode") or "login")
-    next_path = sanitize_relative_next_path(
-        sealed_payload.get("next") if isinstance(sealed_payload.get("next"), str) else "/dashboard"
+    oauth_state = await repo.consume_oauth_state(
+        cookie_hash=hash_token(raw_cookie),
+        state_hash=hash_token(state.strip()),
+        now=now,
     )
+    await repo.commit()
+    if oauth_state is None:
+        return _frontend_error_redirect(settings=settings, code="oauth_state_invalid")
+
+    mode = oauth_state.mode
+    next_path = sanitize_relative_next_path(oauth_state.next_path)
     error_target = "/settings/security" if mode == "link" else "/login"
 
     transport = getattr(request.app.state, "github_oauth_transport", None)
@@ -572,7 +534,7 @@ async def github_oauth_callback(
         access_token = await oauth_client.exchange_code(
             code=code.strip(),
             redirect_uri=_github_redirect_uri(settings),
-            code_verifier=sealed_payload["verifier"],
+            code_verifier=oauth_state.code_verifier,
         )
         identity = await oauth_client.fetch_verified_identity(access_token=access_token)
     except GitHubOAuthError as exc:
@@ -586,8 +548,7 @@ async def github_oauth_callback(
 
     if mode == "link":
         current_auth = await _optional_authenticated_session(request, repo, service, settings)
-        expected_uid = sealed_payload.get("link_user_id")
-        if current_auth is None or str(current_auth.user.id) != str(expected_uid):
+        if current_auth is None or oauth_state.link_user_id != current_auth.user.id:
             return _frontend_error_redirect(
                 settings=settings,
                 code="link_session_mismatch",
@@ -685,10 +646,12 @@ async def github_oauth_callback(
         )
         audit_action = "auth.oauth.register"
 
-    session_row, raw_sid, active_org_id = await _issue_oauth_session(
+    raw_sid = generate_opaque_token()
+    session_row, active_org_id = await _issue_oauth_session(
         repo=repo,
         settings=settings,
         user=user,
+        raw_sid=raw_sid,
         prior_raw_sid=request.cookies.get(settings.session_cookie_name),
         ip_hash=ip_hash,
         ua_hash=ua_hash,

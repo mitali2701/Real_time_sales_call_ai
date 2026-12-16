@@ -181,6 +181,7 @@ USER_SESSION_ROUTES: Final[frozenset[tuple[str, str]]] = frozenset(
         ("POST", "/api/v1/auth/logout"),
         ("POST", "/api/v1/auth/logout-all"),
         ("POST", "/api/v1/auth/switch-org"),
+        ("GET", "/api/v1/auth/mfa/session"),
         ("POST", "/api/v1/auth/mfa/verify"),
         ("GET", "/api/v1/me"),
         ("GET", "/api/v1/me/oauth"),

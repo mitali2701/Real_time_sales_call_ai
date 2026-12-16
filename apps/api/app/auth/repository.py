@@ -16,6 +16,7 @@ from app.core.models import (
     EmailToken,
     MfaCredential,
     OAuthIdentity,
+    OAuthState,
     Organization,
     OrganizationMembership,
     Role,
@@ -47,6 +48,22 @@ class OAuthIdentityRecord:
     verified_email: str
     created_at: datetime
     updated_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class OAuthStateRecord:
+    """Internal projection of a short-lived single-use OAuth PKCE transaction."""
+
+    id: uuid.UUID
+    cookie_hash: str
+    state_hash: str
+    code_verifier: str
+    next_path: str
+    mode: str
+    link_user_id: uuid.UUID | None
+    expires_at: datetime
+    consumed_at: datetime | None
+    created_at: datetime
 
 
 @dataclass(frozen=True, slots=True)
@@ -220,8 +237,46 @@ class AuthRepository(Protocol):
     ) -> OAuthIdentityRecord:
         """Create or update an explicit OAuth link for user_id without silent takeover."""
 
+    async def create_oauth_state(
+        self,
+        *,
+        cookie_hash: str,
+        state_hash: str,
+        code_verifier: str,
+        next_path: str,
+        mode: str,
+        link_user_id: uuid.UUID | None,
+        expires_at: datetime,
+        now: datetime,
+    ) -> OAuthStateRecord:
+        """Store an ephemeral server-side OAuth PKCE transaction bound to a cookie hash."""
+
+    async def consume_oauth_state(
+        self,
+        *,
+        cookie_hash: str,
+        state_hash: str,
+        now: datetime,
+    ) -> OAuthStateRecord | None:
+        """Atomically consume a matching unexpired single-use OAuth PKCE state."""
+
     async def commit(self) -> None:
         """Commit the current unit of work."""
+
+
+def _to_oauth_state_record(row: OAuthState) -> OAuthStateRecord:
+    return OAuthStateRecord(
+        id=row.id,
+        cookie_hash=row.cookie_hash,
+        state_hash=row.state_hash,
+        code_verifier=row.code_verifier,
+        next_path=row.next_path,
+        mode=row.mode,
+        link_user_id=row.link_user_id,
+        expires_at=row.expires_at,
+        consumed_at=row.consumed_at,
+        created_at=row.created_at,
+    )
 
 
 def _to_oauth_identity_record(row: OAuthIdentity) -> OAuthIdentityRecord:
@@ -682,6 +737,55 @@ class SqlAuthRepository:
         existing.updated_at = now
         await self._session.flush()
         return _to_oauth_identity_record(existing)
+
+    async def create_oauth_state(
+        self,
+        *,
+        cookie_hash: str,
+        state_hash: str,
+        code_verifier: str,
+        next_path: str,
+        mode: str,
+        link_user_id: uuid.UUID | None,
+        expires_at: datetime,
+        now: datetime,
+    ) -> OAuthStateRecord:
+        """Store an ephemeral server-side OAuth PKCE transaction bound to a cookie hash."""
+        row = OAuthState(
+            cookie_hash=cookie_hash,
+            state_hash=state_hash,
+            code_verifier=code_verifier,
+            next_path=next_path,
+            mode=mode,
+            link_user_id=link_user_id,
+            expires_at=expires_at,
+            created_at=now,
+        )
+        self._session.add(row)
+        await self._session.flush()
+        return _to_oauth_state_record(row)
+
+    async def consume_oauth_state(
+        self,
+        *,
+        cookie_hash: str,
+        state_hash: str,
+        now: datetime,
+    ) -> OAuthStateRecord | None:
+        """Atomically consume a matching unexpired single-use OAuth PKCE state."""
+        stmt = (
+            update(OAuthState)
+            .where(
+                OAuthState.cookie_hash == cookie_hash,
+                OAuthState.state_hash == state_hash,
+                OAuthState.consumed_at.is_(None),
+                OAuthState.expires_at > now,
+            )
+            .values(consumed_at=now)
+            .returning(OAuthState)
+        )
+        row = (await self._session.execute(stmt)).scalar_one_or_none()
+        return _to_oauth_state_record(row) if row is not None else None
 
     async def commit(self) -> None:
         """Commit the current transaction."""

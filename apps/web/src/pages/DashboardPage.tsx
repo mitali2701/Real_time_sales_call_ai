@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, Bot, Building2, Lock, MailCheck, Mic, Sparkles } from "lucide-react";
 import { Link } from "react-router-dom";
-import { getReadyStatus, listUserOrganizations } from "../api/endpoints";
+import { getAuthProviders, getReadyStatus, listUserOrganizations } from "../api/endpoints";
 import { Alert } from "../components/ui/Alert";
 import { Badge } from "../components/ui/Badge";
 import { KpiSkeletonGrid } from "../components/ui/Skeleton";
@@ -23,6 +23,14 @@ export function DashboardPage() {
     retry: false,
     staleTime: 60_000,
   });
+
+  const providersQuery = useQuery({
+    queryKey: ["auth", "providers"],
+    queryFn: () => getAuthProviders(),
+    retry: false,
+    staleTime: 60_000,
+  });
+  const maxOrgsPerUser = providersQuery.data?.max_orgs_per_user ?? 3;
 
   if (orgsQuery.isLoading) {
     return (
@@ -198,8 +206,8 @@ export function DashboardPage() {
               <h2 className="text-lg font-bold text-[#1c1726]">Create your organization workspace</h2>
               <p className="mt-1 text-sm leading-relaxed text-[#554c66]">
                 Your account identity is verified, and you do not belong to an organization yet.
-                Create your workspace (free beta quota: up to 3 owned organizations) or explore the
-                read-only interactive demo first.
+                Create your workspace (free beta quota: up to {maxOrgsPerUser} owned organizations) or
+                explore the read-only interactive demo first.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2.5">
