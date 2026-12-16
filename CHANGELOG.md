@@ -6,7 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## [0.1.0] - 2026-12-13 (Release Candidate on `dev` -> `main` PR)
+## [0.1.0] - 2026-12-16 (Public Beta Production Release)
 
 ### Added
 
@@ -46,6 +46,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - Migrated frontend lint rules to `eslint-plugin-react-hooks@7.1.1` and resolved all 17 React 19 hooks violations across 14 components (`PR #181`).
   - Added fail-closed `OpenAICompatibleLLMAdapter` (`LLM_PROVIDER=openai_compatible` behind `ALLOW_CLOUD_INFERENCE=true` + SSRF protection) and honest UI AI status copy (`PR #182`).
   - Added gated `HttpWhisperTranscriber` (`STT_BACKEND=http_whisper` behind `ALLOW_CLOUD_INFERENCE=true` + SSRF protection), configurable CPU/int8 lazy-loaded `FasterWhisperTranscriber`, `GET /api/v1/speech/health`, and honest stub UI alert (`PR #184`).
+- **Free-Tier Zero-Cost Public Beta Onboarding, Email & Speech Hardening (`PR #201`–`PR #205`):**
+  - Added optional Brevo Transactional v3 HTTPS email sender (`EMAIL_TRANSPORT=brevo`) alongside Resend, with fail-closed database rollback on `EmailSandboxRestrictedError` (`PR #201`, `PR #196`).
+  - Published explicit Gemini Free Tier (`Used to improve our products: Yes`) and Groq Speech-to-Text retention disclosures across `/privacy` and `/terms` (`PR #202`).
+  - Added Groq Whisper 25 MB normalized 16 kHz mono WAV guardrails (`max_cloud_audio_bytes`) on `SttHealthOut` and surfaced `job.last_error` honestly in conversation transcription UI without false-success notifications (`PR #204`).
+  - Implemented GitHub OAuth 2.0 Authorization Code + PKCE (`S256`) authentication backed by server-side single-use `oauth_states` (`0023_github_oauth_identities`), explicit `mode=link` account linking (`/me/oauth`, `/settings/security`), anti-account-takeover email collision protection (`account_exists_use_password`), MFA challenge CSRF retrieval (`GET /api/v1/auth/mfa/session`), single-use `delivery_mode=link` team invitations, and `MAX_ORGS_PER_USER` workspace quotas (`PR #205`).
 - **Pre-Release Comprehensive Audit Remediation (`PR #158`, `PR #159`, `PR #160`, Batch 4):**
   - Database & security hardening (`0022_audit_fk_indexes_hardening`): column-targeted `ON DELETE SET NULL (<col>)` FKs, missing FK indexes, retention KB preservation, consent withdrawal `conv:delete` guard, per-org rate-limit dependency ordering, CRM `sales` horizontal IDOR closure, `OllamaEmbeddingAdapter` SSRF protection, and `find_unprotected_routes` recursive traversal.
   - Backend reliability & AI hardening: graceful `EmbeddingError` degradation in Copilot/Assistant, isolated quota/usage session commits releasing `FOR UPDATE` locks before LLM calls, workflow retry savepoints & atomic approval locking, tenant-scoped inline KB job execution, Argon2id `asyncio.to_thread` offloading, and SQL CRM deduplication/joins.
@@ -54,9 +59,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Known Limitations, Unverified Items & Class D / E Gaps
 
-- **Isolated Staging Verified; Production Promotion Pending:** Isolated staging (`https://staging.convora-ai-web-staging.pages.dev`, `https://convora-api-staging.onrender.com`, Neon `convora-staging-ci` PG `16.16` + `0022`, `deploy-staging.yml`, `zap-baseline.yml` with `0` High findings, and Neon PITR restore rehearsal) is deployed and verified. Production (`https://convora-ai-web.pages.dev` & `https://convora-api-u7vv.onrender.com`) currently runs `main` (`9b7039e0`); promoting subsequent `dev` fixes and creating tag `v0.1.0` are **NOT VERIFIED** in production and await explicit owner approval.
-- **External Email Delivery Restricted Until Custom Domain Verified:** Resend currently uses sandbox sender `EMAIL_FROM=onboarding@resend.dev`, which delivers only to the Resend account owner's email (HTTP `403` for external recipients). General external user signups are **NOT VERIFIED** until a custom domain (SPF/DKIM/DMARC) is verified in Resend.
-- **Cloud Gemini AI Verified on Staging; Live Whisper Pending Paid/Worker Compute:** Staging (`https://convora-api-staging.onrender.com`) runs live Google Gemini (`model_adapter: gemini_primary`) with secondary failover (`gemini-3.8-flash` -> `gemini-3.5-flash-lite`). Production (`convora-api-u7vv`) promotion & production `GEMINI_API_KEY` activation remain paused pending explicit owner approval. On Render Free (512 MB RAM), STT defaults to `stub` unless an operator `STT_BACKEND=http_whisper` key or >= 2 GB `faster_whisper` worker is attached.
+- **External Email Delivery Restricted Until Custom Domain Verified:** Resend sandbox (`EMAIL_FROM=onboarding@resend.dev`) and Brevo without an authenticated custom domain cannot reliably deliver verification/password-reset emails to arbitrary public addresses without DNS verification (SPF/DKIM/DMARC). Zero-cost public onboarding is provided via **GitHub OAuth (`PR #205`)** and **single-use shareable invite links**, while password-based verification emails remain enforced for password signups.
+- **Free-Tier AI & Speech Provider Constraints:** Live text AI uses Google Gemini Developer API free-tier models (`gemini-3.8-flash` -> `gemini-3.5-flash-lite`) under Google's Gemini Free Tier data-use terms (do not send confidential customer/PII data). Speech transcription uses Groq `whisper-large-v3-turbo` (`http_whisper`, 25 MB normalized WAV clip limit, 10 RPM / 100 RPD free quota). Render Free (512 MB RAM) sleeps after idle (~30–50s wake-up) and does not run `preDeployCommand` or co-located local LLM/faster-whisper weights.
 - **Encrypted Dump Archive (NOT VERIFIED Externally):** Automated PostgreSQL 16 scratch restore & `dek-v1` -> `dek-v2` MFA key rotation (`CNV-048`) and Neon staging PITR branch restore are verified; external `pg_dump | openssl enc` archive verification awaits operator storage/credentials.
 - **Stub Diarization in Container CI:** CI E2E runs `DIARIZATION_BACKEND=stub` (genuine pyannote evaluation `16.80%` NIST collar DER / `20.81%` strict `0.0s` collar DER documented separately in `docs/evidence/CNV-030-der-evaluation.md`).
 - **Class C / D Disabled Placeholders:** UI explicitly marks `Cloud Dialer & SIP` and `Email & Calendar Sync` as **`Not yet available`**.
