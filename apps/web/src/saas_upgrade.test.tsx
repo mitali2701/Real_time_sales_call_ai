@@ -503,6 +503,7 @@ describe("SaaS UI/UX Upgrade, Resilience & Disclosures", () => {
   });
 
   it("renders keyboard-scrollable AuditLogs table and sequential EmptyState headings", async () => {
+    const user = userEvent.setup();
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url =
         typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
@@ -522,7 +523,7 @@ describe("SaaS UI/UX Upgrade, Resilience & Disclosures", () => {
               created_at: "2026-12-14T16:00:00Z",
             },
           ],
-          next_cursor: null,
+          next_cursor: 99,
         });
       }
       return jsonResponse({}, 404);
@@ -541,6 +542,15 @@ describe("SaaS UI/UX Upgrade, Resilience & Disclosures", () => {
 
     const region = await screen.findByRole("region", { name: "Audit logs table" });
     expect(region).toHaveAttribute("tabindex", "0");
+    expect(screen.getByRole("navigation", { name: "Audit log pagination" })).toBeInTheDocument();
+
+    const resultSelect = screen.getByLabelText("Filter by result");
+    await user.selectOptions(resultSelect, "success");
+    expect(resultSelect).toHaveFocus();
+    await user.tab();
+    expect(region).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Load older" })).toHaveFocus();
     unmount();
 
     render(
