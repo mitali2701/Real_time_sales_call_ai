@@ -305,23 +305,23 @@ function AppShellContent() {
 
       <header className="sticky top-0 z-30 border-b border-[#e5ded1] bg-[#fffdf9]/95 backdrop-blur-sm">
         <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-2 px-3 py-3 sm:gap-4 sm:px-6">
-          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
             <button
               ref={navTriggerRef}
               type="button"
               onClick={() => setMobileMenuOpen((prev) => !prev)}
               aria-label={mobileMenuOpen ? "Close navigation" : "Open navigation"}
               aria-expanded={mobileMenuOpen}
-              className="rounded-xl p-2 text-[#4e465c] transition hover:bg-[#f3efe8] lg:hidden"
+              className="rounded-xl p-1.5 text-[#4e465c] transition hover:bg-[#f3efe8] sm:p-2 lg:hidden"
             >
               {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
             </button>
-            <Link to="/dashboard" className="flex items-center gap-2.5 rounded-xl">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#221933] via-[#5b21b6] to-[#6d28d9] text-sm font-bold text-white shadow-xs ring-1 ring-[#7c3aed]/25">
+            <Link to="/dashboard" className="flex shrink-0 items-center gap-2 rounded-xl sm:gap-2.5">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#221933] via-[#5b21b6] to-[#6d28d9] text-xs font-bold text-white shadow-xs ring-1 ring-[#7c3aed]/25 sm:h-9 sm:w-9 sm:text-sm">
                 C
               </span>
-              <span className="min-w-0">
-                <span className="block whitespace-nowrap text-sm font-bold tracking-tight text-[#1c1726]">
+              <span className="shrink-0">
+                <span className="block whitespace-nowrap text-[13px] font-bold tracking-tight text-[#1c1726] sm:text-sm">
                   CONVORA AI
                 </span>
                 <span className="hidden whitespace-nowrap text-[11px] font-medium text-[#716784] md:block">
@@ -346,7 +346,7 @@ function AppShellContent() {
                     onChange={(e) => {
                       void handleSwitchOrg(e.target.value);
                     }}
-                    className="w-28 appearance-none truncate rounded-xl border border-[#d4cab9] bg-[#fffdf9] py-1.5 pr-7 pl-2.5 text-xs font-semibold text-[#1c1726] shadow-2xs transition focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9] sm:w-44 sm:text-sm xl:w-56"
+                    className="w-[78px] min-[390px]:w-24 appearance-none truncate rounded-xl border border-[#d4cab9] bg-[#fffdf9] py-1.5 pr-6 pl-2 text-xs font-semibold text-[#1c1726] shadow-2xs transition focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9] sm:w-44 sm:pr-7 sm:pl-2.5 sm:text-sm xl:w-56"
                   >
                     {activeOrgs.map((org) => (
                       <option key={org.id} value={org.id}>
