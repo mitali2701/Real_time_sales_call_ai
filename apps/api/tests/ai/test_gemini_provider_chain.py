@@ -17,6 +17,8 @@ from pydantic import SecretStr
 from app.ai.adapters import (
     GeminiLLMAdapter,
     LLMConfigurationError,
+    LLMGenerateRequest,
+    LLMGenerateResult,
     OllamaHttpLLMAdapter,
     apply_provider_model_precedence,
 )
@@ -681,3 +683,117 @@ def test_12_gemini_config_precedence_and_ssrf_validation() -> None:
             allow_cloud_inference=True,
             resolve_dns=False,
         )
+
+
+@pytest.mark.anyio
+async def test_13_sales_copilot_timeout_budget_and_stalled_primary_failover() -> None:
+    """13. Per-attempt cap & overall deadline avoid stalled primary eating proxy budget."""
+    import app.ai.router as router_mod
+
+    seen_calls: list[tuple[str, float]] = []
+    clock_now = [100.0]
+
+    class _StalledPrimaryAdapter:
+        provider_name = "gemini"
+
+        async def generate(self, request: LLMGenerateRequest) -> LLMGenerateResult:
+            seen_calls.append((request.model, request.total_timeout_seconds))
+            if request.model == "gemini-3.8-flash":
+                # Simulate an actual 18s primary stall (not an instant 0ms socket blip)
+                clock_now[0] += 18.0
+                from app.ai.adapters.base import LLMTimeoutError
+
+                raise LLMTimeoutError("Simulated sustained primary hang")
+            clock_now[0] += 1.5
+            return LLMGenerateResult(
+                text=json.dumps({"ok": True}),
+                model=request.model,
+                provider="gemini",
+                digest="sha256:sec",
+                prompt_tokens=20,
+                completion_tokens=10,
+                latency_ms=1500,
+                parsed_json={"ok": True},
+            )
+
+        async def health_check(self, **kwargs: Any) -> Any:
+            return {"healthy": True}
+
+    orig_monotonic = router_mod.time.monotonic
+    router_mod.time.monotonic = lambda: clock_now[0]
+    try:
+        cfg = _gemini_settings(ollama_enabled=False)
+        cfg.llm_overall_timeout_seconds = 42.0
+        static_repo = StaticModelConfigRepository(settings=cfg)
+        static_repo.set_config(
+            ModelConfigRecord(
+                id=uuid.uuid4(),
+                task_type="sales_suggestions",
+                primary_model="qwen3:8b",
+                primary_digest="",
+                secondary_model="gemma4:e4b",
+                secondary_digest="",
+                fallback_model="phi3:mini",
+                num_ctx=8192,
+                connect_timeout_seconds=3.0,
+                first_token_timeout_seconds=20.0,
+                total_timeout_seconds=30.0,
+                is_active=True,
+            )
+        )
+        adapter = _StalledPrimaryAdapter()
+        router = ModelRouter(
+            settings=cfg,
+            primary_adapter=adapter,  # type: ignore[arg-type]
+            secondary_adapter=adapter,  # type: ignore[arg-type]
+            config_repo=static_repo,
+        )
+        res = await router.execute(
+            org_id=uuid.uuid4(),
+            actor_user_id=None,
+            task_type="sales_suggestions",
+            system_prompt="s",
+            user_prompt="u",
+        )
+        assert res.tier == "secondary"
+        assert res.model_name == "gemini-3.5-flash-lite"
+        # Primary was capped below 20s and skipped retrying the hung primary model
+        assert seen_calls[0][0] == "gemini-3.8-flash"
+        assert seen_calls[0][1] <= 19.0
+        assert [c[0] for c in seen_calls] == ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
+        assert clock_now[0] - 100.0 < 25.0
+    finally:
+        router_mod.time.monotonic = orig_monotonic
+
+
+def test_14_embedding_auto_uses_local_when_ollama_disabled() -> None:
+    """14. Cloud env with OLLAMA_ENABLED=false avoids futile localhost:11434 embed calls."""
+    from app.knowledge.retrieval import (
+        LocalDeterministicEmbeddingAdapter,
+        OllamaEmbeddingAdapter,
+        build_embedding_adapter,
+    )
+
+    cloud_no_ollama = Settings(
+        _env_file=None,
+        app_env="production",
+        secret_key="a" * 32,
+        data_encryption_key="b" * 32,
+        embedding_backend="auto",
+        ollama_enabled=False,
+        ollama_base_url="http://127.0.0.1:11434",
+    )
+    assert isinstance(
+        build_embedding_adapter(cloud_no_ollama), LocalDeterministicEmbeddingAdapter
+    )
+
+    explicit_ollama = Settings(
+        _env_file=None,
+        app_env="production",
+        secret_key="a" * 32,
+        data_encryption_key="b" * 32,
+        embedding_backend="ollama",
+        ollama_enabled=False,
+        ollama_base_url="http://127.0.0.1:11434",
+    )
+    assert isinstance(build_embedding_adapter(explicit_ollama), OllamaEmbeddingAdapter)

@@ -3,6 +3,7 @@ import type { ProblemDetail } from "./types";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "/api/v1";
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+export const DEFAULT_API_TIMEOUT_MS = 60_000;
 
 type UnauthorizedListener = () => void;
 const unauthorizedListeners = new Set<UnauthorizedListener>();
@@ -85,6 +86,7 @@ export async function apiRequest<T>(
     body?: unknown;
     query?: Record<string, string | number | boolean | undefined | null>;
     signal?: AbortSignal;
+    timeoutMs?: number;
   } = {},
 ): Promise<T> {
   const method = (options.method ?? "GET").toUpperCase();
@@ -103,6 +105,31 @@ export async function apiRequest<T>(
     }
   }
 
+  const effectiveTimeoutMs = options.timeoutMs ?? DEFAULT_API_TIMEOUT_MS;
+  const timeoutController =
+    typeof AbortController !== "undefined" && effectiveTimeoutMs > 0
+      ? new AbortController()
+      : null;
+  let timedOut = false;
+  let timeoutId: ReturnType<typeof setTimeout> | null = null;
+  const callerSignal = options.signal;
+  const onCallerAbort = () => {
+    timeoutController?.abort(callerSignal?.reason);
+  };
+  if (timeoutController) {
+    if (callerSignal) {
+      if (callerSignal.aborted) {
+        timeoutController.abort(callerSignal.reason);
+      } else {
+        callerSignal.addEventListener("abort", onCallerAbort, { once: true });
+      }
+    }
+    timeoutId = setTimeout(() => {
+      timedOut = true;
+      timeoutController.abort();
+    }, effectiveTimeoutMs);
+  }
+
   let response: Response;
   try {
     response = await fetch(targetUrl, {
@@ -115,9 +142,20 @@ export async function apiRequest<T>(
           : isFormData
             ? (options.body as FormData)
             : JSON.stringify(options.body),
-      signal: options.signal,
+      signal: timeoutController ? timeoutController.signal : callerSignal,
     });
   } catch (err) {
+    if (timedOut && !callerSignal?.aborted) {
+      throw new ApiError({
+        type: "https://api.convora.example/problems/client-timeout",
+        title: "Request timed out",
+        status: 504,
+        detail: "The CONVORA AI backend took too long to respond. Retry shortly.",
+      });
+    }
+    if (callerSignal?.aborted && !timedOut) {
+      throw err;
+    }
     if (isAbortError(err)) {
       throw err;
     }
@@ -127,6 +165,11 @@ export async function apiRequest<T>(
       status: 0,
       detail: err instanceof Error ? err.message : "Unable to reach the CONVORA AI API.",
     });
+  } finally {
+    if (timeoutId !== null) {
+      clearTimeout(timeoutId);
+    }
+    callerSignal?.removeEventListener("abort", onCallerAbort);
   }
 
   const reqHeader = response.headers.get("X-Request-ID") ?? undefined;

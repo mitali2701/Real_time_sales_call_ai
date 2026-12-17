@@ -2,11 +2,15 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ComponentProps } from "react";
+import { ApiError, apiRequest } from "../../api/client";
 import type { MeOut, SalesCopilotOut } from "../../api/types";
+import { Alert } from "../../components/ui/Alert";
 import { AuthContext } from "../auth/auth-context";
 import { SalesCopilotPanel } from "./SalesCopilotPanel";
 
-const mockGetSuggestions = vi.fn<(id: string) => Promise<SalesCopilotOut>>();
+const mockGetSuggestions =
+  vi.fn<(id: string, opts?: { signal?: AbortSignal }) => Promise<SalesCopilotOut>>();
 const mockListCustomers = vi.fn();
 const mockCreateLead = vi.fn();
 
@@ -14,13 +18,17 @@ vi.mock("../../api/endpoints", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../api/endpoints")>();
   return {
     ...actual,
-    getConversationSuggestions: (id: string) => mockGetSuggestions(id),
+    getConversationSuggestions: (id: string, opts?: { signal?: AbortSignal }) =>
+      mockGetSuggestions(id, opts),
     listCustomers: () => mockListCustomers(),
     createLead: (payload: unknown, idem?: string) => mockCreateLead(payload, idem),
   };
 });
 
-function renderPanel(role: MeOut["role"] = "sales") {
+function renderPanel(
+  role: MeOut["role"] = "sales",
+  panelProps: Partial<ComponentProps<typeof SalesCopilotPanel>> = {},
+) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const user: MeOut = {
     user_id: "u-sales",
@@ -49,7 +57,12 @@ function renderPanel(role: MeOut["role"] = "sales") {
         }}
       >
         <MemoryRouter>
-          <SalesCopilotPanel conversationId="conv-1" customerId="cust-1" />
+          <SalesCopilotPanel
+            conversationId="conv-1"
+            customerId="cust-1"
+            retryDelayMs={() => 0}
+            {...panelProps}
+          />
         </MemoryRouter>
       </AuthContext.Provider>
     </QueryClientProvider>,
@@ -170,5 +183,184 @@ describe("SalesCopilotPanel (CNV-032 / AC-14 / B-16)", () => {
     renderPanel("analyst");
     expect(await screen.findByText(/No grounded suggestion available/i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Create Lead/i })).not.toBeInTheDocument();
+  });
+
+  it("auto-retries once on transient 504 gateway timeout (cold start) and succeeds without showing fake data", async () => {
+    mockGetSuggestions
+      .mockRejectedValueOnce(
+        new ApiError({
+          type: "https://api.convora.example/problems/upstream-timeout",
+          title: "Upstream API timeout",
+          status: 504,
+          detail: "The CONVORA AI backend took too long to respond. Retry shortly.",
+        }),
+      )
+      .mockResolvedValueOnce({
+        conversation_id: "conv-1",
+        suggestions: {
+          ai_reply: "Recovered after backend wake-up",
+          next_questions: ["Would you like a live trial?"],
+          objection_handling: "",
+          product_recommendation: [],
+          escalation_note: "",
+        },
+        provenance: {
+          model: "gemini-3.8-flash",
+          provider: "gemini",
+          digest: "",
+          tier: "primary",
+          latency_ms: 410,
+        },
+        sources: [],
+        lead_draft: {
+          draft_only: true,
+          conversation_id: "conv-1",
+          intent: "purchase_inquiry",
+          budget_detected: null,
+          recommended_product_ids: [],
+          notes: "Draft",
+        },
+      });
+
+    renderPanel("sales");
+    expect(await screen.findByText("Recovered after backend wake-up")).toBeInTheDocument();
+    expect(mockGetSuggestions).toHaveBeenCalledTimes(2);
+    expect(mockGetSuggestions.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("does not auto-retry on 503 provider unavailable, 429 quota, or 401/403 auth errors", async () => {
+    for (const err of [
+      new ApiError({
+        type: "ai/provider-unavailable",
+        title: "AI service unavailable",
+        status: 503,
+        detail: "All configured AI providers are temporarily unavailable.",
+      }),
+      new ApiError({
+        type: "ai/quota-exceeded",
+        title: "AI quota exceeded",
+        status: 429,
+        detail: "Daily AI usage quota reached for organization.",
+      }),
+      new ApiError({
+        type: "auth/forbidden",
+        title: "Forbidden",
+        status: 403,
+        detail: "Insufficient permissions.",
+      }),
+    ]) {
+      vi.clearAllMocks();
+      mockGetSuggestions.mockRejectedValue(err);
+      const { unmount } = renderPanel("sales");
+      expect(await screen.findByRole("alert")).toHaveTextContent(err.detail);
+      expect(mockGetSuggestions).toHaveBeenCalledTimes(1);
+      unmount();
+    }
+  });
+
+  it("deduplicates rapid Retry clicks and disables Retry button while refetching", async () => {
+    let resolveSecond!: (value: SalesCopilotOut) => void;
+    mockGetSuggestions
+      .mockRejectedValueOnce(
+        new ApiError({
+          type: "ai/provider-unavailable",
+          title: "AI service unavailable",
+          status: 503,
+          detail: "All configured AI providers are temporarily unavailable.",
+        }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<SalesCopilotOut>((resolve) => {
+            resolveSecond = resolve;
+          }),
+      );
+
+    renderPanel("sales");
+    const retryBtn = await screen.findByRole("button", { name: /^Retry$/i });
+    expect(retryBtn).toBeEnabled();
+
+    // Synchronous duplicate clicks must only trigger a single refetch
+    fireEvent.click(retryBtn);
+    fireEvent.click(retryBtn);
+    await waitFor(() => {
+      expect(screen.getByRole("status")).toBeInTheDocument();
+    });
+    expect(screen.queryByRole("button", { name: /Retry/i })).not.toBeInTheDocument();
+    expect(mockGetSuggestions).toHaveBeenCalledTimes(2);
+
+    resolveSecond({
+      conversation_id: "conv-1",
+      suggestions: {
+        ai_reply: "Manual retry succeeded",
+        next_questions: ["When can we onboard?"],
+        objection_handling: "",
+        product_recommendation: [],
+        escalation_note: "",
+      },
+      provenance: {
+        model: "gemini-3.5-flash-lite",
+        provider: "gemini",
+        digest: "",
+        tier: "secondary",
+        latency_ms: 250,
+      },
+      sources: [],
+      lead_draft: {
+        draft_only: true,
+        conversation_id: "conv-1",
+        intent: "general_inquiry",
+        budget_detected: null,
+        recommended_product_ids: [],
+        notes: "",
+      },
+    });
+    expect(await screen.findByText("Manual retry succeeded")).toBeInTheDocument();
+  });
+
+  it("Alert disables Retry button with 'Retrying...' when retrying prop is true", () => {
+    const onRetry = vi.fn();
+    render(
+      <Alert variant="error" title="Sales Copilot error" onRetry={onRetry} retrying>
+        Timed out
+      </Alert>,
+    );
+    const btn = screen.getByRole("button", { name: /Retrying/i });
+    expect(btn).toBeDisabled();
+    expect(btn).toHaveAttribute("aria-busy", "true");
+  });
+
+  it("apiRequest converts client timeoutMs abort into 504 ApiError while preserving caller AbortError", async () => {
+    vi.useFakeTimers();
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((_url, init) => {
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          reject(new DOMException("The operation was aborted", "AbortError"));
+        });
+      });
+    });
+
+    try {
+      const p = apiRequest("/conversations/conv-1/suggestions", { timeoutMs: 250 });
+      const expectation = expect(p).rejects.toMatchObject({
+        name: "ApiError",
+        status: 504,
+        title: "Request timed out",
+      });
+      await vi.advanceTimersByTimeAsync(260);
+      await expectation;
+
+      const caller = new AbortController();
+      const pCancelled = apiRequest("/conversations/conv-1/suggestions", {
+        signal: caller.signal,
+        timeoutMs: 5000,
+      });
+      const cancelExpectation = expect(pCancelled).rejects.toMatchObject({ name: "AbortError" });
+      caller.abort();
+      await cancelExpectation;
+    } finally {
+      fetchSpy.mockRestore();
+      vi.useRealTimers();
+    }
   });
 });
