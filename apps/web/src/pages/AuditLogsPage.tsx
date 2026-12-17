@@ -37,6 +37,10 @@ export function AuditLogsPage() {
         before_id: beforeId,
         limit: 25,
       }),
+    placeholderData: (previousData) =>
+      previousData && previousData.items.every((item) => item.org_id === orgId)
+        ? previousData
+        : undefined,
     enabled: Boolean(orgId),
   });
 
@@ -53,6 +57,7 @@ export function AuditLogsPage() {
           <div className="flex w-full flex-wrap items-end gap-2 sm:w-auto">
             <div className="w-full sm:w-56">
               <Input
+                name="action_filter"
                 label="Filter exact action"
                 placeholder="e.g. auth.login"
                 value={actionFilter}
@@ -63,9 +68,16 @@ export function AuditLogsPage() {
                 }}
               />
             </div>
-            <label className="block text-xs font-semibold text-[#221933]">
-              Result
+            <div>
+              <label
+                htmlFor="audit-result-filter"
+                className="block text-xs font-semibold text-[#221933]"
+              >
+                Result
+              </label>
               <select
+                id="audit-result-filter"
+                name="result_filter"
                 aria-label="Filter by result"
                 value={resultFilter}
                 onChange={(e) => {
@@ -73,14 +85,14 @@ export function AuditLogsPage() {
                   setCursorHistory([]);
                   setResultFilter(e.target.value as "" | AuditResult);
                 }}
-                className="mt-1.5 block rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3 py-2 text-xs font-medium text-[#1c1726]"
+                className="mt-1.5 block rounded-xl border border-[#d4cab9] bg-[#fffdf9] px-3 py-2 text-xs font-medium text-[#1c1726] focus:border-[#6d28d9] focus:outline-2 focus:outline-offset-0 focus:outline-[#6d28d9]"
               >
                 <option value="">All</option>
                 <option value="success">Success</option>
                 <option value="denied">Denied</option>
                 <option value="failure">Failure</option>
               </select>
-            </label>
+            </div>
           </div>
         }
       />
@@ -99,14 +111,19 @@ export function AuditLogsPage() {
       ) : null}
 
       {(auditQuery.data?.items.length ?? 0) > 0 ? (
-        <div
-          tabIndex={0}
-          role="region"
-          aria-label="Audit logs table"
-          className="overflow-x-auto rounded-2xl border border-[#e5ded1] bg-[#fffdf9] shadow-2xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6d28d9]"
-        >
-          <table className="min-w-full divide-y divide-[#e5ded1] text-left text-sm">
-            <thead className="bg-[#f3efe8] text-xs font-bold tracking-wider text-[#4e465c] uppercase">
+        <div className="overflow-hidden rounded-2xl border border-[#e5ded1] bg-[#fffdf9] shadow-2xs">
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label="Audit logs table"
+            className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#6d28d9]"
+          >
+            <table className="min-w-full divide-y divide-[#e5ded1] text-left text-sm">
+              <caption className="sr-only">
+                Organization security audit log events; scroll horizontally with arrow keys when
+                focused.
+              </caption>
+              <thead className="bg-[#f3efe8] text-xs font-bold tracking-wider text-[#4e465c] uppercase">
               <tr>
                 <th className="px-4 py-3.5">Action</th>
                 <th className="px-4 py-3.5">Result</th>
@@ -151,8 +168,12 @@ export function AuditLogsPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#e5ded1] bg-[#f3efe8] px-4 py-3">
+            </table>
+          </div>
+          <nav
+            aria-label="Audit log pagination"
+            className="flex flex-wrap items-center justify-between gap-2 border-t border-[#e5ded1] bg-[#f3efe8] px-4 py-3"
+          >
             <div className="flex flex-wrap items-center gap-2">
               {beforeId !== undefined ? (
                 <>
@@ -199,7 +220,7 @@ export function AuditLogsPage() {
                 Load older
               </Button>
             ) : null}
-          </div>
+          </nav>
         </div>
       ) : null}
     </div>

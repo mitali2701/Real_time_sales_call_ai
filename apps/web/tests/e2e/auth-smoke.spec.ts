@@ -586,4 +586,97 @@ test.describe("CONVORA AI Web Auth Smoke", () => {
     await expect(page.getByText(/No knowledge documents yet/i)).toBeVisible();
     expect(cspErrors).toEqual([]);
   });
+
+  test("supports keyboard-only focus from Audit Logs result filter directly into scrollable table region on desktop and mobile", async ({
+    page,
+  }) => {
+    await page.route("**/api/v1/**", async (route) => {
+      const req = route.request();
+      const url = new URL(req.url());
+      if (url.pathname === "/api/v1/me") {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            user_id: "user-audit",
+            email: "owner@convora.example",
+            active_org_id: "org-1",
+            role: "owner",
+            csrf_token: "csrf-audit",
+            email_verified_at: "2026-01-01T00:00:00Z",
+            expires_at: "2026-01-08T00:00:00Z",
+          }),
+        });
+        return;
+      }
+      if (url.pathname === "/api/v1/orgs") {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify([
+            {
+              id: "org-1",
+              name: "Audit Org",
+              industry: "general",
+              role: "owner",
+              membership_status: "active",
+            },
+          ]),
+        });
+        return;
+      }
+      if (url.pathname === "/api/v1/audit-logs") {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            items: [
+              {
+                id: 101,
+                org_id: "org-1",
+                actor_user_id: "user-audit",
+                action: "assistant.ask",
+                result: "success",
+                target_type: "assistant",
+                target_id: "7fa4681b-0000-0000-0000-000000000001",
+                request_id: "req-audit-a11y-1",
+                diff_summary: { tier: "primary", citation_count: 1 },
+                created_at: "2026-12-17T10:00:00Z",
+              },
+            ],
+            next_cursor: 90,
+          }),
+        });
+        return;
+      }
+      if (url.pathname === "/api/v1/notifications") {
+        await route.fulfill({ status: 200, contentType: "application/json", body: "[]" });
+        return;
+      }
+      await route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
+    });
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/settings/audit");
+    const tableRegion = page.getByRole("region", { name: "Audit logs table" });
+    await expect(tableRegion).toBeVisible();
+
+    const resultSelect = page.getByLabel("Filter by result");
+    await resultSelect.focus();
+    await resultSelect.selectOption("success");
+    await expect(resultSelect).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(tableRegion).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: "Load older" })).toBeFocused();
+
+    await page.setViewportSize({ width: 375, height: 812 });
+    await resultSelect.focus();
+    await page.keyboard.press("Tab");
+    await expect(tableRegion).toBeFocused();
+    const canScroll = await tableRegion.evaluate((el) => el.scrollWidth > el.clientWidth);
+    expect(canScroll).toBe(true);
+    await page.keyboard.press("ArrowRight");
+    await expect.poll(() => tableRegion.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+  });
 });
