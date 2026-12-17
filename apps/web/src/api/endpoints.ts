@@ -711,10 +711,15 @@ export async function getAnalyticsSummary(params?: {
 
 export async function getConversationSuggestions(
   conversationId: string,
+  options?: { signal?: AbortSignal; timeoutMs?: number },
 ): Promise<SalesCopilotOut> {
   return apiRequest<SalesCopilotOut>(
     `/conversations/${encodeURIComponent(conversationId)}/suggestions`,
-    { method: "GET" },
+    {
+      method: "GET",
+      signal: options?.signal,
+      timeoutMs: options?.timeoutMs,
+    },
   );
 }
 
