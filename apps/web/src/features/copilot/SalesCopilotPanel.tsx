@@ -17,19 +17,21 @@ import { Input } from "../../components/ui/Input";
 import { LoadingState } from "../../components/ui/LoadingState";
 import { useToast } from "../../components/ui/toast-context";
 import { useAuth } from "../../features/auth/auth-context";
-import { describeProvenanceTier } from "../../lib/aiErrors";
+import { describeProvenanceTier, isTransientTimeoutOrGatewayError } from "../../lib/aiErrors";
 import { hasPermission } from "../../lib/permissions";
 
 interface SalesCopilotPanelProps {
   conversationId: string;
   customerId?: string | null;
   hasContext?: boolean;
+  retryDelayMs?: (attemptIndex: number) => number;
 }
 
 export function SalesCopilotPanel({
   conversationId,
   customerId,
   hasContext = true,
+  retryDelayMs,
 }: SalesCopilotPanelProps) {
   const { user } = useAuth();
   const toast = useToast();
@@ -47,6 +49,7 @@ export function SalesCopilotPanel({
   const [createdLead, setCreatedLead] = useState<CrmLead | null>(null);
   const [leadError, setLeadError] = useState<string | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const retryInFlightRef = useRef(false);
 
   useEffect(() => {
     return () => {
@@ -74,8 +77,17 @@ export function SalesCopilotPanel({
 
   const suggestionsQuery = useQuery({
     queryKey: ["conversations", orgId, conversationId, "suggestions"],
-    queryFn: () => getConversationSuggestions(conversationId),
+    queryFn: ({ signal }) => getConversationSuggestions(conversationId, { signal }),
     enabled: Boolean(orgId && conversationId && hasContext),
+    retry: (failureCount, error) => failureCount < 1 && isTransientTimeoutOrGatewayError(error),
+    retryDelay: (attemptIndex) => {
+      if (retryDelayMs) {
+        return retryDelayMs(attemptIndex);
+      }
+      const base = Math.min(4_000, 1_200 * 2 ** attemptIndex);
+      const jitter = Math.floor(Math.random() * 400);
+      return base + jitter;
+    },
   });
 
   const customersQuery = useQuery({
@@ -154,16 +166,33 @@ export function SalesCopilotPanel({
     );
   }
 
-  if (suggestionsQuery.isLoading) {
-    return <LoadingState label="Generating grounded Sales Copilot suggestions..." />;
-  }
-
   if (suggestionsQuery.error) {
     return (
       <Alert
         title="Sales Copilot error"
         error={suggestionsQuery.error}
-        onRetry={() => void suggestionsQuery.refetch()}
+        retrying={suggestionsQuery.isFetching}
+        onRetry={() => {
+          if (suggestionsQuery.isFetching || retryInFlightRef.current) {
+            return;
+          }
+          retryInFlightRef.current = true;
+          void suggestionsQuery.refetch({ cancelRefetch: false }).finally(() => {
+            retryInFlightRef.current = false;
+          });
+        }}
+      />
+    );
+  }
+
+  if (suggestionsQuery.isLoading) {
+    return (
+      <LoadingState
+        label={
+          suggestionsQuery.failureCount > 0
+            ? "Backend waking or upstream AI delayed — retrying Sales Copilot..."
+            : "Generating grounded Sales Copilot suggestions..."
+        }
       />
     );
   }

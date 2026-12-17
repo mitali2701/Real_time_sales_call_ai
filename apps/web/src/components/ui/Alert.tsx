@@ -32,9 +32,17 @@ interface AlertProps {
   children?: ReactNode;
   error?: unknown;
   onRetry?: () => void;
+  retrying?: boolean;
 }
 
-export function Alert({ variant = "info", title, children, error, onRetry }: AlertProps) {
+export function Alert({
+  variant = "info",
+  title,
+  children,
+  error,
+  onRetry,
+  retrying = false,
+}: AlertProps) {
   let resolvedVariant = variant;
   let resolvedTitle = title;
   let detailNode: ReactNode = children;
@@ -88,9 +96,11 @@ export function Alert({ variant = "info", title, children, error, onRetry }: Ale
                 <button
                   type="button"
                   onClick={onRetry}
-                  className="rounded-lg border border-current/25 bg-white/85 px-3 py-1 text-xs font-semibold shadow-2xs transition hover:bg-white"
+                  disabled={retrying}
+                  aria-busy={retrying || undefined}
+                  className="rounded-lg border border-current/25 bg-white/85 px-3 py-1 text-xs font-semibold shadow-2xs transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  Retry
+                  {retrying ? "Retrying..." : "Retry"}
                 </button>
               ) : null}
             </div>

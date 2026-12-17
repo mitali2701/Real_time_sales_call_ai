@@ -686,16 +686,61 @@ class ModelRouter:
         adapter: LLMAdapter,
         org_id: uuid.UUID,
         request: LLMGenerateRequest,
+        deadline_monotonic: float | None = None,
+        per_attempt_cap_seconds: float | None = None,
     ) -> LLMGenerateResult:
-        """Execute adapter.generate with at most 1 short retry on transient overload/timeout."""
+        """Run adapter.generate with at most one short retry within overall timeout budget."""
         for attempt_idx in range(2):
+            remaining = (
+                deadline_monotonic - time.monotonic()
+                if deadline_monotonic is not None
+                else float(request.total_timeout_seconds)
+            )
+            if remaining <= 0.5:
+                raise LLMTimeoutError("Overall AI request timeout budget exhausted.")
+            effective_total = min(float(request.total_timeout_seconds), remaining)
+            if per_attempt_cap_seconds is not None and per_attempt_cap_seconds > 0:
+                effective_total = min(effective_total, per_attempt_cap_seconds)
+            attempt_request = LLMGenerateRequest(
+                task_type=request.task_type,
+                model=request.model,
+                system_prompt=request.system_prompt,
+                user_prompt=request.user_prompt,
+                num_ctx=request.num_ctx,
+                temperature=request.temperature,
+                response_schema=request.response_schema,
+                connect_timeout_seconds=min(request.connect_timeout_seconds, effective_total),
+                first_token_timeout_seconds=min(
+                    request.first_token_timeout_seconds, effective_total
+                ),
+                total_timeout_seconds=effective_total,
+                max_tokens=request.max_tokens,
+            )
+            attempt_started = time.monotonic()
             try:
                 async with self._scheduler.slot(org_id=org_id, model_name=request.model):
-                    return await adapter.generate(request)
+                    return await adapter.generate(attempt_request)
             except (LLMQuotaExhaustedError, LLMAuthenticationError, LLMInvalidRequestError):
                 raise
-            except (LLMTimeoutError, LLMUnavailableError):
-                if attempt_idx == 1:
+            except LLMTimeoutError:
+                attempt_elapsed = time.monotonic() - attempt_started
+                remaining_after = (
+                    deadline_monotonic - time.monotonic()
+                    if deadline_monotonic is not None
+                    else float(request.total_timeout_seconds)
+                )
+                # Do not spend another 20-30s retrying the exact same stalled model when a long
+                # timeout occurred or when remaining deadline must be preserved for fallback tiers.
+                if attempt_idx == 1 or attempt_elapsed >= 5.0 or remaining_after < 3.0:
+                    raise
+                await asyncio.sleep(0.1)
+            except LLMUnavailableError:
+                remaining_after = (
+                    deadline_monotonic - time.monotonic()
+                    if deadline_monotonic is not None
+                    else float(request.total_timeout_seconds)
+                )
+                if attempt_idx == 1 or remaining_after < 3.0:
                     raise
                 await asyncio.sleep(0.1)
         raise LLMUnavailableError("Provider invocation failed.")
@@ -707,12 +752,16 @@ class ModelRouter:
         org_id: uuid.UUID,
         base_request: LLMGenerateRequest,
         validator: Callable[[LLMGenerateResult], dict[str, Any] | list[Any]] | None,
+        deadline_monotonic: float | None = None,
+        per_attempt_cap_seconds: float | None = None,
     ) -> tuple[LLMGenerateResult, dict[str, Any] | list[Any] | None]:
         """Call model once and perform at most one bounded repair retry on schema failure (A-01)."""
         first_res = await self._generate_with_bounded_transient_retry(
             adapter=adapter,
             org_id=org_id,
             request=base_request,
+            deadline_monotonic=deadline_monotonic,
+            per_attempt_cap_seconds=per_attempt_cap_seconds,
         )
         if validator is None:
             return first_res, first_res.parsed_json
@@ -721,6 +770,15 @@ class ModelRouter:
             validated = validator(first_res)
             return first_res, validated
         except (ValueError, LLMStructuredOutputError) as exc:
+            remaining = (
+                deadline_monotonic - time.monotonic()
+                if deadline_monotonic is not None
+                else float(base_request.total_timeout_seconds)
+            )
+            if remaining < 3.0:
+                raise LLMStructuredOutputError(
+                    "Insufficient timeout budget remaining for schema repair retry."
+                ) from exc
             repair_prompt = (
                 f"{base_request.user_prompt}\n\n"
                 f"Previous response failed schema validation ({str(exc)[:180]}). "
@@ -734,15 +792,19 @@ class ModelRouter:
                 num_ctx=base_request.num_ctx,
                 temperature=0.0,
                 response_schema=base_request.response_schema,
-                connect_timeout_seconds=base_request.connect_timeout_seconds,
-                first_token_timeout_seconds=base_request.first_token_timeout_seconds,
-                total_timeout_seconds=base_request.total_timeout_seconds,
+                connect_timeout_seconds=min(base_request.connect_timeout_seconds, remaining),
+                first_token_timeout_seconds=min(
+                    base_request.first_token_timeout_seconds, remaining
+                ),
+                total_timeout_seconds=min(base_request.total_timeout_seconds, remaining),
                 max_tokens=base_request.max_tokens,
             )
             repaired_res = await self._generate_with_bounded_transient_retry(
                 adapter=adapter,
                 org_id=org_id,
                 request=repair_req,
+                deadline_monotonic=deadline_monotonic,
+                per_attempt_cap_seconds=per_attempt_cap_seconds,
             )
             validated_repaired = validator(repaired_res)
             return repaired_res, validated_repaired
@@ -917,14 +979,39 @@ class ModelRouter:
             else self._settings.llm_total_timeout_seconds
         )
 
+        overall_budget = max(5.0, float(self._settings.llm_overall_timeout_seconds))
+        deadline_monotonic = time.monotonic() + overall_budget
+
         blocked_providers: set[str] = set()
-        for step in attempts:
+        for idx, step in enumerate(attempts):
             provider_key = getattr(step.adapter, "provider_name", None) or "unknown"
             if provider_key in blocked_providers:
                 continue
             circuit_key = f"{provider_key}:{step.tier}:{step.model_name}"
             if self._breaker.is_open(circuit_key):
                 continue
+            remaining_budget = deadline_monotonic - time.monotonic()
+            if remaining_budget <= 0.5:
+                logger.warning(
+                    "ai.router.budget_exhausted task=%s provider=%s tier=%s",
+                    task_type,
+                    provider_key,
+                    step.tier,
+                )
+                break
+            has_fallback_step = any(
+                (s_prov := getattr(s.adapter, "provider_name", None) or "unknown")
+                not in blocked_providers
+                and not self._breaker.is_open(f"{s_prov}:{s.tier}:{s.model_name}")
+                for s in attempts[idx + 1 :]
+            )
+            # Reserve at least ~45% of the overall budget when a fallback tier is available so
+            # primary hangs fail over cleanly well before Cloudflare Pages' 55s proxy timeout.
+            per_attempt_cap = (
+                min(float(total_to), max(10.0, overall_budget * 0.43))
+                if has_fallback_step
+                else min(float(total_to), remaining_budget)
+            )
 
             req = LLMGenerateRequest(
                 task_type=task_type,
@@ -943,6 +1030,8 @@ class ModelRouter:
                     org_id=org_id,
                     base_request=req,
                     validator=validator,
+                    deadline_monotonic=deadline_monotonic,
+                    per_attempt_cap_seconds=per_attempt_cap,
                 )
                 self._breaker.record_success(circuit_key)
                 digest_used = res.digest or step.digest
