@@ -18,7 +18,7 @@ This checklist tracks the **M6 Milestone Subset** of Blueprint Section 20 honest
 | Reliability (Staging PITR) | Neon staging PITR branch restore rehearsal (`PG 16.16`, `pgcrypto`, `vector`, `0022`, `convora_app` `NOBYPASSRLS`, 31 forced-RLS tables) & branch teardown | `[x]` | Verified on `convora-staging-ci` (`restore-drill-cnv048`) |
 | Deployment (Production) | Production `convora-ai-web` (`https://convora-ai-web.pages.dev`) + `convora-api-u7vv` live on `main` (`db7524bd`), Neon `royal-star-79531199` migrated to `0023` + `convora_app` (`NOBYPASSRLS`) | `[x]` | `.github/workflows/deploy-production.yml` (`49826741258`), Render `dep-dchr256q1p3s73dhr320`, Cloudflare Pages `952f6331`, `smoke_check.py` + authenticated Chrome UAT |
 | Live AI / STT Inference | Staging & Production Gemini (`gemini_primary`: `gemini-3.8-flash`) + Groq Whisper (`http_whisper`, `whisper-large-v3-turbo`, `ffmpeg_available: true`) live; staging `.wav` upload + mocked CI green (prod browser file-picker `.wav` upload NOT EXECUTED under MCP sandbox) | `[x]` | Prod `/ready` (`gemini_primary`), `/api/v1/speech/health` (`ready: true`), live Chrome Gemini grounded Q&A |
-| Release | `CHANGELOG.md`, Section 20 subset checklist, owner-approved `dev -> main` promotion (`PR #198` / `#208`), & Git tag `v0.1.0` from `main` | `[x]` | [`CHANGELOG.md`](../CHANGELOG.md), `PR #198` (`b318e583`), `PR #208` (`db7524bd`), Issue `#85` |
+| Release | `CHANGELOG.md`, Section 20 subset checklist, and owner-approved `dev -> main` runtime promotion (`PR #198` / `#208`) | `[x]` | [`CHANGELOG.md`](../CHANGELOG.md), `PR #198` (`b318e583`), `PR #208` (`db7524bd`) |
 
 ## Unverified / External-Gated & Post-0.1.0 Items (Explicitly Pending)
 
@@ -28,3 +28,4 @@ This checklist tracks the **M6 Milestone Subset** of Blueprint Section 20 honest
 | Reliability | External encrypted `pg_dump`/`pg_restore` file archive drill & sustained peak load testing (Neon Free 6h history window) | `[ ]` | Requires operator offline encrypted archive & staging load harness |
 | Security | Independent third-party penetration test & 30-day sustained production monitoring | `[ ]` | Post-`0.1.0` operational milestone; requires external review & telemetry |
 | Privacy / Compliance | Legal review of privacy notice/terms, DPIA, healthcare/banking regulatory sign-off (Class E) | `[ ]` | Legal & compliance sign-off out of scope for engineering `0.1.0` |
+| Release | Git tag `v0.1.0` created from final `main` release-docs commit & Issue `#85` closed | `[ ]` | Tagged immediately after this docs update merges to `main` (see Issue `#85`) |
