@@ -249,6 +249,8 @@ export function TeamSettingsPage() {
                   {generatedInviteUrl ? (
                     <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#b4ebd9] bg-[#fffdf9] p-2.5">
                       <input
+                        id="generated-invite-url"
+                        name="generated_invite_url"
                         type="text"
                         readOnly
                         aria-label="Generated one-time invitation URL"

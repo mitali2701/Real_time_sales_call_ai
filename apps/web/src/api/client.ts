@@ -153,6 +153,9 @@ export async function apiRequest<T>(
         detail: "The CONVORA AI backend took too long to respond. Retry shortly.",
       });
     }
+    if (callerSignal?.aborted && !timedOut) {
+      throw err;
+    }
     if (isAbortError(err)) {
       throw err;
     }
