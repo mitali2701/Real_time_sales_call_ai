@@ -30,6 +30,13 @@ export function formatRetryAfterText(retryAfter: string | null | undefined): str
   return /^\d+$/.test(trimmed) ? `${trimmed} seconds` : trimmed;
 }
 
+export function isTransientTimeoutOrGatewayError(error: unknown): boolean {
+  if (!(error instanceof ApiError)) {
+    return false;
+  }
+  return error.status === 504 || error.status === 502 || error.status === 0;
+}
+
 export function formatFriendlyError(
   error: unknown,
   fallbackTitle = "Something went wrong",
@@ -57,11 +64,13 @@ export function formatFriendlyError(
     }
 
     if (error.status === 504 || combined.includes("timeout") || combined.includes("timed out")) {
+      const isGatewayTimeout = error.status === 504;
       return {
         title: error.title || "Request timed out",
         detail: error.detail || "The server or AI provider took too long to respond.",
-        guidance:
-          "Free-tier backend hosting may be waking from sleep (30–50s) or upstream AI latency spiked. Try again once in a few seconds.",
+        guidance: isGatewayTimeout
+          ? "Free-tier backend hosting may be waking from sleep (30–50s) or upstream AI latency spiked. Retry once in a few seconds."
+          : "The upstream AI model took too long to finish. Retry once in a few seconds.",
         requestId: error.requestId,
         retryAfter: error.retryAfter,
         category: "timeout",

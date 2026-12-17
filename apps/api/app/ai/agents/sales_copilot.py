@@ -237,6 +237,7 @@ class SalesCopilotService:
         catalog_repo: CatalogRepository,
         retrieval_repo: RetrievalRepository,
         template_repo: TemplateRepository,
+        conversation: Any | None = None,
     ) -> SalesCopilotOut:
         """Produce SQL-grounded recommendations, KB playbooks, and non-repeating questions."""
         # Validate read/draft-only tools against Section 9.6 allow-list
@@ -246,7 +247,9 @@ class SalesCopilotService:
         validate_allowed_tool_call("draft_lead")
         validate_allowed_tool_call("save_suggestions")
 
-        conv = await consent_repo.get_conversation(org_id=org_id, conversation_id=conversation_id)
+        conv = conversation or await consent_repo.get_conversation(
+            org_id=org_id, conversation_id=conversation_id
+        )
         if conv is None:
             raise ProblemError(
                 status=404,
@@ -565,4 +568,5 @@ async def get_conversation_suggestions(
         catalog_repo=catalog_repo,
         retrieval_repo=retrieval_repo,
         template_repo=template_repo,
+        conversation=conv,
     )

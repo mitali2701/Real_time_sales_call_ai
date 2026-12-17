@@ -248,7 +248,12 @@ def build_embedding_adapter(settings: Settings) -> EmbeddingAdapter:
             dimensions=settings.embedding_dimensions,
             allowed_service_hosts=allowed_hosts,
         )
-    if mode == "auto" and not settings.is_local_or_test and settings.ollama_base_url.strip():
+    if (
+        mode == "auto"
+        and not settings.is_local_or_test
+        and settings.ollama_enabled
+        and settings.ollama_base_url.strip()
+    ):
         return OllamaEmbeddingAdapter(
             base_url=settings.ollama_base_url,
             model_name=settings.embedding_model,

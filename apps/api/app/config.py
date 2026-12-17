@@ -128,6 +128,7 @@ class Settings(BaseSettings):
     llm_first_token_timeout_seconds: float = 20.0
     llm_total_timeout_seconds: float = 60.0
     llm_assistant_total_timeout_seconds: float = 20.0
+    llm_overall_timeout_seconds: float = 42.0
     allow_cloud_inference: bool = False
     ai_daily_request_limit: int = 500
     ai_daily_token_limit: int = 500_000
